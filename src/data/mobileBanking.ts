@@ -1115,6 +1115,7 @@ export type ScheduledItem = {
   amount: number;
   frequency: "Weekly" | "Monthly";
   startDate: string;
+  nextRunDate?: string;
   memo?: string;
   reference: string;
 };

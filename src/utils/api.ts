@@ -259,7 +259,7 @@ export async function apiGetLedger() {
   }
 }
 
-export type ApiScheduledOperation = { id: string; kind: "transfer" | "pay"; sourceId: string; destinationId?: string; payee?: string; amount: number; frequency: "Weekly" | "Monthly"; startDate: string; memo?: string; reference: string };
+export type ApiScheduledOperation = { id: string; kind: "transfer" | "pay"; sourceId: string; destinationId?: string; payee?: string; amount: number; frequency: "Weekly" | "Monthly"; startDate: string; nextRunDate?: string; memo?: string; reference: string };
 export async function apiGetScheduled() {
   try { const result = await request<{ items: ApiScheduledOperation[] | null }>("/api/scheduled"); return Array.isArray(result.items) ? result.items : null; } catch { return null; }
 }

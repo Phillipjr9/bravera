@@ -69,7 +69,6 @@ import {
   DEFAULT_STOP_PAYMENTS,
   DEFAULT_TAX_DOCS,
   DEFAULT_ZELLE_ENROLLMENT,
-  CARDS,
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
   addDays,
@@ -134,7 +133,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiLedger } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -590,10 +589,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     ? (requestedView as View)
     : "home";
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
+  const [remoteLedger, setRemoteLedger] = useState<ApiLedger | null>(null);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
   const [accountsRetry, setAccountsRetry] = useState(0);
-  useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
   const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
@@ -603,15 +602,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     "bravera-mobile-ledger",
     EMPTY_LEDGER,
   );
-  useEffect(() => {
-    let cancelled = false;
-    void apiGetLedger().then((remote) => {
-      if (!cancelled && remote) setLedger(remote);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [setLedger]);
   const [notes, setNotes] = useLocalStore<Record<string, string>>(
     "bravera-mobile-notes",
     INITIAL_NOTES,
@@ -689,6 +679,22 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     });
     return () => { cancelled = true; };
   }, [authSession.signedIn, authSession.pinVerified, accountsRetry]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!authSession.signedIn || !authSession.pinVerified) {
+      setRemoteLedger(null);
+      return () => { cancelled = true; };
+    }
+    const refreshLiveActivity = async () => {
+      const [freshLedger, freshScheduled] = await Promise.all([apiGetLedger(), apiGetScheduled()]);
+      if (cancelled) return;
+      if (freshLedger) { setRemoteLedger(freshLedger); setLedger(freshLedger); }
+      if (freshScheduled) setScheduled(freshScheduled);
+    };
+    void refreshLiveActivity();
+    const timer = window.setInterval(() => { void refreshLiveActivity(); }, 60000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [authSession.signedIn, authSession.pinVerified, setLedger, setScheduled]);
   const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
     "bravera-mobile-zelle-enroll",
     DEFAULT_ZELLE_ENROLLMENT,
@@ -1165,73 +1171,60 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     [transactions],
   );
 
-  /* ---- Alerts engine: settings thresholds drive real notifications ---- */
+  /* Alerts are generated only from this customer's database-backed accounts,
+     activity, and scheduled operations. Demo catalog data is never an alert source. */
   const notifications = useMemo<BankNotification[]>(() => {
     const out: BankNotification[] = [];
-    const push = (
-      id: string,
-      kind: BankNotification["kind"],
-      title: string,
-      body: string,
-      date: string,
-    ) => {
+    const push = (id: string, kind: BankNotification["kind"], title: string, body: string, date: string) => {
       if (dismissedNotifs.includes(id)) return;
       if (clearedAt && date <= clearedAt) return;
       out.push({ id, kind, title, body, date });
     };
+    if (!authSession.signedIn || !authSession.pinVerified || !accountsLoaded) return out;
 
     if (appSettings.securityAlerts) {
-      for (const card of CARDS) {
-        const st = cardPrefs[card.id];
-        if (!st) continue;
-        if (st.reportedLost)
-          push(`sec-lost-${card.id}`, "security", `${card.label} reported lost`,
-            `Card ••${card.last4} was reported lost or stolen and locked. Order a replacement from Card Management.`, todayIso);
-        else if (!st.on)
-          push(`sec-lock-${card.id}`, "security", `${card.label} turned off`,
-            `Card ••${card.last4} is currently off. New purchases and ATM withdrawals are blocked.`, todayIso);
-        else if (st.travelNotices.length)
-          push(`sec-travel-${card.id}`, "security", `Travel notice active on ••${card.last4}`,
-            `${st.travelNotices.length} travel notice${st.travelNotices.length > 1 ? "s" : ""} on this card so it keeps working away from home.`, todayIso);
+      for (const a of remoteAccounts) {
+        if (a.isLocked) push(`sec-lock-${a.id}`, "security", "Account access is locked", `${a.name} ending in ${a.number} is currently locked. Contact your account team if you need help.`, todayIso);
       }
     }
 
     if (appSettings.paymentReminders) {
-      for (const a of ACCOUNTS) {
-        if (!a.nextPayment && !a.minimumPayment) continue;
-        const bal = balance(a.id);
-        if (bal <= 0) continue;
-        const amt = a.nextPayment ?? a.minimumPayment ?? 0;
-        push(`pay-${a.id}`, "payment", `${a.name} payment due`,
-          `${money(amt)} due ${a.dueDate ?? "soon"} on ${a.name} x${a.number}. Pay it from Bill pay & loans.`, todayIso);
+      const reminderWindow = addDays(todayIso, 7);
+      for (const item of scheduled) {
+        const dueDate = item.nextRunDate;
+        if (!dueDate || dueDate < todayIso || dueDate > reminderWindow) continue;
+        const payee = item.payee || (item.destinationId ? accountMap[item.destinationId]?.name : "Scheduled payment") || "Scheduled payment";
+        push(`schedule-${item.id}`, "payment", `${item.kind === "pay" ? "Payment" : "Transfer"} coming up`, `${money(item.amount)} to ${payee} is scheduled for ${dueDate}.`, dueDate);
       }
     }
 
     if (appSettings.lowBalanceAlert) {
-      for (const a of ACCOUNTS) {
+      for (const a of remoteAccounts) {
         if (a.kind !== "deposit") continue;
-        const bal = balance(a.id);
-        if (bal < appSettings.lowBalanceThreshold)
-          push(`bal-${a.id}`, "balance", `Low balance in ${a.name}`,
-            `${a.name} x${a.number} is at ${money(bal)}, under your ${money(appSettings.lowBalanceThreshold)} alert threshold.`, todayIso);
+        const currentBalance = Number(a.balance);
+        if (Number.isFinite(currentBalance) && currentBalance < appSettings.lowBalanceThreshold)
+          push(`bal-${a.id}`, "balance", `Low balance in ${a.name}`, `${a.name} ending in ${a.number} is at ${money(currentBalance)}, below your ${money(appSettings.lowBalanceThreshold)} alert threshold.`, todayIso);
       }
     }
 
-    const window = addDays(todayIso, -30);
-    for (const t of transactions) {
-      if (t.date < window) continue;
-      if (appSettings.depositAlerts && t.amount > 0 && (t.category === "Deposit" || t.name.includes("DEPOSIT")))
-        push(`dep-${t.id}`, "deposit", "Deposit received",
-          `${money(t.amount)} credited to ${accountMap[t.accountId]?.name ?? "your account"} — ${t.name}.`, t.date);
-      if (appSettings.largePurchaseAlert && t.amount <= -appSettings.largePurchaseThreshold)
-        push(`buy-${t.id}`, "purchase", "Large purchase alert",
-          `${money(Math.abs(t.amount))} at ${t.name} exceeded your ${money(appSettings.largePurchaseThreshold)} threshold.`, t.date);
-      if (appSettings.txAlerts && t.category === "Zelle®" && t.amount > 0)
-        push(`zelle-${t.id}`, "transfer", "Zelle® payment received",
-          `${money(t.amount)} from ${t.name.replace(/^ZELLE FROM /i, "")} was deposited to your account.`, t.date);
+    const recentWindow = addDays(todayIso, -30);
+    for (const t of remoteLedger?.transactions ?? []) {
+      if (t.date < recentWindow || t.date > todayIso || t.status === "Cancelled") continue;
+      const accountName = remoteAccounts.find((a) => a.id === t.accountId)?.name ?? "your account";
+      const category = String(t.category || "").toLowerCase();
+      const isDeposit = t.amount > 0 && (category.includes("deposit") || t.name.toUpperCase().includes("DEPOSIT"));
+      if (appSettings.txAlerts) {
+        const kind: BankNotification["kind"] = /zelle|transfer/.test(category) ? "transfer" : t.amount > 0 ? "deposit" : "purchase";
+        const status = t.status === "Pending" ? "pending" : "posted";
+        push(`txn-${t.id}`, kind, `Transaction ${status}`, `${money(Math.abs(t.amount))} ${t.amount >= 0 ? "credited to" : "charged to"} ${accountName}: ${t.name}.`, t.date);
+      }
+      if (appSettings.depositAlerts && isDeposit)
+        push(`dep-${t.id}`, "deposit", "Deposit received", `${money(t.amount)} credited to ${accountName} — ${t.name}.`, t.date);
+      if (appSettings.largePurchaseAlert && t.amount < 0 && Math.abs(t.amount) >= appSettings.largePurchaseThreshold)
+        push(`buy-${t.id}`, "purchase", "Large purchase alert", `${money(Math.abs(t.amount))} at ${t.name} met or exceeded your ${money(appSettings.largePurchaseThreshold)} threshold.`, t.date);
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
-  }, [appSettings, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso]);
+  }, [appSettings, remoteAccounts, remoteLedger, scheduled, authSession.signedIn, authSession.pinVerified, accountsLoaded, dismissedNotifs, clearedAt, todayIso, accountMap]);
 
   const dismissNotification = (id: string) =>
     setDismissedNotifs((cur) => ({

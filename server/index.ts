@@ -1312,8 +1312,8 @@ app.get("/api/scheduled", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (!user.databaseBacked || !staffSql) return res.json({ items: null });
-  const items = await staffSql`SELECT id, kind, source_account_id AS "sourceId", destination_account_id AS "destinationId", amount_cents AS "amountCents", payee, memo, frequency, next_run_date - CASE WHEN frequency = 'Weekly' THEN interval '7 days' ELSE interval '1 month' END AS "startDate", reference FROM scheduled_operations WHERE user_id = ${user.userId} ORDER BY next_run_date, created_at`;
-  return res.json({ items: items.map((item) => ({ id: String(item.id), kind: String(item.kind), sourceId: String(item.sourceId), destinationId: item.destinationId ? String(item.destinationId) : undefined, amount: Number(item.amountCents) / 100, payee: item.payee ? String(item.payee) : undefined, memo: item.memo ? String(item.memo) : undefined, frequency: String(item.frequency), startDate: new Date(String(item.startDate)).toISOString().slice(0, 10), reference: String(item.reference) })) });
+  const items = await staffSql`SELECT id, kind, source_account_id AS "sourceId", destination_account_id AS "destinationId", amount_cents AS "amountCents", payee, memo, frequency, next_run_date - CASE WHEN frequency = 'Weekly' THEN interval '7 days' ELSE interval '1 month' END AS "startDate", next_run_date AS "nextRunDate", reference FROM scheduled_operations WHERE user_id = ${user.userId} ORDER BY next_run_date, created_at`;
+  return res.json({ items: items.map((item) => ({ id: String(item.id), kind: String(item.kind), sourceId: String(item.sourceId), destinationId: item.destinationId ? String(item.destinationId) : undefined, amount: Number(item.amountCents) / 100, payee: item.payee ? String(item.payee) : undefined, memo: item.memo ? String(item.memo) : undefined, frequency: String(item.frequency), startDate: dateOnly(item.startDate), nextRunDate: dateOnly(item.nextRunDate), reference: String(item.reference) })) });
 });
 
 app.delete("/api/scheduled/:id", async (req, res) => {
