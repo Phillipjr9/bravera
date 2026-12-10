@@ -134,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -591,6 +591,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     : "home";
   const [remoteAccounts, setRemoteAccounts] = useState<Account[] | null>(null);
   useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled && result?.accounts?.length) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); }); return () => { cancelled = true; }; }, []);
+  useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => remoteAccounts ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts]);
   const accountIds = remoteAccounts ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
   const visibleAccountIds = accountIds.length ? accountIds : remoteAccounts ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
@@ -859,6 +860,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   // - deposit -> external payee: -source
   // - deposit mobile check: +source
   const recordOperation = (operation: BankingOperation) => {
+    const previousLedger = ledger;
+    const previousScheduled = scheduled;
+    const previousRecentTxIds = recentTxIds;
     const {
       kind,
       sourceId,
@@ -1013,8 +1017,14 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
     setTxGen((g) => g + 1);
     void apiPostOperation(operation).then((remote) => {
-      if (remote) setLedger(remote);
-      else setToast("The service is unavailable or rejected the operation. This change is only stored in this browser.");
+      setLedger(remote.ledger);
+      if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
+    }).catch((error: unknown) => {
+      setLedger(previousLedger);
+      setScheduled(previousScheduled);
+      setRecentTxIds(previousRecentTxIds);
+      setTxGen((value) => value + 1);
+      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
     });
   };
 
@@ -1263,13 +1273,21 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       frequency: item.frequency,
     });
     setScheduled((cur) =>
-      cur.map((s) => (s.id === item.id ? { ...s, startDate: nextOccurrence(s.frequency, s.startDate) } : s)),
+      cur.map((s) => (s.reference === item.reference ? { ...s, startDate: nextOccurrence(item.frequency, item.startDate) } : s)),
     );
     setToast(`${money(item.amount)} ${item.kind} completed. Next: ${nextOccurrence(item.frequency, item.startDate)}.`);
   };
-  const cancelScheduled = (id: string) => {
-    setScheduled((cur) => cur.filter((s) => s.id !== id));
-    setToast("Recurring series cancelled.");
+  const cancelScheduled = async (id: string) => {
+    try {
+      await apiCancelScheduled(id);
+      setScheduled((cur) => cur.filter((s) => s.id !== id));
+      setToast("Recurring instruction cancelled.");
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("not found")) {
+        setScheduled((cur) => cur.filter((s) => s.id !== id));
+        setToast("Recurring instruction cancelled.");
+      } else setToast(error instanceof Error ? error.message : "Unable to cancel this recurring instruction.");
+    }
   };
 
   const verifyPin = async (pin: string) => {
@@ -2313,6 +2331,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   {hideBalances ? "Hidden" : money(balance(infoAccount.id))}
                 </dd>
               </div>
+              {infoAccount.isLocked && <div><dt>Account status</dt><dd>Locked · Contact your account team</dd></div>}
               {infoAccount.pendingHold ? (
                 <div>
                   <dt>Current balance</dt>
@@ -2635,19 +2654,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               accounts={ACCOUNTS}
               balance={balance}
               onRemove={(id) => setInstitutions((cur) => cur.filter((i) => i.id !== id))}
-              onAdd={() => {
-                setInstitutions((cur) => [
-                  ...cur,
-                  {
-                    id: `ext-${crypto.randomUUID()}`,
-                    name: "Linked Institution", type: "bank" as const,
-                    maskedAccount: "\u2022\u2022" + String(1000 + Math.floor(Math.random() * 8999)),
-                    balance: Math.round(Math.random() * 800000) / 100,
-                    asOf: todayIso, logoColor: "#4a5d7a",
-                  },
-                ]);
-                setToast("Sample institution linked.");
-              }}
+              onAdd={(institution) => setInstitutions((cur) => [institution, ...cur])}
               onNotify={setToast}
             />
           </NativeSheet>

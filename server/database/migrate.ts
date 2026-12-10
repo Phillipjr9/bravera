@@ -59,6 +59,8 @@ try {
       )
     `;
 
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_locked boolean NOT NULL DEFAULT false`;
+
     await tx`
       CREATE TABLE IF NOT EXISTS ledger_adjustments (
         account_id text PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
@@ -86,6 +88,45 @@ try {
     `;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS scheduled_operations (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        kind text NOT NULL CHECK (kind IN ('transfer', 'pay')),
+        source_account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        destination_account_id text REFERENCES accounts(id) ON DELETE CASCADE,
+        amount_cents bigint NOT NULL CHECK (amount_cents > 0),
+        payee text,
+        memo text,
+        frequency text NOT NULL CHECK (frequency IN ('Weekly', 'Monthly')),
+        next_run_date date NOT NULL,
+        reference text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (user_id, reference)
+      )
+    `;
+    await tx`CREATE INDEX IF NOT EXISTS scheduled_operations_due_idx ON scheduled_operations (next_run_date, user_id)`;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS transaction_disputes (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        transaction_id text NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+        reason text NOT NULL,
+        details text NOT NULL,
+        status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'investigating', 'resolved', 'rejected')),
+        resolution text,
+        created_by text NOT NULL,
+        updated_by text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`ALTER TABLE transaction_disputes ADD COLUMN IF NOT EXISTS refund_transaction_id text`;
+    await tx`ALTER TABLE transaction_disputes ADD COLUMN IF NOT EXISTS refunded_at timestamptz`;
+    await tx`CREATE INDEX IF NOT EXISTS transaction_disputes_status_idx ON transaction_disputes (status, updated_at DESC)`;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS cards (
         id text PRIMARY KEY,
         user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -108,6 +149,16 @@ try {
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS platform_settings (
+        setting_key text PRIMARY KEY,
+        setting_value text NOT NULL DEFAULT '',
+        updated_by text,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`INSERT INTO platform_settings (setting_key, setting_value) VALUES ('support_email', ''), ('support_phone', '') ON CONFLICT (setting_key) DO NOTHING`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS product_controls (
@@ -142,12 +193,18 @@ try {
       CREATE TABLE IF NOT EXISTS customer_staff_messages (
         id text PRIMARY KEY,
         user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-        staff_id text NOT NULL REFERENCES staff_members(id) ON DELETE CASCADE,
+        staff_id text REFERENCES staff_members(id) ON DELETE SET NULL,
+        staff_name text NOT NULL DEFAULT 'Staff',
         sender text NOT NULL CHECK (sender IN ('staff', 'customer')),
         body text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+    await tx`ALTER TABLE customer_staff_messages ADD COLUMN IF NOT EXISTS staff_name text NOT NULL DEFAULT 'Staff'`;
+    await tx`ALTER TABLE customer_staff_messages ALTER COLUMN staff_id DROP NOT NULL`;
+    await tx`ALTER TABLE customer_staff_messages DROP CONSTRAINT IF EXISTS customer_staff_messages_staff_id_fkey`;
+    await tx`ALTER TABLE customer_staff_messages ADD CONSTRAINT customer_staff_messages_staff_id_fkey FOREIGN KEY (staff_id) REFERENCES staff_members(id) ON DELETE SET NULL`;
+    await tx`UPDATE customer_staff_messages m SET staff_name = s.name FROM staff_members s WHERE m.staff_id = s.id AND m.sender = 'staff' AND m.staff_name = 'Staff'`;
     await tx`CREATE INDEX IF NOT EXISTS customer_staff_messages_thread_idx ON customer_staff_messages (user_id, created_at)`;
 
     await tx`
