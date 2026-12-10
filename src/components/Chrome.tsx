@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight, Check, ChevronDown, CreditCard, Globe, Home, LayoutDashboard, Lock, MapPin,
-  Menu as MenuIcon, Phone, Plus, Search, ShieldAlert, ShieldCheck, Umbrella, X,
+  Menu as MenuIcon, Phone, Plus, Search, ShieldCheck, Umbrella, X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { SmartLink, FdicMark } from "./SmartLink";
@@ -88,7 +88,6 @@ const QUICK_LINKS = [
   { label: "Sign in to Online Banking", href: "/login", icon: Lock },
   { label: "Open an Account", href: "/signup", icon: Plus },
   { label: "Online & Mobile Banking", href: "/dashboards/checking", icon: LayoutDashboard },
-  { label: "Staff Console", href: "/admin", icon: ShieldAlert },
   { label: "Open an Account", href: EXT.opennow, icon: Plus },
   { label: "Apply for a Loan", href: EXT.loanApply, icon: Check },
   { label: "Apply for a Mortgage", href: EXT.mortgage, icon: Home },
@@ -137,7 +136,7 @@ function FlyoutShell({ open, onClose, dark, children }: { open: boolean; onClose
       <button aria-label="Close" onClick={onClose} className="absolute inset-0 cursor-default bg-black/55" />
       <aside
         className="flyout-panel no-scrollbar absolute right-0 top-0 h-full w-full max-w-[470px] overflow-y-auto shadow-2xl"
-        style={dark ? { backgroundColor: "#3b3836", backgroundImage: `url(${IMG.splatter})`, backgroundRepeat: "no-repeat", backgroundSize: "cover", color: "#fff" } : undefined}
+        style={dark ? { backgroundColor: "#3b3836", backgroundImage: `url(${IMG.splatter})`, backgroundRepeat: "no-repeat", backgroundSize: "cover", color: "#fff" } : { backgroundColor: "#fff", color: "#292f2d" }}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between px-8 pb-2 pt-7" style={dark ? { background: "rgba(59,56,54,.92)" } : { background: "#fff" }}>
           <button onClick={onClose} className={`group flex items-center gap-2 font-heading text-[15px] font-semibold ${dark ? "text-white" : "text-charcoal"}`}>
@@ -332,7 +331,7 @@ export function Header({ onOpen }: { onOpen: (f: Exclude<Flyout, null>) => void 
     <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${stuck ? "bg-white shadow-[0_2px_18px_rgba(0,0,0,0.12)]" : "bg-transparent"}`}>
       <div className="mx-auto w-full max-w-[1280px] px-5 lg:px-10">
         <div className="flex items-center gap-2 py-2.5">
-          <span className={stuck ? "text-[#003256]" : "text-white"}><FdicMark /></span>
+          <span className={`hidden md:inline-flex ${stuck ? "text-[#003256]" : "text-white"}`}><FdicMark /></span>
           <span className={`font-fdic text-[12.8px] italic leading-[14px] ${stuck ? "text-black" : "text-white"}`}>
             FDIC-Insured - Backed by the full faith and credit of the U.S. Government
           </span>
@@ -348,7 +347,7 @@ export function Header({ onOpen }: { onOpen: (f: Exclude<Flyout, null>) => void 
           <div className="flex items-center gap-4 md:gap-7">
             {toggle("Quick Links", Check, () => onOpen("quick"))}
             {toggle("Menu", MenuIcon, () => onOpen("menu"))}
-            <Link to="/login" className="group flex items-center" aria-label="Sign in to online banking">
+            <Link to="/login" className="group hidden items-center md:flex" aria-label="Sign in to online banking">
               <span className="mr-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-gold text-charcoal transition-all duration-300 group-hover:scale-110 group-hover:bg-charcoal group-hover:text-gold">
                 <Lock size={14} strokeWidth={2.6} />
               </span>
