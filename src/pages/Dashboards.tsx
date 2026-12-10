@@ -65,7 +65,6 @@ import {
   DASHBOARD_TYPES,
   DEFAULT_APP_SETTINGS,
   DEFAULT_CARD_SETTINGS,
-  DEFAULT_INSTITUTIONS,
   DEFAULT_STOP_PAYMENTS,
   DEFAULT_TAX_DOCS,
   DEFAULT_ZELLE_ENROLLMENT,
@@ -645,7 +644,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
   const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", []);
   const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS);
-  const [institutions, setInstitutions] = useLocalStore<ExternalInstitution[]>("bravera-mobile-linked", DEFAULT_INSTITUTIONS);
   const [odConsent, setOdConsent] = useLocalStore<OverdraftConsent>("bravera-mobile-odp", { optedIn: false });
   const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", "t2");
   const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", DEFAULT_PAYEES);
@@ -659,6 +657,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [authSession, setAuthSession] = useLocalStore<AuthSession>(
     "bravera-session",
     EMPTY_SESSION,
+  );
+  const [institutions, setInstitutions] = useLocalStore<ExternalInstitution[]>(
+    `bravera-linked-institutions:${authSession.user?.userId || "guest"}`,
+    [],
   );
   const [sessionLocked, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
@@ -2671,7 +2673,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <NativeSheet title="Linked institutions" onClose={closeSheet} wide>
             <LinkedAccountsSheet
               institutions={institutions}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               balance={balance}
               onRemove={(id) => setInstitutions((cur) => cur.filter((i) => i.id !== id))}
               onAdd={(institution) => setInstitutions((cur) => [institution, ...cur])}
