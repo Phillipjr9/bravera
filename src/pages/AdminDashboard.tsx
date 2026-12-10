@@ -2,25 +2,39 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity, AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ChevronDown, Download,
-  FileClock, Eye, Landmark, LayoutDashboard, Lock, LockOpen, Search, ShieldAlert, TrendingUp,
+  FileClock, Eye, Landmark, LayoutDashboard, Lock, Search, ShieldAlert, TrendingUp,
   Users, Wallet, X, XCircle,
 } from "lucide-react";
 import {
-  ACCOUNT_BY_ID, DAILY_MOBILE_DEPOSIT_LIMIT, STOP_PAYMENT_FEE, dateLabel, money,
+  ACCOUNT_BY_ID, CARDS, DAILY_MOBILE_DEPOSIT_LIMIT, MOBILE_ASSETS, STOP_PAYMENT_FEE, dateLabel, money,
   type Transaction,
 } from "../data/mobileBanking";
 import {
-  AML_FLAGS, ALL_ADMIN_TXNS, CUSTOMERS, CUSTOMER_ACCOUNT_IDS, CUSTOMER_BY_ID,
+  AML_FLAGS, ALL_ADMIN_TXNS, CUSTOMERS,
   DEFAULT_LIMITS, FLAG_TYPE_LABELS, LIMIT_LABELS, ROLE_LABELS,
-  SAR_FILING_DAYS, SEED_AUDIT, STAFF_MEMBERS, caseDaysRemaining, portfolioSummary,
+  SAR_FILING_DAYS, STAFF_MEMBERS, caseDaysRemaining, portfolioSummary,
   roleCan, sarDeadline,
-  type AmlFlag, type AdminRole, type AuditEntry, type Customer, type LimitConfig,
+  type AmlFlag, type AdminRole, type AuditEntry, type LimitConfig,
   type LimitKey,
 } from "../data/admin";
-import { apiSetCustomerPin, apiStaffLogout, apiStaffSession, apiStaffUserLedger, apiStaffUsers, type StaffBankingUser, type StaffLedgerSnapshot } from "../utils/api";
+import { apiAssignOwner, apiCreateStaff, apiDeleteStaff, apiSetCustomerPin, apiStaffAdmins, apiStaffAudit, apiStaffCreateCustomer, apiStaffLogout, apiStaffMe, apiStaffRevokeAllSessions, apiStaffSession, apiStaffUserCards, apiStaffUpdateCardProfile, apiStaffUserLedger, apiStaffUsers, apiUpdateStaff, type EditableCardProfile, type StaffAdminRecord, type StaffBankingUser, type StaffIdentity, type StaffLedgerSnapshot } from "../utils/api";
 import "../styles/admin.css";
 
-type AdminTab = "overview" | "customers" | "accounts" | "monitoring" | "limits" | "audit";
+type AdminTab = "overview" | "customers" | "accounts" | "monitoring" | "limits" | "audit" | "staff";
+
+const STAFF_PERMISSION_OPTIONS = [["createCustomers", "Create customers"]] as const;
+const STAFF_CAPABILITY_OPTIONS = [
+  ["manageAccounts", "View accounts / ledger"], ["managePayments", "Manage payments"],
+  ["editLedger", "Edit ledger"], ["customerAccess", "Customer access"],
+  ["manageDisputes", "Manage disputes / cases"], ["manageNotices", "Manage notices"],
+  ["impersonate", "Customer preview"], ["setCustomerPin", "Assign customer PIN"],
+] as const;
+const SUPER_ADMIN_POWERS = [
+  ["allCustomers", "All customer records"], ["manageStaff", "Staff accounts"],
+  ["promoteCustomers", "Customer promotion"], ["assignOwners", "Customer ownership"],
+  ["overdraft", "Overdraft operations"], ["manageSettings", "Global settings"],
+  ["backupRestore", "Backup / restore"], ["batchEngines", "Batch processing"], ["fullAudit", "Full audit trail"],
+] as const;
 
 const TABS: { id: AdminTab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -29,6 +43,7 @@ const TABS: { id: AdminTab; label: string; icon: (p: { size?: number }) => React
   { id: "monitoring", label: "Transaction monitoring", icon: ShieldAlert },
   { id: "limits", label: "Limits & fees", icon: SlidersIcon },
   { id: "audit", label: "Audit log", icon: FileClock },
+  { id: "staff", label: "Staff & ownership", icon: Users },
 ];
 
 function SlidersIcon({ size = 18 }: { size?: number }) {
@@ -44,9 +59,9 @@ function SlidersIcon({ size = 18 }: { size?: number }) {
 const SEVERITY_CLASS: Record<string, string> = {
   high: "adm-badge-high", medium: "adm-badge-med", low: "adm-badge-low",
 };
-const KYC_CLASS: Record<Customer["kyc"], string> = {
-  verified: "adm-badge-ok", pending: "adm-badge-med", expired: "adm-badge-high",
-};
+const AUDIT_ROLE_LABELS: Record<string, string> = { ...ROLE_LABELS, unknown: "Unauthenticated", system: "System" };
+const auditRoleLabel = (role: string) => AUDIT_ROLE_LABELS[role] || role;
+const uiRoleForStaff = (staff: StaffIdentity): AdminRole => staff.role === "super_admin" || staff.superAdmin ? "super_admin" : staff.role === "auditor" ? "auditor" : "limited_admin";
 
 export function AdminDashboard() {
   const [role, setRole] = useState<AdminRole>("super_admin");
@@ -56,33 +71,36 @@ export function AdminDashboard() {
   const [sarNarrative, setSarNarrative] = useState("");
   const [showSarForm, setShowSarForm] = useState(false);
   const [limits, setLimits] = useState<LimitConfig>(DEFAULT_LIMITS);
-  const [audit, setAudit] = useState<AuditEntry[]>(SEED_AUDIT);
-  const [customerStatus, setCustomerStatus] = useState<Record<string, Customer["status"]>>(
-    Object.fromEntries(CUSTOMERS.map((c) => [c.id, c.status])),
-  );
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [query, setQuery] = useState("");
   const [severity, setSeverity] = useState<"all" | "high" | "medium" | "low">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "investigating" | "escalated" | "dismissed">("all");
   const [expandedFlag, setExpandedFlag] = useState<string | null>("f-1");
-  const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
+  const [customerPinDraft, setCustomerPinDraft] = useState<Record<string, string>>({});
+  const [newCustomer, setNewCustomer] = useState({ userId: "", first: "", last: "", email: "", password: "" });
+  const [initialPinNotice, setInitialPinNotice] = useState("");
   const [toast, setToast] = useState("");
   const [bankingUsers, setBankingUsers] = useState<StaffBankingUser[]>([]);
   const [ledgerUserId, setLedgerUserId] = useState("");
   const [staffLedger, setStaffLedger] = useState<StaffLedgerSnapshot | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [ledgerError, setLedgerError] = useState("");
-  const [staffSecret, setStaffSecret] = useState("");
-  const [staffAuthSecret, setStaffAuthSecret] = useState("");
+  const [cardDrafts, setCardDrafts] = useState<Record<string, EditableCardProfile>>({});
+  const [cardProfilesUserId, setCardProfilesUserId] = useState("");
+  const [staffUsername, setStaffUsername] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffAuth, setStaffAuth] = useState<{ username: string; password: string } | null>(null);
+  const [staffIdentity, setStaffIdentity] = useState<StaffIdentity | null>(null);
+  const [staffDirectory, setStaffDirectory] = useState<StaffAdminRecord[]>([]);
+  const [newStaff, setNewStaff] = useState({ username: "", fullName: "", password: "", role: "admin" as "admin" | "auditor" });
+  const [grantFullSuperAdmin, setGrantFullSuperAdmin] = useState(false);
+  const [grantSuperPrivileges, setGrantSuperPrivileges] = useState<Record<string, boolean>>({});
   const [staffAuthenticated, setStaffAuthenticated] = useState(false);
 
   const balance = (id: string) => ACCOUNT_BY_ID[id]?.balance ?? 0;
   const summary = useMemo(() => portfolioSummary(Object.values(ACCOUNT_BY_ID), balance), []);
 
-  const log = (action: string, target: string, detail: string) => {
-    setAudit((cur) => [
-      { id: `a-${crypto.randomUUID()}`, actor: "You", role, action, target, detail, at: new Date().toISOString().slice(0, 16).replace("T", " ") },
-      ...cur,
-    ]);
+  const log = (action: string, target: string, _detail: string) => {
     setToast(`${action} — ${target}`);
   };
 
@@ -93,41 +111,84 @@ export function AdminDashboard() {
   }, [toast]);
 
   useEffect(() => {
-    setStaffAuthenticated(false);
-    if (!staffAuthSecret) return;
     let active = true;
-    void apiStaffSession(role, staffAuthSecret)
-      .then(() => {
-        if (!active) return;
-        setStaffAuthenticated(true);
-        if (role === "super_admin") {
-          void apiStaffUsers().then((data) => {
-            if (active) {
-              setBankingUsers(data.users);
-              setLedgerUserId((current) =>
-                data.users.some((user) => user.userId === current)
-                  ? current
-                  : data.users[0]?.userId || "",
-              );
-            }
-          }).catch((error: unknown) => {
-            if (active) setToast(error instanceof Error ? error.message : "Could not load staff users.");
-          });
-        } else {
-          setBankingUsers([]);
-        }
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          setBankingUsers([]);
-          setToast(error instanceof Error ? error.message : "Staff sign-in failed.");
-        }
-      });
+    void apiStaffMe().then(({ staff }) => {
+      if (!active) return;
+      setStaffIdentity(staff);
+      setRole(uiRoleForStaff(staff));
+      setStaffAuthenticated(true);
+      return apiStaffUsers();
+    }).then((data) => {
+      if (!active || !data) return;
+      setBankingUsers(data.users);
+      setLedgerUserId((current) => data.users.some((user) => user.userId === current) ? current : data.users[0]?.userId || "");
+    }).catch(() => { if (active) { setStaffAuthenticated(false); setStaffIdentity(null); } });
     return () => { active = false; };
-  }, [role, staffAuthSecret]);
+  }, []);
 
   useEffect(() => {
-    if (tab !== "accounts" || role !== "super_admin" || !staffAuthenticated || !ledgerUserId) {
+    if (!staffAuth) return;
+    let active = true;
+    setStaffAuthenticated(false);
+    void apiStaffSession(staffAuth.username, staffAuth.password)
+      .then(({ staff }) => {
+        if (!active) return;
+        setStaffIdentity(staff);
+        setRole(uiRoleForStaff(staff));
+        setStaffAuthenticated(true);
+        setStaffAuth(null);
+        setStaffPassword("");
+        return apiStaffUsers();
+      })
+      .then((data) => {
+        if (!active || !data) return;
+        setBankingUsers(data.users);
+        setLedgerUserId((current) => data.users.some((user) => user.userId === current) ? current : data.users[0]?.userId || "");
+        setToast("Staff sign-in successful.");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setBankingUsers([]);
+        setStaffIdentity(null);
+        setStaffAuthenticated(false);
+        setStaffAuth(null);
+        setStaffPassword("");
+        setToast(error instanceof Error ? error.message : "Staff sign-in failed.");
+      });
+    return () => { active = false; };
+  }, [staffAuth]);
+
+  useEffect(() => {
+    if (!staffAuthenticated || !(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.manageStaff || staffIdentity?.superPrivileges?.assignOwners)) {
+      setStaffDirectory([]);
+      return;
+    }
+    let active = true;
+    void apiStaffAdmins().then(({ admins }) => { if (active) setStaffDirectory(admins); }).catch((error: unknown) => {
+      if (active) setToast(error instanceof Error ? error.message : "Could not load staff records.");
+    });
+    return () => { active = false; };
+  }, [staffAuthenticated, staffIdentity]);
+
+  useEffect(() => {
+    const hasAudit = Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.fullAudit);
+    if (tab !== "audit" || !staffAuthenticated || !hasAudit) return;
+    let active = true;
+    void apiStaffAudit().then(({ audit: entries }) => {
+      if (!active) return;
+      setAudit(entries.map((entry) => ({
+        id: entry.id, actor: entry.actor,
+        role: entry.role === "admin" ? "limited_admin" : entry.role,
+        action: entry.action, target: entry.target,
+        detail: JSON.stringify(entry.details),
+        at: entry.at,
+      })));
+    }).catch((error: unknown) => { if (active) setToast(error instanceof Error ? error.message : "Could not load the server audit trail."); });
+    return () => { active = false; };
+  }, [tab, staffAuthenticated, staffIdentity]);
+
+  useEffect(() => {
+    if (tab !== "accounts" || !staffAuthenticated || !ledgerUserId) {
       setStaffLedger(null);
       setLedgerError("");
       return;
@@ -151,19 +212,70 @@ export function AdminDashboard() {
     return () => { active = false; };
   }, [tab, role, staffAuthenticated, ledgerUserId]);
 
-  const can = (cap: string) => roleCan(role, cap);
+  useEffect(() => {
+    if (tab !== "accounts" || !staffAuthenticated || !ledgerUserId) {
+      setCardProfilesUserId("");
+      setCardDrafts({});
+      return;
+    }
+    let active = true;
+    setCardProfilesUserId("");
+    void apiStaffUserCards(ledgerUserId).then(({ cardProfiles }) => {
+      if (!active) return;
+      setCardProfilesUserId(ledgerUserId);
+      setCardDrafts(Object.fromEntries(CARDS.map((card) => [card.id, {
+        label: cardProfiles[card.id]?.label ?? card.label,
+        product: cardProfiles[card.id]?.product ?? card.product,
+        holder: cardProfiles[card.id]?.holder ?? card.holder,
+        last4: cardProfiles[card.id]?.last4 ?? card.last4,
+        expires: cardProfiles[card.id]?.expires ?? card.expires,
+      }])));
+    }).catch((error: unknown) => {
+      if (active) setToast(error instanceof Error ? error.message : "Could not load customer cards.");
+    });
+    return () => { active = false; };
+  }, [tab, staffAuthenticated, ledgerUserId]);
+
+  const can = (cap: string) => {
+    if (!staffAuthenticated || !staffIdentity) return false;
+    if (staffIdentity.isRoot || staffIdentity.superAdmin) return true;
+    const delegated = staffIdentity.superPrivileges || {};
+    if (cap === "View customer directory" || cap === "View flagged transactions" || cap === "Add internal notes") return role !== "auditor" || cap !== "Add internal notes";
+    if (cap === "View all customers and accounts") return delegated.allCustomers === true;
+    if (cap === "Investigate and escalate AML flags" || cap === "File and dismiss review cases") return staffIdentity.capabilities?.manageDisputes === true;
+    if (cap === "Freeze or reissue cards" || cap === "Restrict or reinstate customer access") return staffIdentity.capabilities?.customerAccess === true;
+    if (cap === "Change product limits and fee schedule") return delegated.manageSettings === true;
+    if (cap === "Set customer PIN") return staffIdentity.capabilities?.setCustomerPin === true;
+    if (cap === "View and export the audit log") return delegated.fullAudit === true;
+    return roleCan(role, cap);
+  };
   const deny = (cap: string) => {
     setToast(`Blocked: ${ROLE_LABELS[role]} lacks "${cap}".`);
   };
+  const canEditCards = Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || (staffIdentity?.role === "admin" && staffIdentity?.capabilities?.manageAccounts));
+  const canManageStaff = Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.manageStaff);
+  const canAssignOwners = Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.assignOwners);
+  const canCreateCustomers = Boolean(staffIdentity?.isRoot || staffIdentity?.permissions?.createCustomers);
+  const visibleTabs = TABS.filter((item) => {
+    if (item.id === "accounts") return Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.capabilities?.manageAccounts);
+    if (item.id === "limits") return Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.manageSettings);
+    if (item.id === "audit") return Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.superPrivileges?.fullAudit);
+    if (item.id === "staff") return canManageStaff;
+    return true;
+  });
 
+  useEffect(() => {
+    if (!visibleTabs.some((item) => item.id === tab)) setTab("overview");
+  }, [tab, staffIdentity]);
+
+  const canSeeGlobalOperations = Boolean(staffIdentity?.isRoot || staffIdentity?.superAdmin);
   const filteredFlags = flags.filter(
-    (f) =>
-      (severity === "all" || f.severity === severity) &&
+    (f) => canSeeGlobalOperations && (severity === "all" || f.severity === severity) &&
       (statusFilter === "all" || f.status === statusFilter),
   );
 
-  const customers = CUSTOMERS.filter((c) =>
-    !query || `${c.name} ${c.city} ${c.email}`.toLowerCase().includes(query.toLowerCase()),
+  const customers = bankingUsers.filter((user) =>
+    !query || `${user.first} ${user.last} ${user.userId} ${user.email}`.toLowerCase().includes(query.toLowerCase()),
   );
 
   const txById = useMemo(
@@ -174,7 +286,7 @@ export function AdminDashboard() {
   const downloadAudit = () => {
     const rows = [
       ["Timestamp", "Actor", "Role", "Action", "Target", "Detail"],
-      ...audit.map((a) => [a.at, a.actor, ROLE_LABELS[a.role], a.action, a.target, a.detail]),
+      ...audit.map((a) => [a.at, a.actor, auditRoleLabel(a.role), a.action, a.target, a.detail]),
     ];
     const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -183,7 +295,6 @@ export function AdminDashboard() {
     a.download = "bravera-audit-log.csv";
     a.click();
     URL.revokeObjectURL(url);
-    log("Audit log exported", `${audit.length} entries`, "CSV download generated.");
   };
 
   const addNote = (id: string) => {
@@ -255,24 +366,88 @@ export function AdminDashboard() {
     log(`Flag ${status}`, f.customerName, `${FLAG_TYPE_LABELS[f.type]} • ${money(f.amount)} • ${f.txIds.length} transaction(s).`);
   };
 
-  const toggleCustomerStatus = (id: string) => {
-    if (!can("Restrict or reinstate customer access")) return deny("Restrict or reinstate customer access");
-    const next = customerStatus[id] === "restricted" ? "active" : "restricted";
-    setCustomerStatus((cur) => ({ ...cur, [id]: next }));
-    const c = CUSTOMER_BY_ID[id];
-    log(next === "restricted" ? "Access restricted" : "Access reinstated", c.name, `Customer status set to ${next}.`);
-  };
-
   const saveLimit = (key: LimitKey, value: number) => {
     if (!can("Change product limits and fee schedule")) return deny("Change product limits and fee schedule");
     setLimits((cur) => ({ ...cur, [key]: value }));
     log("Limit updated", LIMIT_LABELS[key].label, `Set to ${money(value)}. Applies to new transactions.`);
   };
 
+  const revokeRootSessions = async () => {
+    if (!window.confirm("Revoke every active Super Administrator session, including other devices? This browser will receive a fresh session.")) return;
+    try {
+      const result = await apiStaffRevokeAllSessions();
+      setToast(`Other Super Administrator sessions revoked (${result.revoked}).`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not revoke Super Administrator sessions.");
+    }
+  };
+
+  const createCustomerProfile = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      const created = await apiStaffCreateCustomer(newCustomer);
+      setNewCustomer({ userId: "", first: "", last: "", email: "", password: "" });
+      setInitialPinNotice(`Customer profile created. Give them their temporary PIN once: ${created.initialPin}. The PIN is not shown again.`);
+      setBankingUsers((await apiStaffUsers()).users);
+      log("Sandbox customer created", created.user.userId || created.user.email, "A temporary random PIN was generated.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not create the sandbox customer.");
+    }
+  };
+
+  const createStaffAccount = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      const superPrivileges = Object.fromEntries(SUPER_ADMIN_POWERS.map(([key]) => [key, grantSuperPrivileges[key] === true]));
+      await apiCreateStaff({ ...newStaff, superAdmin: grantFullSuperAdmin, superPrivileges });
+      setNewStaff({ username: "", fullName: "", password: "", role: "admin" });
+      setGrantFullSuperAdmin(false);
+      setGrantSuperPrivileges({});
+      setStaffDirectory((await apiStaffAdmins()).admins);
+      log("Staff account created", newStaff.username, `${newStaff.role} account added.`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not create the staff account.");
+    }
+  };
+
+  const updateStaffRecord = async (id: string, patch: Record<string, unknown>) => {
+    try {
+      await apiUpdateStaff(id, patch);
+      setStaffDirectory((await apiStaffAdmins()).admins);
+      setToast("Staff account updated. Its active sessions were revoked.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not update the staff account.");
+    }
+  };
+
+  const deleteStaffRecord = async (id: string, username: string) => {
+    if (!window.confirm(`Remove staff account @${username}? Assigned customers must be reassigned first.`)) return;
+    try {
+      await apiDeleteStaff(id);
+      setStaffDirectory((await apiStaffAdmins()).admins);
+      setToast(`Staff account @${username} removed.`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not remove the staff account.");
+    }
+  };
+
+  const assignCustomerOwner = async (userId: string, ownerAdminId: string) => {
+    try {
+      await apiAssignOwner(userId, ownerAdminId || null);
+      const { users } = await apiStaffUsers();
+      setBankingUsers(users);
+      const owner = staffDirectory.find((item) => item.id === ownerAdminId);
+      log("Customer owner changed", userId, owner ? `Assigned to ${owner.fullName}.` : "Returned to the unassigned root queue.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not change customer ownership.");
+    }
+  };
+
   const assignCustomerPin = async (userId: string, pin: string, name: string) => {
     if (!can("Set customer PIN")) return deny("Set customer PIN");
     try {
       await apiSetCustomerPin(userId, pin);
+      setCustomerPinDraft((current) => ({ ...current, [userId]: "" }));
       log("Customer PIN set", name, "A new 4-digit PIN was assigned.");
       const data = await apiStaffUsers();
       setBankingUsers(data.users);
@@ -289,7 +464,7 @@ export function AdminDashboard() {
           <div className="adm-utility-links">
             <Link to="/">Bravera.com</Link>
             <span aria-hidden="true">|</span>
-            <button type="button" onClick={() => setTab("audit")}>Security &amp; audit</button>
+            {visibleTabs.some((item) => item.id === "audit") && <button type="button" onClick={() => setTab("audit")}>Security &amp; audit</button>}
           </div>
         </div>
       </div>
@@ -298,59 +473,53 @@ export function AdminDashboard() {
         <div className="adm-header-inner">
           <div className="adm-header-main">
             <button type="button" className="adm-brand-button" onClick={() => setTab("overview")} aria-label="Bravera Administration home">
-              <span className="adm-brand-symbol">B</span>
-              <span className="adm-brand-name">Bravera</span>
+              <img className="adm-brand-logo" src={MOBILE_ASSETS.menuLogo} alt="" />
             </button>
             <span className="adm-header-divider" />
-            <span className="adm-console-name">Super Admin Console</span>
+            <span className="adm-console-name">Staff Console</span>
             <nav className="adm-primary-nav" aria-label="Admin sections">
-              {TABS.map((t) => (
+              {visibleTabs.map((t) => (
                 <button key={t.id} type="button" className={tab === t.id ? "is-active" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
                   {t.label}
-                  {t.id === "monitoring" && summary.openFlags > 0 && <span className="adm-nav-count">{summary.openFlags}</span>}
+                  {canSeeGlobalOperations && t.id === "monitoring" && summary.openFlags > 0 && <span className="adm-nav-count">{summary.openFlags}</span>}
                 </button>
               ))}
             </nav>
           </div>
           <div className="adm-header-actions">
-            <label className="adm-role-control" htmlFor="adm-role-select">
-              <span>Acting as</span>
-              <select id="adm-role-select" value={role} onChange={(e) => {
-                const nextRole = e.target.value as AdminRole;
-                void apiStaffLogout();
-                setRole(nextRole);
-                setStaffSecret("");
-                setStaffAuthSecret("");
-                setStaffAuthenticated(false);
-                setBankingUsers([]);
-                setLedgerUserId("");
-                setStaffLedger(null);
-                setToast(`Select the ${ROLE_LABELS[nextRole]} staff key to authenticate.`);
-              }}>
-                {(Object.keys(ROLE_LABELS) as AdminRole[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-              </select>
-            </label>
-            <label className="adm-role-control" htmlFor="adm-staff-key">
-              <span>Staff key {staffAuthenticated ? "✓" : ""}</span>
-              <input id="adm-staff-key" type="password" value={staffSecret} onChange={(e) => setStaffSecret(e.target.value)} autoComplete="current-password" placeholder="Configured server key" />
-            </label>
-            <button type="button" className="adm-sign-out" disabled={!staffSecret} onClick={() => setStaffAuthSecret(staffSecret)}>Verify</button>
-            <Link className="adm-customer-view" to="/dashboards/checking"><Eye size={14} /> Customer view</Link>
-            <button type="button" className="adm-sign-out" onClick={() => {
+            {staffAuthenticated ? (
+              <span className="adm-role-control" aria-live="polite"><span>Signed in</span><strong>{staffIdentity?.fullName} · {staffIdentity?.isRoot ? "Environment root" : staffIdentity?.superAdmin ? "Super Administrator (delegated)" : ROLE_LABELS[role]}</strong></span>
+            ) : (
+              <>
+                <label className="adm-role-control" htmlFor="adm-staff-username">
+                  <span>Staff username</span>
+                  <input id="adm-staff-username" aria-label="Staff username" type="text" value={staffUsername} onChange={(e) => setStaffUsername(e.target.value)} autoComplete="username" placeholder="Configured staff username" />
+                </label>
+                <label className="adm-role-control" htmlFor="adm-staff-password">
+                  <span>Password</span>
+                  <input id="adm-staff-password" aria-label="Staff password" type="password" value={staffPassword} onChange={(e) => setStaffPassword(e.target.value)} autoComplete="current-password" placeholder="Staff password" onKeyDown={(e) => { if (e.key === "Enter" && staffUsername && staffPassword) setStaffAuth({ username: staffUsername, password: staffPassword }); }} />
+                </label>
+                <button type="button" className="adm-sign-out" disabled={!staffUsername || !staffPassword} onClick={() => setStaffAuth({ username: staffUsername, password: staffPassword })}>Log in</button>
+              </>
+            )}
+            {staffAuthenticated && <Link className="adm-customer-view" to="/dashboards/checking"><Eye size={14} /> Customer view</Link>}
+            {staffAuthenticated && <button type="button" className="adm-sign-out" onClick={() => {
               void apiStaffLogout();
-              setStaffAuthSecret("");
-              setStaffSecret("");
+              setStaffAuth(null);
+              setStaffUsername("");
+              setStaffPassword("");
+              setStaffIdentity(null);
               setStaffAuthenticated(false);
               setBankingUsers([]);
               setLedgerUserId("");
               setStaffLedger(null);
-              window.location.hash = "#/";
-            }}>Sign out</button>
+            }}>Sign out</button>}
           </div>
         </div>
       </header>
 
       <div className="adm-main">
+        {staffAuthenticated ? <>
         <header className="adm-topbar">
           <div>
             <h1>{TABS.find((t) => t.id === tab)!.label}</h1>
@@ -362,6 +531,7 @@ export function AdminDashboard() {
         {/* ---------------- Overview ---------------- */}
         {tab === "overview" && (
           <div className="adm-body">
+            {canSeeGlobalOperations ? <>
             <div className="adm-kpis">
               {[
                 { label: "Total deposits", value: money(summary.deposits), sub: `${CUSTOMERS.length} customers`, icon: Wallet },
@@ -416,47 +586,53 @@ export function AdminDashboard() {
                 </p>
               </section>
             </div>
+            </> : <div className="adm-callout adm-callout-info"><Users size={16} /><div><strong>Your scoped desk</strong><p>Customers and account records are loaded from the server using your staff ownership assignment. No synthetic global dashboard, AML case, or portfolio totals are exposed to limited staff. The overview data elsewhere in this console is demonstration-only.</p></div></div>}
           </div>
         )}
 
         {/* ---------------- Customers ---------------- */}
         {tab === "customers" && (
           <div className="adm-body">
+            <div className="adm-callout adm-callout-info"><Users size={16} /><div><strong>Server-scoped sandbox directory</strong><p>Only customers assigned to your staff account are listed. Unassigned customers are visible to the environment Super Administrator only. These are simulated profiles, not real bank customers.</p></div></div>
+            {initialPinNotice && <div className="adm-callout adm-callout-ok" role="status"><Lock size={16} /><div><strong>One-time temporary PIN</strong><p>{initialPinNotice}</p></div><button type="button" className="adm-btn-sm" onClick={() => setInitialPinNotice("")}>Dismiss</button></div>}
+            {canCreateCustomers && <section className="adm-panel"><header className="adm-panel-head"><h2>Create sandbox customer</h2><span className="adm-badge adm-badge-low">Simulated profile</span></header><form className="adm-staff-create" onSubmit={(event) => void createCustomerProfile(event)}>
+              <label>First name<input required value={newCustomer.first} onChange={(event) => setNewCustomer((current) => ({ ...current, first: event.target.value }))} /></label>
+              <label>Last name<input required value={newCustomer.last} onChange={(event) => setNewCustomer((current) => ({ ...current, last: event.target.value }))} /></label>
+              <label>Email<input type="email" required value={newCustomer.email} onChange={(event) => setNewCustomer((current) => ({ ...current, email: event.target.value }))} /></label>
+              <label>Customer username (optional)<input minLength={4} maxLength={32} pattern="[A-Za-z0-9._-]{4,32}" value={newCustomer.userId} onChange={(event) => setNewCustomer((current) => ({ ...current, userId: event.target.value }))} /></label>
+              <label>Initial customer password<input type="password" minLength={8} required autoComplete="new-password" value={newCustomer.password} onChange={(event) => setNewCustomer((current) => ({ ...current, password: event.target.value }))} /></label>
+              <button type="submit" className="adm-btn">Create customer profile</button>
+            </form></section>}
             <div className="adm-search-row">
               <Search size={16} />
-              <input aria-label="Search customers" placeholder="Search name, city or email" value={query} onChange={(e) => setQuery(e.target.value)} />
-              <span className="adm-count">{customers.length} of {CUSTOMERS.length}</span>
+              <input aria-label="Search customers" placeholder="Search name, user ID or email" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <span className="adm-count">{customers.length} accessible</span>
             </div>
             <div className="adm-table-wrap">
               <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>Customer</th><th>City</th><th>KYC</th><th>Risk</th>
-                    <th>Accounts</th><th>Deposits</th><th>Status</th><th aria-label="Actions" />
-                  </tr>
-                </thead>
+                <thead><tr><th>Customer</th><th>User ID</th><th>PIN</th><th>Assigned owner</th><th>Actions</th></tr></thead>
                 <tbody>
-                  {customers.map((c) => {
-                    const status = customerStatus[c.id];
-                    const open = expandedCustomer === c.id;
-                    return (
-                      <CustomerRow
-                        key={c.id} c={c} status={status} open={open}
-                        onToggle={() => setExpandedCustomer(open ? null : c.id)}
-                        onToggleStatus={() => toggleCustomerStatus(c.id)}
-                        canRestrict={can("Restrict or reinstate customer access")}
-                        deny={() => deny("Restrict or reinstate customer access")}
-                        canSetPin={can("Set customer PIN")}
-                        denyPin={() => deny("Set customer PIN")}
-                        bankingUser={bankingUsers.find((u) => u.email.toLowerCase() === c.email.toLowerCase())}
-                        onSetPin={(userId, pin) => assignCustomerPin(userId, pin, c.name)}
-                      />
-                    );
-                  })}
+                  {customers.map((user) => (
+                    <tr key={user.id}>
+                      <td><strong>{user.first} {user.last}</strong><small>{user.email}</small><small className="adm-mono">Profile {user.id}</small></td>
+                      <td className="adm-mono">{user.userId}</td>
+                      <td>{user.hasPin ? "Set · value hidden" : "Not set"}</td>
+                      <td>{canAssignOwners ? (
+                        <select aria-label={`Assigned staff owner for ${user.userId}`} value={user.ownerAdminId || ""} onChange={(event) => void assignCustomerOwner(user.userId, event.target.value)}>
+                          <option value="">Environment Super Administrator</option>
+                          {staffDirectory.filter((item) => item.active).map((item) => <option key={item.id} value={item.id}>{item.fullName} · {item.role === "auditor" ? "Auditor" : "Administrator"}</option>)}
+                        </select>
+                      ) : user.ownerName || "Assigned staff"}</td>
+                      <td>
+                        {(staffIdentity?.isRoot || staffIdentity?.superAdmin || staffIdentity?.capabilities?.manageAccounts) && <button type="button" className="adm-btn-sm" onClick={() => { setLedgerUserId(user.userId); setTab("accounts"); }} aria-label={`Inspect sandbox ledger for ${user.first} ${user.last}`}><Eye size={13} /> Ledger</button>}
+                        {can("Set customer PIN") && <span className="adm-pin-inline"><input aria-label={`New customer PIN for ${user.userId}`} inputMode="numeric" maxLength={4} placeholder="4-digit PIN" value={customerPinDraft[user.userId] || ""} onChange={(event) => setCustomerPinDraft((current) => ({ ...current, [user.userId]: event.target.value.replace(/\D/g, "").slice(0, 4) }))} /><button type="button" className="adm-btn-sm" disabled={(customerPinDraft[user.userId] || "").length !== 4} onClick={() => void assignCustomerPin(user.userId, customerPinDraft[user.userId], `${user.first} ${user.last}`)}>Set PIN</button></span>}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-            {!customers.length && <div className="adm-empty"><Users size={28} /><h2>No matches</h2><p>Try a different name, city or email.</p></div>}
+            {!customers.length && <div className="adm-empty"><Users size={28} /><h2>No accessible sandbox customers</h2><p>This account has no assigned customers, or the current search returned no matches.</p></div>}
           </div>
         )}
 
@@ -468,7 +644,7 @@ export function AdminDashboard() {
               <select
                 id="adm-ledger-customer"
                 value={ledgerUserId}
-                disabled={!staffAuthenticated || role !== "super_admin" || bankingUsers.length === 0}
+                disabled={!staffAuthenticated || bankingUsers.length === 0}
                 onChange={(event) => setLedgerUserId(event.target.value)}
               >
                 {bankingUsers.map((user) => (
@@ -479,10 +655,10 @@ export function AdminDashboard() {
               </select>
               <span className="adm-sandbox-stamp">Read only · Simulated data · No live rails</span>
             </div>
-            {role !== "super_admin" || !staffAuthenticated ? (
+            {!staffAuthenticated ? (
               <div className="adm-callout adm-callout-warn" role="status">
                 <Lock size={16} />
-                <div><strong>Super Admin access required</strong><p>Authenticate with the configured Super Admin key to inspect persisted demo ledgers.</p></div>
+                <div><strong>Staff sign-in required</strong><p>Sign in with your staff username and password to inspect permitted sandbox ledgers.</p></div>
               </div>
             ) : ledgerLoading ? (
               <div className="adm-empty" role="status"><Activity size={24} /><h2>Loading sandbox ledger</h2><p>Reading the selected demo customer’s saved records.</p></div>
@@ -538,6 +714,31 @@ export function AdminDashboard() {
                     {staffLedger.transactionCount > staffLedger.transactions.length && <p className="adm-note">Showing the {staffLedger.transactions.length} most recent of {staffLedger.transactionCount} entries. More ledger search and export controls are planned for a later phase.</p>}
                   </section>
                 </div>
+                <section className="adm-panel adm-card-editor">
+                  <header className="adm-panel-head"><h2>Card details</h2><span className="adm-sandbox-stamp">Simulated display data</span></header>
+                  <p className="adm-note">Edit the customer-facing label, product name, cardholder, display digits, and expiry. Full card numbers and security codes are never stored or editable here.</p>
+                  <div className="adm-card-editor-grid">
+                    {cardProfilesUserId !== ledgerUserId ? <p role="status">Loading this customer’s card details…</p> : CARDS.map((card) => {
+                      const draft = cardDrafts[card.id] || {};
+                      return <form className="adm-card-editor-item" key={card.id} onSubmit={async (event) => {
+                        event.preventDefault();
+                        if (!canEditCards) { setToast("Blocked: card details require account-management permission."); return; }
+                        try {
+                          const saved = await apiStaffUpdateCardProfile(ledgerUserId, card.id, draft);
+                          setCardDrafts((current) => ({ ...current, [card.id]: saved.profile }));
+                          setToast(`${saved.profile.label || card.label} details saved for ${staffLedger.user.first} ${staffLedger.user.last}.`);
+                        } catch (error) { setToast(error instanceof Error ? error.message : "Card details could not be saved."); }
+                      }}>
+                        <strong>{card.label}</strong>
+                        {([ ["label", "Card label"], ["product", "Product name"], ["holder", "Cardholder"], ["last4", "Display digits"], ["expires", "Expiry (MM/YY)"] ] as const).map(([field, label]) => (
+                          <label key={field}>{label}<input value={draft[field] || ""} maxLength={field === "holder" ? 80 : field === "product" ? 60 : 40} inputMode={field === "last4" ? "numeric" : undefined} pattern={field === "last4" ? "[0-9]{4}" : undefined} disabled={!canEditCards} onChange={(event) => setCardDrafts((current) => ({ ...current, [card.id]: { ...current[card.id], [field]: event.target.value } }))} /></label>
+                        ))}
+                        <button className="adm-btn adm-btn-primary" type="submit" disabled={!canEditCards}>{canEditCards ? "Save card details" : "Account-management permission required"}</button>
+                      </form>;
+                    })}
+                  </div>
+                  <p className="adm-note">Edits are recorded in the staff audit trail. Card details apply only to this customer and remain demo data.</p>
+                </section>
                 <p className="adm-note">These account balances and transaction entries are simulated sample data. This screen cannot post, edit, or settle transactions.</p>
               </>
             ) : (
@@ -549,6 +750,7 @@ export function AdminDashboard() {
         {/* ---------------- Monitoring ---------------- */}
         {tab === "monitoring" && (
           <div className="adm-body">
+            <div className="adm-callout adm-callout-warn"><ShieldAlert size={16} /><div><strong>Illustrative, non-persistent demo cases</strong><p>These seeded AML examples are not linked to persisted sandbox customers. A limited staff member sees none of them; they do not represent live monitoring, regulatory filing, or real customer activity.</p></div></div>
             <div className="adm-filter-row">
               <div className="adm-segment" role="radiogroup" aria-label="Severity">
                 {([["all", "All"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]] as const).map(([v, l]) => (
@@ -728,7 +930,7 @@ export function AdminDashboard() {
         )}
 
         {/* ---------------- Limits & fees ---------------- */}
-        {tab === "limits" && (
+        {tab === "limits" && can("Change product limits and fee schedule") && (
           <div className="adm-body">
             {!can("Change product limits and fee schedule") && (
               <div className="adm-callout adm-callout-warn">
@@ -776,13 +978,50 @@ export function AdminDashboard() {
           </div>
         )}
 
+        {/* ---------------- Staff lifecycle & delegation ---------------- */}
+        {tab === "staff" && canManageStaff && (
+          <div className="adm-body">
+            <div className="adm-callout adm-callout-info"><Users size={16} /><div><strong>Server-managed staff accounts</strong><p>Passwords are stored as salted hashes. Role changes, deactivation, password resets, and privilege changes revoke existing staff sessions. Auditors are read-only; only the environment root may grant Super Administrator powers.</p></div></div>
+            <section className="adm-panel">
+              <header className="adm-panel-head"><h2>Create staff account</h2><span className="adm-badge adm-badge-low">No default credentials</span></header>
+              <form className="adm-staff-create" onSubmit={(event) => void createStaffAccount(event)}>
+                <label>Username<input autoComplete="off" minLength={4} maxLength={32} pattern="[A-Za-z0-9._-]{4,32}" required value={newStaff.username} onChange={(event) => setNewStaff((current) => ({ ...current, username: event.target.value }))} /></label>
+                <label>Full name<input required value={newStaff.fullName} onChange={(event) => setNewStaff((current) => ({ ...current, fullName: event.target.value }))} /></label>
+                <label>Temporary password<input type="password" minLength={10} required autoComplete="new-password" value={newStaff.password} onChange={(event) => setNewStaff((current) => ({ ...current, password: event.target.value }))} /></label>
+                <label>Role<select value={newStaff.role} onChange={(event) => { setNewStaff((current) => ({ ...current, role: event.target.value as "admin" | "auditor" })); setGrantFullSuperAdmin(false); setGrantSuperPrivileges({}); }}><option value="admin">Limited Administrator</option><option value="auditor">Read-only Auditor</option></select></label>
+                {staffIdentity?.isRoot && newStaff.role === "admin" && <div className="adm-delegation-controls">
+                  <label className="adm-checkbox"><input type="checkbox" checked={grantFullSuperAdmin} onChange={(event) => setGrantFullSuperAdmin(event.target.checked)} /> Grant full delegated Super Administrator access</label>
+                  <div className="adm-delegation-grid">{SUPER_ADMIN_POWERS.map(([key, label]) => <label className="adm-checkbox" key={key}><input type="checkbox" checked={grantSuperPrivileges[key] === true} onChange={(event) => setGrantSuperPrivileges((current) => ({ ...current, [key]: event.target.checked }))} /> {label}</label>)}</div>
+                </div>}
+                <button type="submit" className="adm-btn" disabled={!canManageStaff}>Create staff account</button>
+              </form>
+            </section>
+            {staffIdentity?.isRoot && <section className="adm-panel"><header className="adm-panel-head"><h2>Session controls</h2></header><p className="adm-note">Revoke every active root Super Administrator console session, including sessions on other devices. This tab receives a fresh session cookie.</p><button type="button" className="adm-btn adm-btn-danger" onClick={() => void revokeRootSessions()}><Lock size={14} /> Revoke all Super Administrator sessions</button></section>}
+            <section className="adm-panel">
+              <header className="adm-panel-head"><h2>Staff directory</h2><span className="adm-count">{staffDirectory.length} account{staffDirectory.length === 1 ? "" : "s"}</span></header>
+              {!staffDirectory.length ? <div className="adm-empty"><Users size={24} /><h2>No staff records yet</h2><p>Create a limited administrator or auditor account above.</p></div> : <div className="adm-table-wrap"><table className="adm-table"><thead><tr><th>Staff</th><th>Role</th><th>Status</th><th>Account permissions / capabilities</th><th>Super Admin access</th><th>Actions</th></tr></thead><tbody>{staffDirectory.map((member) => {
+                const elevated = member.superAdmin || Object.values(member.superPrivileges).some(Boolean);
+                const canManageThis = Boolean(staffIdentity?.isRoot || (!elevated && member.id !== staffIdentity?.id));
+                return <tr key={member.id}>
+                  <td><strong>{member.fullName}</strong><small>@{member.username}</small></td>
+                  <td><select aria-label={`Role for ${member.username}`} disabled={!canManageThis} value={member.role} onChange={(event) => void updateStaffRecord(member.id, { role: event.target.value })}><option value="admin">Limited Administrator</option><option value="auditor">Read-only Auditor</option></select></td>
+                  <td><span className={`adm-badge ${member.active ? "adm-badge-ok" : "adm-badge-high"}`}>{member.active ? "Active" : "Disabled"}</span></td>
+                  <td>{member.role === "admin" ? <div className="adm-delegation-grid">{STAFF_PERMISSION_OPTIONS.map(([key, label]) => <label className="adm-checkbox" key={key}><input type="checkbox" checked={member.permissions[key] === true} disabled={!canManageThis} onChange={(event) => void updateStaffRecord(member.id, { permissions: { ...member.permissions, [key]: event.target.checked } })} /> {label}</label>)}{STAFF_CAPABILITY_OPTIONS.map(([key, label]) => <label className="adm-checkbox" key={key}><input type="checkbox" checked={member.capabilities[key] === true} disabled={!canManageThis} onChange={(event) => void updateStaffRecord(member.id, { capabilities: { ...member.capabilities, [key]: event.target.checked } })} /> {label}</label>)}<small>Activity generation and staff messaging are not available yet.</small></div> : "No write permissions"}</td>
+                  <td>{staffIdentity?.isRoot && member.role === "admin" ? <div className="adm-delegation-grid"><label className="adm-checkbox"><input type="checkbox" checked={member.superAdmin} onChange={(event) => void updateStaffRecord(member.id, { superAdmin: event.target.checked })} /> Full delegated access</label>{SUPER_ADMIN_POWERS.map(([key, label]) => <label className="adm-checkbox" key={key}><input type="checkbox" checked={member.superPrivileges[key] === true} disabled={member.superAdmin} onChange={(event) => void updateStaffRecord(member.id, { superPrivileges: { ...member.superPrivileges, [key]: event.target.checked } })} /> {label}</label>)}</div> : elevated ? "Elevated (root-managed)" : "None"}</td>
+                  <td><div className="adm-action-stack"><button type="button" className="adm-btn-sm" disabled={!canManageThis} onClick={() => { const fullName = window.prompt("Update staff full name:", member.fullName); if (fullName === null) return; const username = window.prompt("Update staff username:", member.username); if (username === null) return; void updateStaffRecord(member.id, { fullName, username }); }}>Edit profile</button><button type="button" className="adm-btn-sm" disabled={!canManageThis} onClick={() => { const password = window.prompt(`Set a new password for @${member.username} (minimum 10 characters):`); if (password) void updateStaffRecord(member.id, { password }); }}>Reset password</button><button type="button" className="adm-btn-sm" disabled={!canManageThis} onClick={() => void updateStaffRecord(member.id, { active: !member.active })}>{member.active ? "Disable" : "Enable"}</button><button type="button" className="adm-btn-sm adm-btn-sm-danger" disabled={!canManageThis} onClick={() => void deleteStaffRecord(member.id, member.username)}>Remove</button></div></td>
+                </tr>;
+              })}</tbody></table></div>}
+            </section>
+            <p className="adm-note">This is a single-process, file-backed simulator store. For multi-instance or production deployments, move staff records, ownership metadata, sessions, and audit records to a shared transactional database before enabling these controls.</p>
+          </div>
+        )}
+
         {/* ---------------- Audit log ---------------- */}
-        {tab === "audit" && (
+        {tab === "audit" && can("View and export the audit log") && (
           <div className="adm-body">
             <div className="adm-audit-head">
               <p className="adm-note">
-                Every staff action taken in this session is recorded below. Export for board or
-                examiner review.
+                Server-recorded staff sign-ins, directory reads, ownership changes, access denials, and staff lifecycle actions. Local-only fixture interactions are not shown as durable records.
               </p>
               <button type="button" className="adm-btn" onClick={downloadAudit}>
                 <Download size={15} /> Export CSV
@@ -796,7 +1035,7 @@ export function AdminDashboard() {
                     <tr key={a.id}>
                       <td className="adm-mono">{a.at}</td>
                       <td>{a.actor}</td>
-                      <td>{ROLE_LABELS[a.role]}</td>
+                      <td>{auditRoleLabel(a.role)}</td>
                       <td><strong>{a.action}</strong></td>
                       <td>{a.target}</td>
                       <td className="adm-detail-cell">{a.detail}</td>
@@ -811,6 +1050,13 @@ export function AdminDashboard() {
         <footer className="adm-footer">
           <span>Bravera staff console. Customer accounts and transactions.</span>
         </footer>
+        </> : (
+          <section className="adm-body adm-panel" aria-live="polite">
+            <h1>Staff sign-in required</h1>
+            <p>Sign in with your staff username and password. Customer PINs are not used for staff access. No built-in staff credentials are provided.</p>
+            <p>Staff access is configured by the environment Super Administrator. This simulator is not connected to live banking or payment rails.</p>
+          </section>
+        )}
 
         {toast && (
           <div className="adm-toast" role="status">
@@ -821,147 +1067,5 @@ export function AdminDashboard() {
         )}
       </div>
     </div>
-  );
-}
-
-function bankingUserIdFor(c: Customer, bankingUser?: StaffBankingUser) {
-  if (bankingUser?.userId) return bankingUser.userId;
-  if (c.email.toLowerCase() === "michael.anderson@example.com") return "michael.anderson";
-  return c.email.split("@")[0] || c.id;
-}
-
-function CustomerRow({
-  c, status, open, onToggle, onToggleStatus, canRestrict, deny,
-  canSetPin, denyPin, bankingUser, onSetPin,
-}: {
-  c: Customer; status: Customer["status"]; open: boolean;
-  onToggle: () => void; onToggleStatus: () => void; canRestrict: boolean; deny: () => void;
-  canSetPin: boolean; denyPin: () => void; bankingUser?: StaffBankingUser;
-  onSetPin: (userId: string, pin: string) => Promise<void>;
-}) {
-  const acctIds = CUSTOMER_ACCOUNT_IDS[c.id] ?? [];
-  /** "Deposits" column counts held funds only — wealth/managed assets are
-   *  shown separately so a single private-banking customer cannot dwarf the
-   *  portfolio KPI. Mirrors the Overview definition. */
-  const deposits = acctIds
-    .map((id) => ACCOUNT_BY_ID[id])
-    .filter((a) => a && a.kind === "deposit")
-    .reduce((s, a) => s + a.balance, 0);
-  const [pinDraft, setPinDraft] = useState("");
-  const [pinBusy, setPinBusy] = useState(false);
-  const pinUserId = bankingUserIdFor(c, bankingUser);
-
-  const submitPin = async () => {
-    if (!canSetPin) return denyPin();
-    if (!/^\d{4}$/.test(pinDraft)) return;
-    setPinBusy(true);
-    try {
-      await onSetPin(pinUserId, pinDraft);
-      setPinDraft("");
-    } finally {
-      setPinBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <tr className={open ? "is-open" : ""}>
-        <td>
-          <button type="button" className="adm-row-toggle" aria-expanded={open} onClick={onToggle}>
-            <ChevronDown size={15} className={open ? "rotate" : ""} />
-            <span>
-              <strong>{c.name}</strong>
-              <small>{c.email}</small>
-            </span>
-          </button>
-        </td>
-        <td>{c.city}, {c.state}</td>
-        <td><span className={`adm-badge ${KYC_CLASS[c.kyc]}`}>{c.kyc}</span></td>
-        <td><span className={`adm-badge ${SEVERITY_CLASS[c.riskTier]}`}>{c.riskTier}</span></td>
-        <td>{c.accountsCount}</td>
-        <td>{money(deposits)}</td>
-        <td><span className={`adm-badge ${status === "active" ? "adm-badge-ok" : status === "restricted" ? "adm-badge-high" : "adm-badge-med"}`}>{status}</span></td>
-        <td>
-          <button
-            type="button"
-            className={`adm-btn-sm ${status === "restricted" ? "" : "adm-btn-sm-danger"}`}
-            aria-label={`${status === "restricted" ? "Reinstate" : "Restrict"} access for ${c.name}`}
-            onClick={() => (canRestrict ? onToggleStatus() : deny())}
-            disabled={!canRestrict}
-          >
-            {status === "restricted" ? <LockOpen size={13} /> : <Ban size={13} />}
-            {status === "restricted" ? "Reinstate" : "Restrict"}
-          </button>
-        </td>
-      </tr>
-      {open && (
-        <tr className="adm-subrow">
-          <td colSpan={8}>
-            <div className="adm-customer-detail">
-              <div className="adm-customer-facts">
-                <div><dt>Customer since</dt><dd>{dateLabel(c.openSince, "full")}</dd></div>
-                <div><dt>Advisor</dt><dd>{c.advisor}</dd></div>
-                <div><dt>Phone</dt><dd>{c.phone}</dd></div>
-                <div><dt>Last activity</dt><dd>{dateLabel(c.lastActivity, "full")}</dd></div>
-              </div>
-              <h4>Holdings</h4>
-              <ul className="adm-holdings">
-                {acctIds.map((id) => {
-                  const a = ACCOUNT_BY_ID[id];
-                  if (!a) return null;
-                  return (
-                    <li key={id}>
-                      <span>
-                        {a.name} x{a.number}
-                        {a.kind === "wealth" && <em className="adm-wealth-tag">managed</em>}
-                      </span>
-                      <span>{money(a.balance)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <form
-                className="adm-pin-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitPin();
-                }}
-              >
-                <label htmlFor={`pin-${c.id}`}>Customer PIN</label>
-                <input
-                  id={`pin-${c.id}`}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={4}
-                  placeholder="4 digits"
-                  aria-label={`PIN for ${c.name}`}
-                  value={pinDraft}
-                  disabled={!canSetPin || pinBusy}
-                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                />
-                <button
-                  type="submit"
-                  className="adm-btn-sm"
-                  disabled={!canSetPin || pinBusy || !/^\d{4}$/.test(pinDraft)}
-                >
-                  <Lock size={13} />
-                  {bankingUser?.hasPin ? "Reset PIN" : "Set PIN"}
-                </button>
-                <small>
-                  {bankingUser?.hasPin
-                    ? `PIN assigned for ${pinUserId}.`
-                    : canSetPin
-                      ? `Assign a 4-digit PIN for ${pinUserId}.`
-                      : "Only a Super Admin can assign a customer PIN."}
-                </small>
-              </form>
-              <Link to="/dashboards/checking" className="adm-btn adm-btn-ghost">
-                <Eye size={15} /> View as customer
-              </Link>
-            </div>
-          </td>
-        </tr>
-      )}
-    </>
   );
 }

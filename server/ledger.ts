@@ -10,6 +10,9 @@ export type BankingOperation = {
   payee?: string;
   memo?: string;
   frequency?: "One-time" | "Weekly" | "Monthly";
+  rail?: "billpay" | "zelle" | "wire";
+  pending?: boolean;
+  zelleRecipient?: string;
   reference: string;
 };
 
@@ -19,6 +22,7 @@ const CREDIT_LIMITS: Record<string, number> = {
   heloc: 60_000,
 };
 const DAILY_MOBILE_DEPOSIT_LIMIT = 5_000;
+const DAILY_WIRE_LIMIT = 100_000;
 
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
@@ -43,6 +47,7 @@ export function debitAvailable(accountId: string, ledger: Ledger) {
 export function validateOperation(
   operation: BankingOperation,
   currentLedger: Ledger = { adjustments: {}, transactions: [] },
+  nowMs = Date.now(),
 ) {
   if (!operation || typeof operation !== "object") return "Invalid operation.";
   if (!["transfer", "deposit", "pay"].includes(operation.kind)) {
@@ -54,10 +59,14 @@ export function validateOperation(
   if (operation.amount > MAX_AMOUNT) {
     return "Transfers are capped at $50,000.";
   }
+  if (operation.rail && !["billpay", "zelle", "wire"].includes(operation.rail)) return "Unsupported payment type.";
+  if (operation.pending && operation.rail !== "zelle") return "Only a Zelle demo payment may be pending.";
+  if (operation.rail && operation.kind === "transfer") return "External payment types cannot be internal transfers.";
   if (!ACCOUNT_BY_ID[operation.sourceId]) return "Unknown source account.";
   if (operation.destinationId && !ACCOUNT_BY_ID[operation.destinationId]) {
     return "Unknown destination account.";
   }
+  if (operation.destinationId && operation.rail) return "External payment types cannot target an internal account.";
   if (typeof operation.reference !== "string" || !operation.reference.trim() || operation.reference.length > 80) {
     return "Enter a valid transaction reference.";
   }
@@ -72,14 +81,31 @@ export function validateOperation(
   const destination = operation.destinationId ? ACCOUNT_BY_ID[operation.destinationId] : undefined;
   if (operation.kind === "deposit") {
     if (source.kind !== "deposit" || !source.canSpend || destination) {
-      return "Mobile deposits must go to an eligible checking or savings account.";
+      return "Deposits must go to an eligible checking or savings account.";
     }
-    if (operation.payee) return "A deposit cannot include a payee.";
-    const today = new Date().toISOString().slice(0, 10);
-    const dayTotal = currentLedger.transactions
-      .filter((transaction) => transaction.method === "Mobile Check Deposit" && transaction.date === today && transaction.status !== "Cancelled")
-      .reduce((total, transaction) => total + transaction.amount, 0);
-    if (dayTotal + operation.amount > DAILY_MOBILE_DEPOSIT_LIMIT) return "The $5,000 daily mobile deposit limit would be exceeded.";
+    if (operation.rail === "zelle") {
+      if (!operation.payee?.trim() || operation.payee.length > 80) return "Enter a valid Zelle sender name.";
+      if (!operation.zelleRecipient?.trim() || operation.zelleRecipient.length > 254) return "Enter a valid Zelle sender handle.";
+    } else {
+      if (operation.rail || operation.payee) return "A mobile deposit cannot include payment details.";
+      const windowStart = nowMs - 24 * 60 * 60 * 1000;
+      const depositedInWindow = currentLedger.transactions
+        .filter((transaction) => transaction.method?.startsWith("Mobile Check Deposit") && transaction.status !== "Cancelled")
+        .filter((transaction) => {
+          if (!transaction.createdAt) {
+            // The old ledger kept only a calendar date. Count the whole date if
+            // it overlaps the rolling window, avoiding a limit bypass due to
+            // missing intra-day timestamps during the data migration period.
+            const firstIncludedDate = new Date(windowStart).toISOString().slice(0, 10);
+            const today = new Date(nowMs).toISOString().slice(0, 10);
+            return transaction.date >= firstIncludedDate && transaction.date <= today;
+          }
+          const timestamp = Date.parse(transaction.createdAt);
+          return Number.isFinite(timestamp) && timestamp >= windowStart && timestamp <= nowMs;
+        })
+        .reduce((total, transaction) => total + Math.max(0, transaction.amount), 0);
+      if (depositedInWindow + operation.amount > DAILY_MOBILE_DEPOSIT_LIMIT) return "The $5,000 rolling 24-hour mobile deposit limit would be exceeded.";
+    }
   } else if (operation.kind === "transfer") {
     if (!destination) return "Choose a destination account.";
     if (source.id === destination.id) return "Choose two different accounts.";
@@ -92,10 +118,20 @@ export function validateOperation(
     if (destination.kind !== "deposit" && destination.kind !== "credit" && destination.kind !== "loan") return "This destination cannot receive a payment.";
     if (operation.payee) return "Internal transfers cannot include an external payee.";
   } else {
-    if (source.kind !== "deposit" || !source.canSpend) return "Bill payments must be sent from an eligible deposit account.";
-    if (destination && destination.kind !== "credit" && destination.kind !== "loan") return "A bill payment can only target a loan or credit account.";
-    if (!destination && (typeof operation.payee !== "string" || !operation.payee.trim())) return "Enter a bill payee.";
-    if (operation.payee && operation.payee.length > 80) return "Payee name must be 80 characters or fewer.";
+    if (source.kind !== "deposit" || !source.canSpend) return "Payments must be sent from an eligible deposit account.";
+    if (destination && destination.kind !== "credit" && destination.kind !== "loan") return "A payment can only target a loan or credit account.";
+    if (!destination && (typeof operation.payee !== "string" || !operation.payee.trim())) return "Enter a payment recipient.";
+    if (operation.payee && operation.payee.length > 80) return "Recipient name must be 80 characters or fewer.";
+    if (operation.rail === "zelle" && (!operation.zelleRecipient?.trim() || operation.zelleRecipient.length > 254)) return "Enter a valid Zelle recipient handle.";
+    if (operation.rail !== "zelle" && operation.zelleRecipient) return "Unexpected Zelle recipient details.";
+    if (operation.rail === "wire") {
+      if (!operation.payee?.startsWith("WIRE OUT — ")) return "Enter a wire beneficiary.";
+      const today = new Date(nowMs).toISOString().slice(0, 10);
+      const dailyTotal = currentLedger.transactions
+        .filter((transaction) => transaction.category === "Wire" && transaction.date === today && transaction.status !== "Cancelled")
+        .reduce((total, transaction) => total + Math.abs(transaction.amount), 0);
+      if (dailyTotal + operation.amount > DAILY_WIRE_LIMIT) return "The $100,000 daily wire limit would be exceeded.";
+    }
   }
   return null;
 }
@@ -111,7 +147,8 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
     frequency,
     reference,
   } = operation;
-  const now = new Date().toISOString().slice(0, 10);
+  const createdAt = new Date().toISOString();
+  const now = createdAt.slice(0, 10);
   const id = `txn-${randomUUID()}`;
   const src = ACCOUNT_BY_ID[sourceId];
   const dest = destinationId ? ACCOUNT_BY_ID[destinationId] : undefined;
@@ -126,17 +163,22 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
 
   if (kind === "deposit") {
     adjust(sourceId, amount);
+    const incomingZelle = operation.rail === "zelle";
     items.push({
       id,
       accountId: sourceId,
-      name: "MOBILE DEPOSIT",
+      name: incomingZelle ? `ZELLE FROM ${operation.payee!.toUpperCase()}` : "MOBILE DEPOSIT",
       amount,
       date: now,
-      description: "MOBILE CHECK DEPOSIT • BRAVERA BANK",
-      category: "Deposit",
+      createdAt,
+      description: incomingZelle
+        ? `ZELLE PAYMENT RECEIVED FROM ${operation.payee!.toUpperCase()} (${operation.zelleRecipient})${memoNote}`
+        : "MOBILE CHECK DEPOSIT • BRAVERA BANK",
+      category: incomingZelle ? "Zelle®" : "Deposit",
       status: "Posted",
-      method: "Mobile Check Deposit",
+      method: incomingZelle ? "Zelle® P2P (simulated)" : "Mobile Check Deposit (simulated)",
       reference,
+      ...(incomingZelle ? { zelleRecipient: operation.zelleRecipient } : {}),
     });
   } else if (kind === "transfer" && src.kind === "credit" && dest) {
     // Drawing on a credit line increases the outstanding liability and funds the deposit account.
@@ -148,6 +190,7 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
       name: `ADVANCE TO ${dest.name.toUpperCase()}`,
       amount: -amount,
       date: now,
+      createdAt,
       description: `CREDIT LINE DRAW TO ${dest.name.toUpperCase()}${freqSuffix}${memoNote}`,
       category: "Credit Advance",
       status: "Posted",
@@ -160,6 +203,7 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
       name: `DRAW FROM ${src.name.toUpperCase()}`,
       amount,
       date: now,
+      createdAt,
       description: `CREDIT LINE ADVANCE FROM ${src.name.toUpperCase()}${memoNote}`,
       category: "Transfer",
       status: "Posted",
@@ -175,6 +219,7 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
       name: `PAYMENT TO ${dest.name.toUpperCase()}`,
       amount: -amount,
       date: now,
+      createdAt,
       description: `INTERNAL PAYMENT TO ${dest.name.toUpperCase()} X${dest.number}${freqSuffix}${memoNote}`,
       category: dest.type === "mortgages" ? "Mortgage Payment" : "Loan Payment",
       status: "Posted",
@@ -187,6 +232,7 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
       name: `PAYMENT FROM ${src.name.toUpperCase()}`,
       amount,
       date: now,
+      createdAt,
       description: `PAYMENT RECEIVED FROM ${src.name.toUpperCase()} X${src.number}${memoNote}`,
       category: dest.type === "mortgages" ? "Mortgage Payment" : "Payment",
       status: "Posted",
@@ -195,20 +241,27 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
     });
   } else {
     adjust(sourceId, -amount);
+    const isZelle = kind === "pay" && operation.rail === "zelle";
+    const isWire = kind === "pay" && operation.rail === "wire";
     items.push({
       id,
       accountId: sourceId,
-      name: kind === "transfer" ? `TRANSFER TO ${dest!.name.toUpperCase()}` : payee!.trim(),
+      name: kind === "transfer" ? `TRANSFER TO ${dest!.name.toUpperCase()}` : isZelle ? `ZELLE TO ${payee!.trim().toUpperCase()}` : payee!.trim(),
       amount: -amount,
       date: now,
-      description:
-        kind === "transfer"
-          ? `INTERNAL TRANSFER TO ${dest!.name.toUpperCase()}${freqSuffix}${memoNote}`
-          : `BILL PAYMENT TO ${payee!.trim()}${memoNote}`,
-      category: kind === "transfer" ? "Transfer" : "Bill Pay",
-      status: "Posted",
-      method: kind === "transfer" ? "Internal Transfer" : "ACH Bill Pay",
+      createdAt,
+      description: kind === "transfer"
+        ? `INTERNAL TRANSFER TO ${dest!.name.toUpperCase()}${freqSuffix}${memoNote}`
+        : isZelle
+          ? `ZELLE PAYMENT TO ${payee!.trim().toUpperCase()} (${operation.zelleRecipient})${memoNote}`
+          : isWire
+            ? `${payee!.trim()}${memoNote}`
+            : `BILL PAYMENT TO ${payee!.trim()}${memoNote}`,
+      category: kind === "transfer" ? "Transfer" : isZelle ? "Zelle®" : isWire ? "Wire" : "Bill Pay",
+      status: isZelle && operation.pending ? "Pending" : "Posted",
+      method: kind === "transfer" ? "Internal Transfer" : isZelle ? "Zelle® P2P (simulated)" : isWire ? "Fedwire (simulated)" : "Simulated Bill Pay",
       reference,
+      ...(isZelle ? { cancellableZelle: Boolean(operation.pending), zelleRecipient: operation.zelleRecipient } : {}),
     });
     if (kind === "transfer" && dest) {
       adjust(dest.id, amount);
@@ -218,6 +271,7 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
         name: `TRANSFER FROM ${src.name.toUpperCase()}`,
         amount,
         date: now,
+        createdAt,
         description: `INTERNAL TRANSFER FROM ${src.name.toUpperCase()}${freqSuffix}${memoNote}`,
         category: "Transfer",
         status: "Posted",

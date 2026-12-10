@@ -8,12 +8,23 @@ export type ApiUser = {
 };
 
 export type StaffBankingUser = {
+  id: string;
   userId: string;
   first: string;
   last: string;
   email: string;
   memberSince: string;
   hasPin: boolean;
+  ownerAdminId?: string | null;
+  ownerName?: string | null;
+};
+
+export type EditableCardProfile = {
+  label?: string;
+  product?: string;
+  holder?: string;
+  last4?: string;
+  expires?: string;
 };
 
 export type StaffLedgerSnapshot = {
@@ -39,6 +50,7 @@ export type ApiLedger = {
     name: string;
     amount: number;
     date: string;
+    createdAt?: string;
     description: string;
     category?: string;
     status?: "Posted" | "Pending" | "Cancelled";
@@ -57,6 +69,9 @@ export type ApiOperation = {
   payee?: string;
   memo?: string;
   frequency?: "One-time" | "Weekly" | "Monthly";
+  rail?: "billpay" | "zelle" | "wire";
+  pending?: boolean;
+  zelleRecipient?: string;
   reference: string;
 };
 
@@ -166,11 +181,27 @@ export async function apiLockPin() {
   }
 }
 
-export async function apiStaffSession(role: "super_admin" | "compliance" | "teller", secret: string) {
-  return request<{ ok: true; role: string }>("/api/staff/session", {
+export type StaffIdentity = {
+  id: string;
+  username: string;
+  fullName: string;
+  role: "super_admin" | "admin" | "auditor";
+  isRoot?: boolean;
+  superAdmin?: boolean;
+  superPrivileges?: Record<string, boolean>;
+  permissions?: Record<string, boolean>;
+  capabilities?: Record<string, boolean>;
+};
+
+export async function apiStaffSession(username: string, password: string) {
+  return request<{ ok: true; staff: StaffIdentity }>("/api/staff/session", {
     method: "POST",
-    body: JSON.stringify({ role, secret }),
+    body: JSON.stringify({ username, password }),
   });
+}
+
+export async function apiStaffMe() {
+  return request<{ staff: StaffIdentity }>("/api/staff/me");
 }
 
 export async function apiStaffLogout() {
@@ -184,19 +215,57 @@ export async function apiStaffLogout() {
 export async function apiStaffUsers() {
   return request<{ users: StaffBankingUser[] }>("/api/staff/users");
 }
+export async function apiStaffCreateCustomer(input: { userId?: string; first: string; last: string; email: string; password: string }) {
+  return request<{ user: ApiUser; customerId: string; ownerAdminId: string | null; initialPin: string; simulated: true }>("/api/staff/users", { method: "POST", body: JSON.stringify(input) });
+}
 
 export async function apiStaffUserLedger(userId: string) {
   return request<StaffLedgerSnapshot>(`/api/staff/users/${encodeURIComponent(userId)}/ledger`);
 }
 
+export async function apiStaffUserCards(userId: string) {
+  return request<{ cardProfiles: Record<string, EditableCardProfile>; simulated: true }>(`/api/staff/users/${encodeURIComponent(userId)}/cards`);
+}
+
+export async function apiStaffUpdateCardProfile(userId: string, cardId: string, patch: EditableCardProfile) {
+  return request<{ ok: true; profile: EditableCardProfile; simulated: true }>(`/api/staff/users/${encodeURIComponent(userId)}/cards/${encodeURIComponent(cardId)}`, {
+    method: "PATCH", body: JSON.stringify(patch),
+  });
+}
+
 export async function apiSetCustomerPin(userId: string, pin: string) {
   return request<{ ok: true; user: ApiUser }>(
     `/api/staff/users/${encodeURIComponent(userId)}/pin`,
-    {
-      method: "POST",
-      body: JSON.stringify({ pin }),
-    },
+    { method: "POST", body: JSON.stringify({ pin }) },
   );
+}
+
+export type StaffAdminRecord = {
+  id: string; username: string; fullName: string; role: "admin" | "auditor"; active: boolean;
+  permissions: Record<string, boolean>; capabilities: Record<string, boolean>;
+  superAdmin: boolean; superPrivileges: Record<string, boolean>;
+};
+
+export async function apiStaffAdmins() {
+  return request<{ admins: StaffAdminRecord[] }>("/api/staff/admins");
+}
+export async function apiCreateStaff(input: { username: string; fullName: string; password: string; role: "admin" | "auditor"; superAdmin?: boolean; superPrivileges?: Record<string, boolean> }) {
+  return request<{ admin: StaffAdminRecord }>("/api/staff/admins", { method: "POST", body: JSON.stringify(input) });
+}
+export async function apiUpdateStaff(id: string, patch: Record<string, unknown>) {
+  return request<{ admin: StaffAdminRecord }>(`/api/staff/admins/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+export async function apiDeleteStaff(id: string) {
+  return request<{ ok: true }>(`/api/staff/admins/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+export async function apiAssignOwner(userId: string, ownerAdminId: string | null) {
+  return request<{ ok: true; ownerAdminId: string | null }>(`/api/staff/users/${encodeURIComponent(userId)}/owner`, { method: "PUT", body: JSON.stringify({ ownerAdminId }) });
+}
+export async function apiStaffRevokeAllSessions() {
+  return request<{ ok: true; revoked: number }>("/api/staff/revoke-all-sessions", { method: "POST" });
+}
+export async function apiStaffAudit(limit = 500) {
+  return request<{ audit: Array<{ id: string; actor: string; role: string; action: string; target: string; details: Record<string, unknown>; at: string }> }>(`/api/staff/audit?limit=${limit}`);
 }
 
 export async function apiLogout() {
@@ -213,6 +282,11 @@ export async function apiLogout() {
   }
 }
 
+export async function apiGetCardProfiles() {
+  const data = await request<{ cardProfiles: Record<string, EditableCardProfile>; simulated: true }>("/api/cards");
+  return data.cardProfiles;
+}
+
 export async function apiGetLedger() {
   try {
     const data = await request<{ ledger: ApiLedger }>("/api/ledger");
@@ -223,27 +297,16 @@ export async function apiGetLedger() {
 }
 
 export async function apiPostOperation(operation: ApiOperation) {
-  try {
-    const data = await request<{ ledger: ApiLedger }>("/api/operations", {
-      method: "POST",
-      body: JSON.stringify(operation),
-    });
-    return data.ledger;
-  } catch (error) {
-    // Only a network outage may fall back to the local sandbox. HTTP validation
-    // or authorization errors must reach the form instead of claiming success.
-    if (error instanceof TypeError) return null;
-    throw error;
-  }
+  const data = await request<{ ledger: ApiLedger }>("/api/operations", {
+    method: "POST",
+    body: JSON.stringify(operation),
+  });
+  return data.ledger;
 }
 
-export async function apiResetLedger() {
-  try {
-    const data = await request<{ ledger: ApiLedger }>("/api/ledger/reset", {
-      method: "POST",
-    });
-    return data.ledger;
-  } catch {
-    return null;
-  }
+export async function apiCancelPendingZelle(transactionId: string) {
+  const data = await request<{ ledger: ApiLedger }>(`/api/transactions/${encodeURIComponent(transactionId)}/cancel-zelle`, {
+    method: "POST",
+  });
+  return data.ledger;
 }

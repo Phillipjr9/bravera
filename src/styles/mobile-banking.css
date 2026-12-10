@@ -3737,3 +3737,35 @@ input[type="range"] {
 .bank-tier-body .bank-secondary-button {
   margin-top: 0;
 }
+
+/* Real Bravera-issued card artwork with only non-sensitive display details overlaid. */
+.bank-card-visual {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 162 / 252;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 14px;
+  background: #292725;
+  box-shadow: 0 12px 28px rgba(32, 31, 30, 0.28);
+}
+.bank-card-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bank-card-overlay-details {
+  position: absolute;
+  inset: 0;
+  color: white;
+  font-size: clamp(9px, 2.5vw, 12px);
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
+  pointer-events: none;
+}
+.bank-card-display-number { position: absolute; left: 8%; bottom: 19%; letter-spacing: .1em; }
+.bank-card-display-holder { position: absolute; left: 8%; bottom: 10%; max-width: 82%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: uppercase; }
+.bank-card-display-expiry { position: absolute; left: 8%; bottom: 4%; font-size: .82em; }
+.bank-card-visual.is-locked .bank-card-art { filter: grayscale(.35); }

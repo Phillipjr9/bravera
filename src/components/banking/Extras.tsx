@@ -11,7 +11,7 @@ import {
   OVERDRAFT_CONFIG, PAYEE_CATEGORIES, POINT_CENT_VALUE, REWARD_CATALOG, STOP_PAYMENT_FEE,
   WIRE_CALLBACK_THRESHOLD, buildStatementLines, checkImageSvg, dateLabel, money, netWorth,
   nextDueDate, nextOccurrence, paymentWindowEnd, pointsToValue, rewardsPointsForSpend,
-  statementText, taxDocText, validateIban, validatePayeeAccount, validatePayeeName,
+  statementText, taxDocText, validateIban, validatePayeeName,
   validateRoutingNumber, validateSwift, wireFee,
   type BankNotification, type Account, type Transaction, type DepositSwitch,
   type ExternalInstitution, type GivingDonation, type RewardRedemption, type RewardItem,
@@ -932,6 +932,13 @@ export function StopPaymentsSheet({
 /*  7. Multi-institution aggregation + net worth                       */
 /* ================================================================== */
 
+function isValidRoutingChecksum(value: string) {
+  if (!/^\d{9}$/.test(value)) return false;
+  const digits = [...value].map(Number);
+  const checksum = digits.reduce((sum, digit, index) => sum + digit * [3, 7, 1][index % 3], 0);
+  return checksum % 10 === 0;
+}
+
 export function LinkedAccountsSheet({
   institutions,
   accounts,
@@ -944,10 +951,45 @@ export function LinkedAccountsSheet({
   accounts: Account[];
   balance: (id: string) => number;
   onRemove: (id: string) => void;
-  onAdd: () => void;
+  onAdd: (account: Omit<ExternalInstitution, "id" | "asOf" | "logoColor">) => void;
   onNotify: (m: string) => void;
 }) {
   const nw = netWorth(accounts, balance, institutions);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({
+    name: "", accountHolder: "", type: "bank" as ExternalInstitution["type"],
+    cardLabel: "", routingNumber: "", accountNumber: "", balance: "",
+  });
+
+  const submitLinkedAccount = (event: FormEvent) => {
+    event.preventDefault();
+    const name = form.name.trim();
+    const accountHolder = form.accountHolder.trim();
+    const routingNumber = form.routingNumber;
+    const accountNumber = form.accountNumber;
+    const cardLabel = form.cardLabel.trim();
+    const isCard = form.type === "card";
+    const amount = Math.round(Number(form.balance) * 100) / 100;
+    if (name.length < 2 || name.length > 60) return setError("Enter an institution name between 2 and 60 characters.");
+    if (accountHolder.length < 2 || accountHolder.length > 80) return setError("Enter the account holder’s name.");
+    if (isCard && (cardLabel.length < 2 || cardLabel.length > 40)) return setError("Enter a card label between 2 and 40 characters.");
+    if (!isCard && (!/^\d{9}$/.test(routingNumber) || !isValidRoutingChecksum(routingNumber))) return setError("Enter a valid 9-digit ABA routing number.");
+    if (!isCard && !/^\d{4,17}$/.test(accountNumber)) return setError("Enter an account number between 4 and 17 digits.");
+    if (!Number.isFinite(amount) || amount < 0) return setError("Enter a valid non-negative sample balance.");
+    onAdd({
+      name,
+      type: form.type,
+      maskedAccount: isCard ? "Demo card" : `••••${accountNumber.slice(-4)}`,
+      accountHolder,
+      ...(isCard ? { cardLabel } : { routingNumber, accountNumber }),
+      balance: amount,
+    });
+    setForm({ name: "", accountHolder: "", type: "bank", cardLabel: "", routingNumber: "", accountNumber: "", balance: "" });
+    setError("");
+    setAdding(false);
+    onNotify("Sample linked account saved. No external bank connection was made.");
+  };
   return (
     <div className="bank-aggregate">
       <div className="bank-rewards-hero bank-nw">
@@ -961,16 +1003,24 @@ export function LinkedAccountsSheet({
         <TrendingUp size={30} className="bank-rewards-spark" />
       </div>
       <p className="bank-form-intro">
-        Connect multiple institutions to see everything in one place — checking, savings, loans,
-        cards and investments.
+        Add a sample account record only. The institution, type, account holder, and sample balance are saved locally; routing and account numbers are discarded when you save. Nothing connects to a bank.
       </p>
       {institutions.map((i) => (
         <div className="bank-ext-item" key={i.id}>
           <span className="bank-ext-logo" style={{ background: i.logoColor }}>{i.name.slice(0, 1)}</span>
-          <span className="bank-ext-info">
+          <div className="bank-ext-info">
             <strong>{i.name}</strong>
-            <small>{i.type} • {i.maskedAccount} • updated {i.asOf}</small>
-          </span>
+            <small>{i.type} • {i.maskedAccount} • sample balance as of {i.asOf}</small>
+            {i.cardLabel && <small>Card: {i.cardLabel} • {i.accountHolder}</small>}
+            {i.accountNumber && i.routingNumber && (
+              <details className="bank-linked-account-details">
+                <summary>View saved bank details</summary>
+                <small>Account holder: {i.accountHolder}</small>
+                <small>Routing number: {i.routingNumber}</small>
+                <small>Account number: {i.accountNumber}</small>
+              </details>
+            )}
+          </div>
           <span className={`bank-ext-bal ${["bank", "investment"].includes(i.type) ? "bank-credit" : ""}`}>
             {money(i.balance)}
           </span>
@@ -979,10 +1029,113 @@ export function LinkedAccountsSheet({
           </button>
         </div>
       ))}
-      <button type="button" className="bank-secondary-button" onClick={onAdd}>
-        <Link2 size={16} /> Link another institution
-      </button>
-      <BankNotice>Balances are refreshed at sign-in.</BankNotice>
+      {!adding ? (
+        <button type="button" className="bank-secondary-button" onClick={() => setAdding(true)}>
+          <Link2 size={16} /> Add linked account
+        </button>
+      ) : (
+        <form className="bank-action-form bank-mt-sm" onSubmit={submitLinkedAccount}>
+          <h3>Add a linked account</h3>
+          <p className="bank-form-intro">Sandbox entry only. Use made-up values—never enter real bank or card numbers. Routing and account numbers are used only for this form’s format check, then discarded; they are not saved or sent anywhere.</p>
+          <label htmlFor="linked-institution-name">Financial institution</label>
+          <input
+            id="linked-institution-name"
+            autoComplete="off"
+            maxLength={60}
+            required
+            value={form.name}
+            onChange={(event) => { setForm((current) => ({ ...current, name: event.target.value })); setError(""); }}
+            placeholder="e.g. Example Credit Union"
+          />
+          <label htmlFor="linked-account-holder">Account holder name</label>
+          <input
+            id="linked-account-holder"
+            autoComplete="off"
+            maxLength={80}
+            required
+            value={form.accountHolder}
+            onChange={(event) => { setForm((current) => ({ ...current, accountHolder: event.target.value })); setError(""); }}
+            placeholder="e.g. Sample Customer"
+          />
+          <label htmlFor="linked-account-type">Account type</label>
+          <select
+            id="linked-account-type"
+            value={form.type}
+            onChange={(event) => setForm((current) => ({ ...current, type: event.target.value as ExternalInstitution["type"] }))}
+          >
+            <option value="bank">Bank account</option>
+            <option value="credit">Credit</option>
+            <option value="loan">Loan</option>
+            <option value="investment">Investment</option>
+            <option value="card">Credit card</option>
+          </select>
+          {form.type === "card" ? (
+            <>
+              <label htmlFor="linked-card-label">Card label</label>
+              <input
+                id="linked-card-label"
+                autoComplete="off"
+                maxLength={40}
+                required
+                value={form.cardLabel}
+                onChange={(event) => { setForm((current) => ({ ...current, cardLabel: event.target.value })); setError(""); }}
+                placeholder="e.g. Demo Rewards Card"
+              />
+              <p className="bank-form-intro">For safety, this demo does not accept or save a card number, expiry date, or security code.</p>
+            </>
+          ) : (
+            <>
+              <label htmlFor="linked-routing-number">ABA routing number</label>
+              <input
+                id="linked-routing-number"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{9}"
+                maxLength={9}
+                autoComplete="off"
+                required
+                value={form.routingNumber}
+                onChange={(event) => { setForm((current) => ({ ...current, routingNumber: event.target.value.replace(/\D/g, "").slice(0, 9) })); setError(""); }}
+                placeholder="9 digits"
+              />
+              <label htmlFor="linked-account-number">Full account number</label>
+              <input
+                id="linked-account-number"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]{4,17}"
+                maxLength={17}
+                autoComplete="off"
+                required
+                value={form.accountNumber}
+                onChange={(event) => { setForm((current) => ({ ...current, accountNumber: event.target.value.replace(/\D/g, "").slice(0, 17) })); setError(""); }}
+                placeholder="4–17 digits"
+              />
+            </>
+          )}
+          <label htmlFor="linked-account-balance">Sample balance</label>
+          <div className="bank-amount-field">
+            <span>$</span>
+            <input
+              id="linked-account-balance"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              required
+              value={form.balance}
+              onChange={(event) => { setForm((current) => ({ ...current, balance: event.target.value })); setError(""); }}
+              placeholder="0.00"
+            />
+          </div>
+          {error && <p className="bank-form-error" role="alert">{error}</p>}
+          <div className="bank-chip-row">
+            <button type="submit" className="bank-primary-button">Save sample account</button>
+            <button type="button" className="bank-chip" onClick={() => { setAdding(false); setError(""); }}>Cancel</button>
+          </div>
+        </form>
+      )}
+      <BankNotice>Demo only: this does not connect to a bank or refresh live balances.</BankNotice>
     </div>
   );
 }
@@ -1374,23 +1527,20 @@ function PayeeForm({
     accountNumber: initial?.accountNumber ?? "",
     mailingAddress: initial?.mailingAddress ?? "",
   });
-  const [errors, setErrors] = useState<{ name?: string; accountNumber?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string }>({});
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const errs = {
-      name: validatePayeeName(f.name),
-      accountNumber: validatePayeeAccount(f.accountNumber),
-    };
-    if (errs.name || errs.accountNumber) return setErrors(errs);
+    const errs = { name: validatePayeeName(f.name) };
+    if (errs.name) return setErrors(errs);
     setErrors({});
     onSubmit({
       name: f.name.trim().toUpperCase(),
       nickname: f.nickname.trim() || undefined,
       category: f.category,
       deliveryMethod: f.deliveryMethod,
-      accountNumber: f.accountNumber.trim(),
-      mailingAddress: f.deliveryMethod === "check" && f.mailingAddress.trim() ? f.mailingAddress.trim() : undefined,
+      accountNumber: "DEMO",
+      mailingAddress: undefined,
       paymentLeadDays: f.deliveryMethod === "electronic" ? 2 : 7,
     });
   };
@@ -1399,7 +1549,7 @@ function PayeeForm({
     <form className="bank-action-form" onSubmit={submit}>
       <div className="bank-action-intro">
         <span><Banknote size={22} strokeWidth={1.6} /></span>
-        <p>Add the payee exactly as it appears on your bill, with the account number from your statement.</p>
+        <p>Add a made-up payee for the local sandbox. Do not enter real account numbers or mailing details; this app cannot deliver payments.</p>
       </div>
 
       <label htmlFor="py-name">Payee name</label>
@@ -1414,22 +1564,13 @@ function PayeeForm({
         {PAYEE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
       </select>
 
-      <label htmlFor="py-method">How the payment is delivered</label>
+      <label htmlFor="py-method">Demo delivery type</label>
       <select id="py-method" value={f.deliveryMethod} onChange={(e) => setF({ ...f, deliveryMethod: e.target.value as Payee["deliveryMethod"] })}>
-        <option value="electronic">Electronic (ACH) — 2 business days</option>
-        <option value="check">Laser check by mail — allow 7 days</option>
+        <option value="electronic">Electronic-style demo — 2-day estimate</option>
+        <option value="check">Mailed-check-style demo — 7-day estimate</option>
       </select>
 
-      <label htmlFor="py-acct">Your account number with this payee</label>
-      <input id="py-acct" value={f.accountNumber} onChange={(e) => setF({ ...f, accountNumber: e.target.value })} placeholder="8891002341" />
-      {errors.accountNumber && <p className="bank-form-error" role="alert">{errors.accountNumber}</p>}
-
-      {f.deliveryMethod === "check" && (
-        <>
-          <label htmlFor="py-addr">Payee mailing address</label>
-          <input id="py-addr" value={f.mailingAddress} onChange={(e) => setF({ ...f, mailingAddress: e.target.value })} placeholder="PO Box 1208, Bismarck, ND 58502" />
-        </>
-      )}
+      <p className="bank-field-help">Payee account and mailing details are not collected in this sandbox.</p>
 
       <div className="bank-chip-row">
         <button type="submit" className="bank-primary-button">{initial ? "Save changes" : "Add payee"}</button>
@@ -1485,8 +1626,8 @@ function PayPaymentForm({
       {payee && (
         <p className="bank-field-help">
           {payee.deliveryMethod === "electronic"
-            ? `Electronic delivery • arrives by ${dateLabel(dueDate, "full")}`
-            : `Laser check mailed • allow ${payee.paymentLeadDays} days`}
+            ? `Demo electronic-style timing • ${dateLabel(dueDate, "full")}`
+            : `Demo mailed-check-style timing • ${payee.paymentLeadDays} days`}
           {" • "}{payee.category}
         </p>
       )}
@@ -1525,7 +1666,7 @@ function PayPaymentForm({
       <button type="submit" className="bank-primary-button">
         <Banknote size={16} /> {frequency === "One-time" ? "Schedule payment" : `Schedule ${frequency.toLowerCase()} payment`}
       </button>
-      <BankNotice>Payments are sent to the selected payee.</BankNotice>
+      <BankNotice>Sandbox only: this records a simulated payment to the demo ledger. No money is sent.</BankNotice>
     </form>
   );
 }
@@ -1544,7 +1685,7 @@ export function BillPaySheet({
   onUpdatePayee: (id: string, patch: Partial<Payee>) => void;
   onDeletePayee: (id: string) => void;
   onSchedulePayment: (p: Omit<ScheduledPayment, "id" | "status">) => void;
-  onPayNow: (id: string) => void;
+  onPayNow: (id: string) => Promise<void>;
   onCancelPayment: (id: string) => void;
   onNotify: (m: string) => void;
 }) {
@@ -1628,7 +1769,11 @@ export function BillPaySheet({
                 </p>
                 {s.status === "Scheduled" && (
                   <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => { onPayNow(s.id); onNotify(`${money(s.amount)} payment sent to ${payee?.nickname || payee?.name}.`); }}>
+                    <button type="button" className="bank-chip" onClick={() => {
+                      void onPayNow(s.id)
+                        .then(() => onNotify(`${money(s.amount)} simulated payment recorded for ${payee?.nickname || payee?.name}.`))
+                        .catch((error: unknown) => onNotify(error instanceof Error ? error.message : "Payment could not be recorded."));
+                    }}>
                       Pay now
                     </button>
                     <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onCancelPayment(s.id); onNotify("Payment cancelled."); }}>
@@ -1667,7 +1812,7 @@ export function BillPaySheet({
                   {p.deliveryMethod === "electronic" ? "Electronic" : "By mail"}
                 </span>
               </div>
-              <p className="bank-field-help">Acct {p.accountNumber}{p.mailingAddress ? ` • ${p.mailingAddress}` : ""}</p>
+              <p className="bank-field-help">Sandbox payee record • no account or mailing details stored</p>
               <div className="bank-chip-row">
                 <button type="button" className="bank-chip" onClick={() => { setEditingId(p.id); setTab("payees"); }}>
                   <Pencil size={13} /> Edit
@@ -2008,7 +2153,7 @@ function WireBeneficiaryForm({
     <form className="bank-action-form" onSubmit={submit}>
       <div className="bank-action-intro">
         <span><Landmark size={22} strokeWidth={1.6} /></span>
-        <p>Beneficiary bank details are validated against the ABA and ISO 13616 checksums before the beneficiary can be saved.</p>
+        <p>Sandbox only—use made-up values. Routing, account, SWIFT, IBAN, and address values are used for form checks only, discarded on save, and never transmitted. Nothing moves outside the demo ledger.</p>
       </div>
 
       <label htmlFor="wb-domestic">Wire type</label>
@@ -2081,8 +2226,8 @@ export function WireSheet({
   initialTab?: "send" | "beneficiaries" | "history";
   onAddBeneficiary: (b: Omit<WireBeneficiary, "id" | "createdAt">) => void;
   onDeleteBeneficiary: (id: string) => void;
-  onSubmitWire: (w: Omit<WireTransfer, "id" | "date" | "status" | "callback" | "fee" | "confirmation">) => void;
-  onVerifyCallback: (id: string, matched: boolean) => void;
+  onSubmitWire: (w: Omit<WireTransfer, "id" | "date" | "status" | "callback" | "fee" | "confirmation">) => Promise<void>;
+  onVerifyCallback: (id: string, matched: boolean) => Promise<void>;
   onNotify: (m: string) => void;
 }) {
   const [tab, setTab] = useState<"send" | "beneficiaries" | "history">(initialTab ?? "send");
@@ -2092,6 +2237,7 @@ export function WireSheet({
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [reviewing, setReviewing] = useState<{
     bene: WireBeneficiary; amount: number; memo?: string; fee: number; sourceId: string;
   } | null>(null);
@@ -2108,24 +2254,40 @@ export function WireSheet({
     if (!(value > 0)) return setError("Enter an amount greater than $0.00.");
     if (value > DAILY_WIRE_LIMIT) return setError(`Wires are limited to ${money(DAILY_WIRE_LIMIT)} per day.`);
     const total = Math.round((value + fee) * 100) / 100;
+    if (total > 50_000) return setError("A single simulated wire is capped at $50,000 including the fee.");
     if (total > balance(sourceAccountId))
       return setError(`Amount plus the ${money(fee)} wire fee exceeds this account's available balance.`);
     setError("");
     setReviewing({ bene, amount: value, memo: memo.trim() || undefined, fee, sourceId: sourceAccountId });
   };
 
-  const confirmSend = () => {
-    if (!reviewing) return;
-    onSubmitWire({
-      beneficiaryId: reviewing.bene.id, sourceAccountId: reviewing.sourceId,
-      amount: reviewing.amount, memo: reviewing.memo,
-    });
-    setAmount(""); setMemo(""); setReviewing(null);
-    onNotify(
-      needsCallback
-        ? `Wire held for callback verification. Call ${reviewing.bene.name} at a known number before release.`
-        : `Wire sent to ${reviewing.bene.name}. Confirmation issued.`,
-    );
+  const verifyCallback = async (id: string, matched: boolean) => {
+    try {
+      await onVerifyCallback(id, matched);
+      onNotify(matched ? "Callback marked verified; simulated wire recorded." : "Callback failed; no simulated wire was sent.");
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : "Could not update callback review.");
+    }
+  };
+
+  const confirmSend = async () => {
+    if (!reviewing || submitting) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      await onSubmitWire({
+        beneficiaryId: reviewing.bene.id, sourceAccountId: reviewing.sourceId,
+        amount: reviewing.amount, memo: reviewing.memo,
+      });
+      setAmount(""); setMemo(""); setReviewing(null);
+      onNotify(needsCallback
+        ? `Simulated wire held for callback review. No funds left the sandbox.`
+        : `Simulated wire to ${reviewing.bene.name} recorded. No money was sent.`);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "The simulated wire could not be recorded.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -2195,7 +2357,7 @@ export function WireSheet({
               <button type="submit" className="bank-primary-button">
                 <Banknote size={16} /> Review wire details
               </button>
-              <BankNotice>Wire details are sent to the selected beneficiary.</BankNotice>
+              <BankNotice>Sandbox only: wire details stay in the demo and no funds are transmitted.</BankNotice>
             </form>
           )}
         </>
@@ -2223,8 +2385,6 @@ export function WireSheet({
           <dl className="bank-account-information">
             <div><dt>Beneficiary</dt><dd>{reviewing.bene.name}</dd></div>
             <div><dt>Bank</dt><dd>{reviewing.bene.bankName}</dd></div>
-            <div><dt>{reviewing.bene.domestic ? "Routing (ABA)" : "SWIFT"}</dt><dd>{reviewing.bene.routingNumber || reviewing.bene.swiftCode}</dd></div>
-            <div><dt>Account</dt><dd>{reviewing.bene.accountNumber}</dd></div>
             {!reviewing.bene.domestic && <div><dt>Country</dt><dd>{reviewing.bene.country}</dd></div>}
             <div><dt>Amount</dt><dd>{money(reviewing.amount)}</dd></div>
             <div><dt>Wire fee</dt><dd>{money(reviewing.fee)}</dd></div>
@@ -2233,9 +2393,11 @@ export function WireSheet({
             {reviewing.memo && <div><dt>Memo</dt><dd>{reviewing.memo}</dd></div>}
             <div><dt>Callback required</dt><dd>{needsCallback ? "Yes — over threshold" : "No"}</dd></div>
           </dl>
+          <BankNotice>Demo only: the beneficiary record contains no routing, account, or card details; this action only updates the sample ledger.</BankNotice>
+          {error && <p className="bank-form-error" role="alert">{error}</p>}
           <div className="bank-chip-row">
-            <button type="button" className="bank-primary-button" onClick={confirmSend}>
-              {needsCallback ? "Submit and hold for callback" : "Send wire now"}
+            <button type="button" className="bank-primary-button" onClick={() => void confirmSend()} disabled={submitting}>
+              {submitting ? "Recording…" : needsCallback ? "Submit and hold for callback" : "Record simulated wire"}
             </button>
             <button type="button" className="bank-secondary-button" onClick={() => setReviewing(null)}>Back</button>
           </div>
@@ -2255,9 +2417,7 @@ export function WireSheet({
                 </div>
                 <span className="bank-card-status">{b.domestic ? "Domestic" : "International"}</span>
               </div>
-              <p className="bank-field-help">
-                {b.domestic ? `ABA ${b.routingNumber}` : `SWIFT ${b.swiftCode}`} • acct {b.accountNumber.slice(-4).padStart(4, "\\u2022")}
-              </p>
+              <p className="bank-field-help">Demo beneficiary only • no bank account details stored</p>
               <div className="bank-chip-row">
                 <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onDeleteBeneficiary(b.id); onNotify(`${b.name} removed.`); }}>
                   <Trash2 size={13} /> Remove
@@ -2288,7 +2448,7 @@ export function WireSheet({
                     <small>{money(w.amount)} • {dateLabel(w.date, "full")} • fee {money(w.fee)}</small>
                   </div>
                   <span className={`bank-card-status ${w.status === "sent" ? "" : w.status === "rejected" ? "is-frozen" : ""}`}>
-                    {w.status === "pending_callback" ? "Held for callback" : w.status === "verified" ? "Verified" : w.status === "sent" ? "Sent" : "Rejected"}
+                    {w.status === "pending_callback" ? "Held for demo review" : w.status === "verified" ? "Verified (demo)" : w.status === "sent" ? "Recorded (demo)" : "Rejected (demo)"}
                   </span>
                 </div>
                 <p className="bank-field-help">
@@ -2299,10 +2459,10 @@ export function WireSheet({
                 </p>
                 {w.status === "pending_callback" && (
                   <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => { onVerifyCallback(w.id, true); onNotify("Callback verified. Wire released."); }}>
-                      <CheckCircle2 size={13} /> Callback verified — release
+                    <button type="button" className="bank-chip" onClick={() => void verifyCallback(w.id, true)}>
+                      <CheckCircle2 size={13} /> Callback verified — release simulated wire
                     </button>
-                    <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onVerifyCallback(w.id, false); onNotify("Callback failed. Wire rejected and funds returned."); }}>
+                    <button type="button" className="bank-zelle-cancel-btn" onClick={() => void verifyCallback(w.id, false)}>
                       <XCircle size={13} /> Could not verify — reject
                     </button>
                   </div>

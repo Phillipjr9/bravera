@@ -7,7 +7,7 @@
   --adm-sidebar: #0d1a24;
   --adm-panel: #ffffff;
   --adm-canvas: #eef1f5;
-  --adm-accent: #2f6fb2;
+  --adm-accent: #00497a;
   --adm-danger: #b23b2e;
   --adm-warn: #b07d12;
   display: grid;
@@ -206,7 +206,7 @@
   border: 1px solid #cfe0f0;
   border-radius: 999px;
   background: #eef5fc;
-  color: #2f6fb2;
+  color: #00497a;
   font-size: 11px;
   font-weight: 600;
 }
@@ -435,7 +435,7 @@
   padding: 1px 6px;
   border-radius: 999px;
   background: #eaf0f8;
-  color: #2f6fb2;
+  color: #00497a;
   font-size: 10px;
   font-style: normal;
   font-weight: 600;
@@ -590,7 +590,7 @@
 .adm-callout strong { display: block; margin-bottom: 2px; }
 .adm-callout p { margin: 0; }
 .adm-callout-info { background: #eaf0f8; color: #22405e; }
-.adm-callout-info svg { color: #2f6fb2; }
+.adm-callout-info svg { color: #00497a; }
 .adm-callout-warn { background: #fdf3df; color: #7a5708; }
 .adm-callout-warn svg { color: #b07d12; }
 .adm-actions {
@@ -965,3 +965,106 @@
   .adm-ledger-toolbar select { width: 100%; }
   .adm-sandbox-stamp { margin-left: 0; }
 }
+
+/* Persisted staff-management controls */
+.adm-staff-create { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)); gap: 14px; padding: 18px; }
+.adm-staff-create > label { display: grid; gap: 6px; color: #465462; font-size: 12px; font-weight: 700; }
+.adm-staff-create input, .adm-staff-create select, .adm-pin-inline input, .adm-table td select {
+  min-height: 38px; border: 1px solid #c9d2dc; border-radius: 5px; background: #fff; color: #162333; padding: 7px 10px; font: inherit;
+}
+.adm-staff-create input:focus, .adm-staff-create select:focus, .adm-pin-inline input:focus, .adm-table td select:focus { outline: 2px solid #2d669b; outline-offset: 1px; }
+.adm-staff-create > .adm-btn { justify-self: start; }
+.adm-delegation-controls { grid-column: 1 / -1; padding: 14px; border: 1px solid #d7dfe7; border-radius: 6px; background: #f8fafc; }
+.adm-delegation-grid { display: grid; grid-template-columns: repeat(3, minmax(130px, 1fr)); gap: 8px 14px; margin-top: 10px; }
+.adm-checkbox { display: flex; align-items: flex-start; gap: 8px; color: #304152; font-size: 12px; line-height: 1.4; }
+.adm-checkbox input { margin: 2px 0 0; accent-color: #1d5d91; }
+.adm-action-stack { display: flex; flex-wrap: wrap; gap: 6px; }
+.adm-pin-inline { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
+.adm-pin-inline input { width: 96px; min-height: 30px; padding: 4px 6px; font-size: 12px; }
+.adm-role-control strong { color: #fff; font-size: 12px; }
+.adm-table td small { display: block; color: #728090; font-size: 11px; margin-top: 3px; }
+@media (max-width: 760px) {
+  .adm-staff-create { grid-template-columns: 1fr; }
+  .adm-delegation-grid { grid-template-columns: repeat(2, minmax(110px, 1fr)); }
+  .adm-pin-inline { display: flex; margin: 8px 0 0; }
+  .adm-header-actions { gap: 6px; }
+  .adm-role-control input { width: min(34vw, 140px); }
+}
+
+/* Shared Bravera brand language + prevent header controls/nav from colliding. */
+.adm-header {
+  background: #002a47;
+}
+.adm-header-inner {
+  min-height: 106px;
+}
+.adm-header-main {
+  height: 58px;
+}
+.adm-brand-logo {
+  display: block;
+  width: 116px;
+  height: auto;
+  object-fit: contain;
+}
+.adm-primary-nav {
+  position: absolute;
+  right: 32px;
+  bottom: 0;
+  left: 32px;
+  height: 46px;
+  justify-content: flex-start;
+  margin: 0;
+}
+.adm-primary-nav > button {
+  height: 46px;
+  border-bottom-color: transparent;
+}
+.adm-primary-nav > button.is-active {
+  border-bottom-color: #f1b53d;
+}
+.adm-primary-nav > button.is-active > svg,
+.adm-primary-nav > button:hover > svg {
+  color: #f1b53d;
+}
+
+@media (max-width: 1180px) {
+  .adm-header-inner {
+    min-height: 106px;
+  }
+  .adm-primary-nav {
+    left: 32px;
+    right: 32px;
+    margin: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .adm-header-inner {
+    min-height: 150px;
+  }
+  .adm-header-actions {
+    top: 102px;
+    right: 16px;
+  }
+  .adm-primary-nav {
+    top: 58px;
+    right: 16px;
+    bottom: auto;
+    left: 16px;
+    width: auto;
+    height: 42px;
+    margin: 0;
+  }
+  .adm-primary-nav > button {
+    height: 42px;
+  }
+}
+
+.adm-card-editor { margin-top: 22px; }
+.adm-card-editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; padding: 16px; }
+.adm-card-editor-item { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--adm-line, #dedbd5); border-radius: 12px; }
+.adm-card-editor-item > strong { color: var(--adm-ink, #25231f); }
+.adm-card-editor-item label { display: grid; gap: 5px; color: var(--adm-muted, #6b6861); font-size: 12px; font-weight: 600; }
+.adm-card-editor-item input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--adm-line, #dedbd5); border-radius: 8px; background: var(--adm-surface, #fff); color: var(--adm-ink, #25231f); font: inherit; }
+.adm-card-editor-item button { min-height: 38px; }

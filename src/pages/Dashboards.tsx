@@ -8,7 +8,6 @@ import {
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeftRight,
   BellRing,
   ArrowUpRight,
   BriefcaseBusiness,
@@ -63,6 +62,7 @@ import {
   ACCOUNT_BY_ID,
   ACCOUNT_GROUPS,
   ACCOUNT_LABELS,
+  recentAccountTransactions,
   BRAVERA_ROUTING,
   DASHBOARD_TYPES,
   DEFAULT_APP_SETTINGS,
@@ -136,7 +136,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiGetLedger, apiHasAccessToken, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
+import { apiCancelPendingZelle, apiGetCardProfiles, apiGetLedger, apiHasAccessToken, apiLockPin, apiPostOperation, apiVerifyPin, type EditableCardProfile } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -162,6 +162,60 @@ const INITIAL_NOTES: Record<string, string> = {
   utilities: "Need to call to dispute overage.",
 };
 type CardPrefs = Record<string, CardSettings>;
+
+const APP_THEME_MIGRATION_KEY = "bravera-app-theme-light-default-v1";
+
+function normalizeAppSettings(raw: unknown): AppSettings {
+  const saved = raw && typeof raw === "object" ? raw as Partial<AppSettings> : {};
+  const theme = saved.theme === "light" || saved.theme === "dark" || saved.theme === "system"
+    ? saved.theme
+    : DEFAULT_APP_SETTINGS.theme;
+  const settings: AppSettings = { ...DEFAULT_APP_SETTINGS, ...saved, theme };
+  try {
+    if (window.localStorage.getItem(APP_THEME_MIGRATION_KEY) !== "1") {
+      // Older installs defaulted to System, which turned the whole demo dark
+      // on devices using a dark OS theme. Migrate that legacy default to Light.
+      if (settings.theme === "system") settings.theme = "light";
+      window.localStorage.setItem(APP_THEME_MIGRATION_KEY, "1");
+    }
+  } catch {
+    /* Default to the light Bravera dashboard when storage is unavailable. */
+  }
+  return settings;
+}
+
+function normalizeLinkedInstitutions(raw: unknown): ExternalInstitution[] {
+  const institutions = Array.isArray(raw) ? raw : DEFAULT_INSTITUTIONS;
+  return institutions
+    .filter((item): item is ExternalInstitution => Boolean(item && typeof item === "object" && typeof (item as ExternalInstitution).id === "string" && typeof (item as ExternalInstitution).name === "string"))
+    .map((item) => ({
+      ...item,
+      maskedAccount: item.type === "card" ? "Demo card" : "Demo account",
+      routingNumber: undefined,
+      accountNumber: undefined,
+    }));
+}
+
+function normalizeDemoPayees(raw: unknown): Payee[] {
+  const payees = Array.isArray(raw) ? raw : DEFAULT_PAYEES;
+  return payees
+    .filter((item): item is Payee => Boolean(item && typeof item === "object" && typeof (item as Payee).id === "string" && typeof (item as Payee).name === "string"))
+    .map((item) => ({ ...item, accountNumber: "DEMO", mailingAddress: undefined }));
+}
+
+function normalizeDemoWireBeneficiaries(raw: unknown): WireBeneficiary[] {
+  const beneficiaries = Array.isArray(raw) ? raw : DEFAULT_WIRE_BENEFICIARIES;
+  return beneficiaries
+    .filter((item): item is WireBeneficiary => Boolean(item && typeof item === "object" && typeof (item as WireBeneficiary).id === "string" && typeof (item as WireBeneficiary).name === "string"))
+    .map((item) => ({
+      ...item,
+      routingNumber: item.domestic ? "000000000" : "",
+      accountNumber: "DEMO",
+      beneficiaryAddress: "Demo address",
+      swiftCode: item.domestic ? undefined : "DEMOUS00",
+      iban: undefined,
+    }));
+}
 
 type Attachment = { name: string; url: string };
 type View = "home" | "accounts" | "transactions" | "details" | "passcode";
@@ -594,12 +648,20 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     ? (requestedView as View)
     : "home";
   const accountIds = ACCOUNT_GROUPS[type];
+  const requestedAccount = ACCOUNT_BY_ID[params.get("account") || ""];
   const account =
-    ACCOUNT_BY_ID[params.get("account") || ""] || ACCOUNT_BY_ID[accountIds[0]];
+    requestedAccount && accountIds.includes(requestedAccount.id)
+      ? requestedAccount
+      : ACCOUNT_BY_ID[accountIds[0]];
   const [ledger, setLedger] = useLocalStore(
     "bravera-mobile-ledger",
     EMPTY_LEDGER,
   );
+  const [depositClock, setDepositClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setDepositClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     void apiGetLedger().then((remote) => {
@@ -622,9 +684,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     DEFAULT_CARD_SETTINGS,
     normalizeCardSettings,
   );
+  const [customerCardProfiles, setCustomerCardProfiles] = useState<Record<string, EditableCardProfile>>({});
+  const customerCards = useMemo(() => CARDS.map((card) => ({ ...card, ...(customerCardProfiles[card.id] || {}) })), [customerCardProfiles]);
   const [appSettings, setAppSettings] = useLocalStore<AppSettings>(
     "bravera-mobile-settings",
     DEFAULT_APP_SETTINGS,
+    normalizeAppSettings,
   );
   const [scheduled, setScheduled] = useLocalStore<ScheduledItem[]>(
     "bravera-mobile-scheduled",
@@ -652,12 +717,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
   const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", []);
   const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS);
-  const [institutions, setInstitutions] = useLocalStore<ExternalInstitution[]>("bravera-mobile-linked", DEFAULT_INSTITUTIONS);
+  const [institutions, setInstitutions] = useLocalStore<ExternalInstitution[]>("bravera-mobile-linked", DEFAULT_INSTITUTIONS, normalizeLinkedInstitutions);
   const [odConsent, setOdConsent] = useLocalStore<OverdraftConsent>("bravera-mobile-odp", { optedIn: false });
   const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", "t2");
-  const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", DEFAULT_PAYEES);
+  const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", normalizeDemoPayees(DEFAULT_PAYEES), normalizeDemoPayees);
   const [billPayments, setBillPayments] = useLocalStore<ScheduledPayment[]>("bravera-mobile-billpay", []);
-  const [wireBeneficiaries, setWireBeneficiaries] = useLocalStore<WireBeneficiary[]>("bravera-mobile-wire-benes", DEFAULT_WIRE_BENEFICIARIES);
+  const [wireBeneficiaries, setWireBeneficiaries] = useLocalStore<WireBeneficiary[]>("bravera-mobile-wire-benes", normalizeDemoWireBeneficiaries(DEFAULT_WIRE_BENEFICIARIES), normalizeDemoWireBeneficiaries);
   const [wires, setWires] = useLocalStore<WireTransfer[]>("bravera-mobile-wires", []);
   const [estmtEnrollment, setEstmtEnrollment] = useLocalStore<EstatementEnrollment>(
     "bravera-mobile-estmt", DEFAULT_ESTATEMENT_ENROLLMENT,
@@ -667,6 +732,17 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     "bravera-session",
     EMPTY_SESSION,
   );
+  useEffect(() => {
+    if (!authSession.signedIn || !authSession.pinVerified || !authSession.user?.userId) {
+      setCustomerCardProfiles({});
+      return;
+    }
+    let active = true;
+    void apiGetCardProfiles().then((profiles) => { if (active) setCustomerCardProfiles(profiles); }).catch(() => {
+      if (active) setCustomerCardProfiles({});
+    });
+    return () => { active = false; };
+  }, [authSession.signedIn, authSession.pinVerified, authSession.user?.userId]);
   const [sessionLocked, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
   );
@@ -676,14 +752,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       navigate("/login", { replace: true });
     }
   }, []);
-  const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
-    "bravera-mobile-zelle-enroll",
-    DEFAULT_ZELLE_ENROLLMENT,
-  );
-  const [zelleRequests, setZelleRequests] = useLocalStore<ZelleRequest[]>(
-    "bravera-mobile-zelle-reqs",
-    [],
-  );
+  // Demo enrollment/contact handles stay in memory only; only anonymized demo entries reach the server ledger.
+  const [zelleEnrollment, setZelleEnrollment] = useState<ZelleEnrollment>(DEFAULT_ZELLE_ENROLLMENT);
+  const [zelleRequests, setZelleRequests] = useState<ZelleRequest[]>([]);
   const [firstName, setFirstName] = useLocalStore(
     "bravera-mobile-name",
     "Michael",
@@ -758,13 +829,21 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     );
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const depositedToday = useMemo(
-    () =>
-      ledger.transactions
-        .filter((t) => t.name === "MOBILE DEPOSIT" && t.date === todayIso)
-        .reduce((sum, t) => sum + Math.max(0, t.amount), 0),
-    [ledger.transactions, todayIso],
-  );
+  const depositedInWindow = useMemo(() => {
+    const windowStart = depositClock - 24 * 60 * 60 * 1000;
+    return ledger.transactions
+      .filter((transaction) => transaction.method?.startsWith("Mobile Check Deposit") && transaction.status !== "Cancelled")
+      .filter((transaction) => {
+        if (!transaction.createdAt) {
+          const firstIncludedDate = new Date(windowStart).toISOString().slice(0, 10);
+          const today = new Date(depositClock).toISOString().slice(0, 10);
+          return transaction.date >= firstIncludedDate && transaction.date <= today;
+        }
+        const timestamp = Date.parse(transaction.createdAt);
+        return Number.isFinite(timestamp) && timestamp >= windowStart && timestamp <= depositClock;
+      })
+      .reduce((sum, transaction) => sum + Math.max(0, transaction.amount), 0);
+  }, [ledger.transactions, depositClock]);
 
   useEffect(() => {
     document.title = `${ACCOUNT_LABELS[type]} | Bravera Mobile Banking`;
@@ -875,7 +954,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       frequency,
       reference,
     } = operation;
-    const now = new Date().toISOString().slice(0, 10);
+    const createdAt = new Date().toISOString();
+    const now = createdAt.slice(0, 10);
     const id = `txn-${crypto.randomUUID()}`;
     const src = ACCOUNT_BY_ID[sourceId];
     const dest = destinationId ? ACCOUNT_BY_ID[destinationId] : undefined;
@@ -898,6 +978,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           name: "MOBILE DEPOSIT",
           amount,
           date: now,
+          createdAt,
           description: `MOBILE CHECK DEPOSIT • BRAVERA BANK`,
           category: "Deposit",
           status: "Posted",
@@ -978,7 +1059,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               : `BILL PAYMENT TO ${payee || "PAYEE"}${memoNote}`,
           category: kind === "transfer" ? "Transfer" : "Bill Pay",
           status: "Posted",
-          method: kind === "transfer" ? "Internal Transfer" : "ACH Bill Pay",
+          method: kind === "transfer" ? "Internal Transfer" : "Simulated Bill Pay",
           reference,
         });
         if (kind === "transfer" && dest) {
@@ -1031,59 +1112,27 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
   };
 
-  const recordZelleSend = (payload: ZelleSendPayload) => {
-    const now = new Date().toISOString().slice(0, 10);
-    const id = `zelle-${crypto.randomUUID()}`;
-    const memoNote = payload.memo ? ` • ${payload.memo}` : "";
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[payload.sourceId] =
-        Math.round(((adjustments[payload.sourceId] || 0) - payload.amount) * 100) /
-        100;
-      const tx: Transaction = {
-        id,
-        accountId: payload.sourceId,
-        name: `ZELLE TO ${payload.recipientName.toUpperCase()}`,
-        amount: -payload.amount,
-        date: now,
-        description: `ZELLE PAYMENT TO ${payload.recipientName.toUpperCase()} (${payload.recipientHandle})${memoNote}`,
-        category: "Zelle®",
-        status: payload.enrolled ? "Posted" : "Pending",
-        method: "Zelle® P2P",
-        reference: payload.reference,
-        cancellableZelle: !payload.enrolled,
-        zelleRecipient: payload.recipientHandle,
-      };
-      return { adjustments, transactions: [tx, ...current.transactions] };
-    });
-    setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-  };
+  const recordZelleSend = (payload: ZelleSendPayload) => recordOperation({
+    kind: "pay",
+    sourceId: payload.sourceId,
+    amount: payload.amount,
+    payee: "Demo recipient",
+    reference: payload.reference,
+    rail: "zelle",
+    pending: !payload.enrolled,
+    zelleRecipient: "demo@example.invalid",
+  });
 
-  const cancelPendingZelle = (txId: string) => {
+  const cancelPendingZelle = async (txId: string) => {
     const target = ledger.transactions.find((t) => t.id === txId);
-    if (!target || target.status !== "Pending" || !target.cancellableZelle) {
-      return;
+    if (!target || target.status !== "Pending" || !target.cancellableZelle) return;
+    try {
+      const updated = await apiCancelPendingZelle(txId);
+      setLedger(updated);
+      setToast(`Cancelled pending Zelle® payment (${money(Math.abs(target.amount))} refunded).`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not cancel this demo payment.");
     }
-    const refundAmount = Math.abs(target.amount);
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[target.accountId] =
-        Math.round(((adjustments[target.accountId] || 0) + refundAmount) * 100) /
-        100;
-      const transactions = current.transactions.map((t) =>
-        t.id === txId
-          ? {
-              ...t,
-              status: "Cancelled" as const,
-              cancellableZelle: false,
-              description: `${t.description} • CANCELLED & REFUNDED`,
-            }
-          : t,
-      );
-      return { adjustments, transactions };
-    });
-    setToast(`Cancelled pending Zelle® payment (${money(refundAmount)} refunded).`);
   };
 
   const createZelleRequest = (
@@ -1101,35 +1150,24 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     ]);
   };
 
-  const markZelleRequestPaid = (reqId: string) => {
+  const markZelleRequestPaid = async (reqId: string) => {
     const req = zelleRequests.find((r) => r.id === reqId);
     if (!req || req.status !== "Requested") return;
-    const now = new Date().toISOString().slice(0, 10);
-    const id = `zelle-in-${crypto.randomUUID()}`;
-    setZelleRequests((prev) =>
-      prev.map((r) => (r.id === reqId ? { ...r, status: "Paid" } : r)),
-    );
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[req.accountId] =
-        Math.round(((adjustments[req.accountId] || 0) + req.amount) * 100) / 100;
-      const tx: Transaction = {
-        id,
-        accountId: req.accountId,
-        name: `ZELLE FROM ${req.contactName.toUpperCase()}`,
+    try {
+      await recordOperation({
+        kind: "deposit",
+        sourceId: req.accountId,
         amount: req.amount,
-        date: now,
-        description: `ZELLE PAYMENT RECEIVED FROM ${req.contactName.toUpperCase()} (${req.handle})${req.memo ? ` • ${req.memo}` : ""}`,
-        category: "Zelle®",
-        status: "Posted",
-        method: "Zelle® P2P",
-        reference: `ZLP-${String(Math.floor(100000 + Math.random() * 900000))}`,
-      };
-      return { adjustments, transactions: [tx, ...current.transactions] };
-    });
-    setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-    setToast(`Received ${money(req.amount)} via Zelle®.`);
+        payee: "Demo sender",
+        zelleRecipient: "demo-sender@example.invalid",
+        rail: "zelle",
+        reference: `zelle-request-${req.id}`,
+      });
+      setZelleRequests((prev) => prev.map((item) => item.id === reqId ? { ...item, status: "Paid" } : item));
+      setToast(`Received ${money(req.amount)} via simulated Zelle®.`);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Could not record this demo payment.");
+    }
   };
 
   const cancelZelleRequest = (reqId: string) => {
@@ -1346,29 +1384,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setToast("Session locked. Enter your passcode.");
   };
 
-  const resetAccounts = () => {
-    setLedger(EMPTY_LEDGER);
-    void apiResetLedger();
-    setNotes(INITIAL_NOTES);
-    setFlags({});
-    setCardPrefs(DEFAULT_CARD_SETTINGS);
-    setAppSettings(DEFAULT_APP_SETTINGS);
-    setScheduled([]);
-    setReadState({ ids: [], clearedAt: null });
-    setZelleEnrollment(DEFAULT_ZELLE_ENROLLMENT);
-    setZelleRequests([]);
-    setFirstName("Michael");
-    setHideBalances(false);
-    setAttachments({});
-    try {
-      window.localStorage.removeItem("bravera-mobile-messages");
-    } catch {
-      /* Memory-only mode. */
-    }
-    closeSheet();
-    setToast("Sample accounts and balances have been reset.");
-  };
-
   const matching = (item: Transaction) => {
     const textMatches =
       `${item.name} ${item.category || ""} ${notes[item.id] || ""} ${money(Math.abs(item.amount))}`
@@ -1390,9 +1405,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     },
     {},
   );
-  const overview = transactions
-    .filter((item) => accountIds.includes(item.accountId))
-    .slice(0, 6);
+  const overview = recentAccountTransactions(transactions, activeAccount, 6);
 
   const activeInspectedId =
     selectedTransaction?.id || (isDesktop && !params.has("transaction") ? history[0]?.id : undefined);
@@ -1770,8 +1783,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                     {txLoading ? (
                       <TransactionSkeleton rows={6} overview />
                     ) : (
-                      <div className="bank-transaction-list">
-                        {overview.map((item, i) => row(item, true, i))}
+                        <div className="bank-transaction-list">
+                        {overview.length ? overview.map((item, i) => row(item, true, i)) : (
+                          <p className="bank-form-intro" role="status">No recent activity for {ACCOUNT_BY_ID[activeAccount]?.name ?? "this account"}.</p>
+                        )}
                       </div>
                     )}
                     <button
@@ -1964,9 +1979,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               view === "transactions" ? account.id : activeAccount
             }
             balance={balance}
-            depositedToday={depositedToday}
+            depositedInWindow={depositedInWindow}
             onRecord={recordOperation}
-            onOpenZelle={() => setSheet("zelle")}
             onClose={closeSheet}
           />
         )}
@@ -2269,11 +2283,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 Settings
                 <ChevronRight size={18} />
               </button>
-              <button onClick={resetAccounts}>
-                <ArrowLeftRight size={21} />
-                Reset sample data
-                <ChevronRight size={18} />
-              </button>
             </div>
             <BankNotice />
           </NativeSheet>
@@ -2450,6 +2459,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <NativeSheet title="Card Management" onClose={closeSheet} wide>
             <CardManagement
               prefs={cardPrefs}
+              cards={customerCards}
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
               notify={setToast}
@@ -2461,12 +2471,16 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <NativeSheet title="Settings" onClose={closeSheet} wide>
             <SettingsPanel
               settings={appSettings}
-              onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
+              onChange={(patch) => {
+                if (patch.theme) {
+                  try { window.localStorage.setItem(APP_THEME_MIGRATION_KEY, "1"); } catch { /* In-memory preference still applies. */ }
+                }
+                setAppSettings((cur) => ({ ...cur, ...patch }));
+              }}
               firstName={firstName}
               onRename={setFirstName}
               hideBalances={hideBalances}
               onToggleHideBalances={() => setHideBalances((v) => !v)}
-              onReset={resetAccounts}
               onPasscode={() => {
                 closeSheet();
                 lockNow();
@@ -2661,18 +2675,18 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               accounts={ACCOUNTS}
               balance={balance}
               onRemove={(id) => setInstitutions((cur) => cur.filter((i) => i.id !== id))}
-              onAdd={() => {
-                setInstitutions((cur) => [
-                  ...cur,
+              onAdd={(linkedAccount) => {
+                const { routingNumber: _routingNumber, accountNumber: _accountNumber, ...safeAccount } = linkedAccount;
+                setInstitutions((current) => [
                   {
+                    ...safeAccount,
+                    maskedAccount: linkedAccount.type === "card" ? "Demo card" : "Demo account",
                     id: `ext-${crypto.randomUUID()}`,
-                    name: "Linked Institution", type: "bank" as const,
-                    maskedAccount: "\u2022\u2022" + String(1000 + Math.floor(Math.random() * 8999)),
-                    balance: Math.round(Math.random() * 800000) / 100,
-                    asOf: todayIso, logoColor: "#4a5d7a",
+                    asOf: todayIso,
+                    logoColor: "#4a5d7a",
                   },
+                  ...current,
                 ]);
-                setToast("Sample institution linked.");
               }}
               onNotify={setToast}
             />
@@ -2700,8 +2714,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
               balance={balance}
               initialTab={params.get("tab") === "payees" ? "payees" : undefined}
-              onAddPayee={(p) => setPayees((cur) => [{ ...p, id: `py-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
-              onUpdatePayee={(id, patch) => setPayees((cur) => cur.map((p) => (p.id === id ? { ...p, ...patch } : p)))}
+              onAddPayee={(p) => setPayees((cur) => normalizeDemoPayees([{ ...p, accountNumber: "DEMO", mailingAddress: undefined, id: `py-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur]))}
+              onUpdatePayee={(id, patch) => setPayees((cur) => normalizeDemoPayees(cur.map((p) => (p.id === id ? { ...p, ...patch } : p))))}
               onDeletePayee={(id) => setPayees((cur) => cur.filter((p) => p.id !== id))}
               onSchedulePayment={(p) => {
                 setBillPayments((cur) => [
@@ -2709,28 +2723,25 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 ]);
                 setLedger((current) => current);
               }}
-              onPayNow={(id) => {
-                const bp = billPayments.find((x) => x.id === id);
-                if (!bp) return;
-                const payee = payees.find((p) => p.id === bp.payeeId);
-                const txId = `bp-${crypto.randomUUID()}`;
-                const conf = `BP-${String(Math.floor(100000 + Math.random() * 900000))}`;
-                setBillPayments((cur) => cur.map((x) => (x.id === id ? { ...x, status: "Paid" as const, paidAt: todayIso, confirmation: conf } : x)));
-                setLedger((current) => {
-                  const adjustments = { ...current.adjustments };
-                  adjustments[bp.sourceAccountId] =
-                    Math.round(((adjustments[bp.sourceAccountId] ?? 0) - bp.amount) * 100) / 100;
-                  const tx: Transaction = {
-                    id: txId, accountId: bp.sourceAccountId,
-                    name: (payee?.nickname || payee?.name || "BILL PAYMENT").toUpperCase(),
-                    amount: -bp.amount, date: todayIso,
-                    description: `BILL PAYMENT TO ${(payee?.name ?? "PAYEE").toUpperCase()}${bp.memo ? ` \u2022 ${bp.memo}` : ""}`,
-                    category: "Bill Pay", status: "Posted", method: "ACH Bill Pay", reference: conf,
-                  };
-                  return { adjustments, transactions: [tx, ...current.transactions] };
+              onPayNow={async (id) => {
+                const payment = billPayments.find((item) => item.id === id);
+                if (!payment || payment.status !== "Scheduled") throw new Error("This payment is no longer scheduled.");
+                const payee = payees.find((item) => item.id === payment.payeeId);
+                if (!payee) throw new Error("The selected payee could not be found.");
+                const reference = payment.confirmation || `billpay-${payment.id}`;
+                await recordOperation({
+                  kind: "pay",
+                  sourceId: payment.sourceAccountId,
+                  amount: payment.amount,
+                  payee: payee.name,
+                  memo: payment.memo,
+                  reference,
+                  rail: "billpay",
                 });
-                setRecentTxIds((prev) => [txId, ...prev].slice(0, 10));
-                setTxGen((g) => g + 1);
+                const confirmation = `DEMO-${reference.slice(-16)}`;
+                setBillPayments((current) => current.map((item) => item.id === id
+                  ? { ...item, status: "Paid", paidAt: todayIso, confirmation }
+                  : item));
               }}
               onCancelPayment={(id) => setBillPayments((cur) => cur.map((x) => (x.id === id ? { ...x, status: "Cancelled" as const } : x)))}
               onNotify={setToast}
@@ -2767,52 +2778,66 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               wires={wires}
               sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
               balance={balance}
-              onAddBeneficiary={(b) => setWireBeneficiaries((cur) => [{ ...b, id: `wb-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
+              onAddBeneficiary={(b) => setWireBeneficiaries((cur) => normalizeDemoWireBeneficiaries([{ ...b, id: `wb-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur]))}
               onDeleteBeneficiary={(id) => setWireBeneficiaries((cur) => cur.filter((b) => b.id !== id))}
-              onSubmitWire={(w) => {
-                const bene = wireBeneficiaries.find((b) => b.id === w.beneficiaryId);
-                const fee = bene?.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
-                const needsCallback = w.amount >= WIRE_CALLBACK_THRESHOLD;
+              onSubmitWire={async (wire) => {
+                const bene = wireBeneficiaries.find((item) => item.id === wire.beneficiaryId);
+                if (!bene) throw new Error("The selected beneficiary could not be found.");
+                const fee = bene.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
+                const needsCallback = wire.amount >= WIRE_CALLBACK_THRESHOLD;
                 const id = `wire-${crypto.randomUUID()}`;
-                setWires((cur) => [
-                  {
-                    ...w, id, date: todayIso, status: needsCallback ? ("pending_callback" as const) : ("sent" as const),
-                    fee,
-                    callback: {
-                      required: needsCallback, calledNumber: "(701) 555-0100",
-                      verifiedBy: needsCallback ? "Pending" : "Not required", matched: !needsCallback,
-                      verifiedAt: needsCallback ? undefined : todayIso,
-                    },
-                    confirmation: needsCallback ? undefined : `WT-${String(Math.floor(100000 + Math.random() * 900000))}`,
+                const base = {
+                  ...wire,
+                  id,
+                  date: todayIso,
+                  fee,
+                  callback: {
+                    required: needsCallback,
+                    calledNumber: "Not called — demo",
+                    verifiedBy: needsCallback ? "Pending" : "Not required",
+                    matched: !needsCallback,
+                    verifiedAt: needsCallback ? undefined : todayIso,
                   },
-                  ...cur,
-                ]);
-                if (!needsCallback && bene) {
-                  setLedger((current) => {
-                    const adjustments = { ...current.adjustments };
-                    adjustments[w.sourceAccountId] =
-                      Math.round(((adjustments[w.sourceAccountId] ?? 0) - (w.amount + fee)) * 100) / 100;
-                    const tx: Transaction = {
-                      id, accountId: w.sourceAccountId,
-                      name: `WIRE OUT — ${bene.name.toUpperCase()}`,
-                      amount: -(w.amount + fee), date: todayIso,
-                      description: `OUTGOING WIRE TO ${bene.name.toUpperCase()} (${bene.domestic ? "DOMESTIC" : bene.country?.toUpperCase() ?? "INTERNATIONAL"})${w.memo ? ` \u2022 ${w.memo}` : ""}`,
-                      category: "Wire", status: "Posted", method: "Fedwire", reference: `WT-${String(Math.floor(100000 + Math.random() * 900000))}`,
-                    };
-                    return { adjustments, transactions: [tx, ...current.transactions] };
+                };
+                if (!needsCallback) {
+                  await recordOperation({
+                    kind: "pay",
+                    sourceId: wire.sourceAccountId,
+                    amount: Math.round((wire.amount + fee) * 100) / 100,
+                    payee: `WIRE OUT — ${bene.name.toUpperCase()}`,
+                    memo: wire.memo,
+                    reference: id,
+                    rail: "wire",
                   });
-                  setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-                  setTxGen((g) => g + 1);
                 }
+                setWires((current) => [{
+                  ...base,
+                  status: needsCallback ? "pending_callback" : "sent",
+                  confirmation: needsCallback ? undefined : `DEMO-${id.slice(-12)}`,
+                }, ...current]);
               }}
-              onVerifyCallback={(id, matched) => {
-                setWires((cur) => cur.map((w) => (w.id === id ? {
-                  ...w,
-                  status: matched ? ("sent" as const) : ("rejected" as const),
-                  callback: { ...w.callback, matched, verifiedAt: todayIso, verifiedBy: matched ? "You" : "You" },
-                  confirmation: matched ? `WT-${String(Math.floor(100000 + Math.random() * 900000))}` : undefined,
-                } : w)));
-                if (!matched) setToast("Wire rejected. Funds returned to the source account.");
+              onVerifyCallback={async (id, matched) => {
+                const wire = wires.find((item) => item.id === id);
+                if (!wire || wire.status !== "pending_callback") throw new Error("This wire is no longer awaiting callback review.");
+                const bene = wireBeneficiaries.find((item) => item.id === wire.beneficiaryId);
+                if (matched) {
+                  if (!bene) throw new Error("The beneficiary record could not be found.");
+                  await recordOperation({
+                    kind: "pay",
+                    sourceId: wire.sourceAccountId,
+                    amount: Math.round((wire.amount + wire.fee) * 100) / 100,
+                    payee: `WIRE OUT — ${bene.name.toUpperCase()}`,
+                    memo: wire.memo,
+                    reference: id,
+                    rail: "wire",
+                  });
+                }
+                setWires((current) => current.map((item) => item.id === id ? {
+                  ...item,
+                  status: matched ? "sent" : "rejected",
+                  callback: { ...item.callback, matched, verifiedAt: todayIso, verifiedBy: "Demo reviewer" },
+                  confirmation: matched ? `DEMO-${id.slice(-12)}` : undefined,
+                } : item));
               }}
               onNotify={setToast}
             />

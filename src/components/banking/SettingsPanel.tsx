@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import {
   BellRing, CreditCard, FileText, Fingerprint, LockKeyhole, Mail, Palette,
-  Receipt, Save, ShieldAlert, Trash2, UserRound, Wallet,
+  Receipt, Save, ShieldAlert, UserRound, Wallet,
 } from "lucide-react";
 import { ACCOUNTS, MOBILE_ASSETS, type AppSettings } from "../../data/mobileBanking";
 import { BankNotice } from "./NativeUi";
@@ -42,7 +42,7 @@ function Segment<T extends string>({
 }
 
 export function SettingsPanel({
-  settings, onChange, firstName, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify,
+  settings, onChange, firstName, onRename, hideBalances, onToggleHideBalances, onPasscode, notify,
 }: {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
@@ -50,7 +50,6 @@ export function SettingsPanel({
   onRename: (name: string) => void;
   hideBalances: boolean;
   onToggleHideBalances: () => void;
-  onReset: () => void;
   onPasscode: () => void;
   notify: (message: string) => void;
 }) {
@@ -167,13 +166,7 @@ export function SettingsPanel({
         </div>
       </section>
 
-      {/* Data */}
-      <section className="bank-control-group bank-control-group-lost">
-        <h3><Trash2 size={16} /> Account data</h3>
-        <p className="bank-form-intro">Reset sample balances, notes, card controls, Zelle® activity and settings to their defaults.</p>
-        <button type="button" className="bank-secondary-button" onClick={onReset}><Trash2 size={15} /> Reset sample data</button>
-        <a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Call Bravera: 877-483-6811</a>
-      </section>
+      <a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Call Bravera: 877-483-6811</a>
       <BankNotice>Settings are saved to your profile.</BankNotice>
       </div>
     </div>

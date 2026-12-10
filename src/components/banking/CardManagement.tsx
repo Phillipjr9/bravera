@@ -15,11 +15,12 @@ import {
   UserCheck,
   Wallet2,
 } from "lucide-react";
-import { IMG } from "../../data/media";
 import {
   ACCOUNT_BY_ID,
   CARDS,
+  CARD_IMAGES,
   dateLabel,
+  type BankCard,
   type CardSettings,
   type TravelNotice,
 } from "../../data/mobileBanking";
@@ -66,21 +67,23 @@ function SwitchRow({
 
 export function CardManagement({
   prefs,
+  cards = CARDS,
   initialCardId,
   onChange,
   notify,
   compact = false,
 }: {
   prefs: Record<string, CardSettings>;
+  cards?: BankCard[];
   initialCardId?: string;
   onChange: (cardId: string, patch: Partial<CardSettings>) => void;
   notify: (message: string) => void;
   compact?: boolean;
 }) {
   const [cardId, setCardId] = useState(
-    CARDS.some((c) => c.id === initialCardId) ? initialCardId! : CARDS[0].id,
+    cards.some((c) => c.id === initialCardId) ? initialCardId! : cards[0].id,
   );
-  const card = CARDS.find((c) => c.id === cardId)!;
+  const card = cards.find((c) => c.id === cardId) || cards[0];
   const s = prefs[card.id];
   const account = ACCOUNT_BY_ID[card.accountId];
 
@@ -160,7 +163,7 @@ export function CardManagement({
     <div className={`bank-card-mgmt ${compact ? "is-compact" : ""}`}>
       <div className="bank-card-mgmt-side">
       <div className="bank-chip-row bank-card-selector" role="tablist" aria-label="Choose a card">
-        {CARDS.map((c) => (
+        {cards.map((c) => (
           <button
             key={c.id}
             type="button"
@@ -176,34 +179,11 @@ export function CardManagement({
 
       {/* Card visual */}
       <div className={`bank-card-visual ${!s.on ? "is-locked" : ""}`} aria-label={`${card.product} ending in ${card.last4}, ${status}`}>
-        <div className="bank-card-visual-top">
-          <span className="bank-card-visual-brand">
-            <img
-              src={IMG.logoIcon}
-              alt=""
-              className="bank-card-visual-crest"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-            />
-            <span>
-              Bravera<small>Bank</small>
-            </span>
-          </span>
-          <span className="bank-card-visual-network">{card.network}</span>
-        </div>
-        <div className="bank-card-visual-chip" aria-hidden="true" />
-        <div className="bank-card-visual-number">•••• •••• •••• {card.last4}</div>
-        <div className="bank-card-visual-bottom">
-          <div>
-            <span>Cardholder</span>
-            <strong>{card.holder}</strong>
-          </div>
-          <div>
-            <span>Expires</span>
-            <strong>{card.expires}</strong>
-          </div>
-          <span className={`bank-card-status ${s.on ? "" : "is-frozen"}`}>{status}</span>
+        <img className="bank-card-art" src={CARD_IMAGES[card.id]} alt={`${card.product} Bravera card artwork`} />
+        <div className="bank-card-overlay-details">
+          <span className="bank-card-display-number">•••• {card.last4}</span>
+          <span className="bank-card-display-holder">{card.holder}</span>
+          <span className="bank-card-display-expiry">{card.expires}</span>
         </div>
         {!s.on && (
           <div className="bank-card-visual-overlay">

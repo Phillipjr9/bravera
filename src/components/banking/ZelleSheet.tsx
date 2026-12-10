@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -58,7 +58,7 @@ export function ZelleSheet({
   onMarkRequestPaid: (reqId: string) => void;
   onCancelRequest: (reqId: string) => void;
   zelleTransactions: Transaction[];
-  onSendZelle: (payload: ZelleSendPayload) => void;
+  onSendZelle: (payload: ZelleSendPayload) => Promise<void> | void;
   onCancelPendingZelle: (txId: string) => void;
   onClose: () => void;
 }) {
@@ -106,9 +106,6 @@ export function ZelleSheet({
   );
   const [enrollSavedMsg, setEnrollSavedMsg] = useState("");
 
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
   const selectedContact: ZelleContact | undefined =
     contactId === "custom"
       ? undefined
@@ -127,7 +124,7 @@ export function ZelleSheet({
     return { name, handle, enrolled: customEnrolled };
   };
 
-  const handleSendSubmit = (event: FormEvent) => {
+  const handleSendSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!enrollment.enrolled) {
       setError("Enroll your U.S. mobile number or email in Zelle® first.");
@@ -160,20 +157,15 @@ export function ZelleSheet({
     };
 
     setError("");
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      onSendZelle(payload);
-      setReceipt(payload);
-      return;
-    }
     setSubmitting(true);
-    timer.current = window.setTimeout(() => {
-      onSendZelle(payload);
-      setSubmitting(false);
+    try {
+      await onSendZelle(payload);
       setReceipt(payload);
-    }, 380);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : "The simulated payment could not be recorded.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleRequestSubmit = (event: FormEvent) => {
@@ -289,8 +281,8 @@ export function ZelleSheet({
           <CheckCircle2 size={46} strokeWidth={1.5} />
           <h3>
             {receipt.enrolled
-              ? "Zelle® payment sent"
-              : "Zelle® invite sent (Pending)"}
+              ? "Simulated Zelle® payment recorded"
+              : "Simulated Zelle® payment pending"}
           </h3>
           <p className="bank-success-amount">{money(receipt.amount)}</p>
           <p>
@@ -300,8 +292,8 @@ export function ZelleSheet({
           <p className="bank-ref-code">
             Confirmation #{receipt.reference}
             {receipt.enrolled
-              ? " • Typically arrives in minutes"
-              : " • Recipient not enrolled yet; cancellable while pending"}
+              ? " • Simulated ledger entry posted"
+              : " • Pending demo entry; cancellable in this sandbox"}
           </p>
           <BankNotice>
             Your sample balance has been updated. No real Zelle® payment was sent.

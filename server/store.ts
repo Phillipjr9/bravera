@@ -5,16 +5,13 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "data");
-const STORE_PATH = path.join(DATA_DIR, "bank-store.json");
+const STORE_PATH = process.env.BRAVERA_STORE_PATH || path.join(DATA_DIR, "bank-store.json");
 
 export const DEFAULT_USER_ID = "michael.anderson";
 export const DEFAULT_PASSWORD = "bravera2024";
 export const DEFAULT_PIN = "1234";
 export const SESSION_COOKIE = "bravera_session";
-export const STAFF_COOKIE = "bravera_staff";
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
-
-export type StaffRole = "super_admin" | "compliance" | "teller";
 
 export type BankUser = {
   id: string;
@@ -42,6 +39,8 @@ export type Transaction = {
   name: string;
   amount: number;
   date: string;
+  /** Exact server timestamp used for rolling limits; legacy rows may only have a date. */
+  createdAt?: string;
   description: string;
   category?: string;
   status?: "Posted" | "Pending" | "Cancelled";
@@ -148,10 +147,16 @@ function load(): StoreFile {
 let cache = load();
 
 function persist() {
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   const temporaryPath = `${STORE_PATH}.tmp`;
   writeFileSync(temporaryPath, JSON.stringify(cache, null, 2), { mode: 0o600 });
   renameSync(temporaryPath, STORE_PATH);
+}
+
+function commitStore(next: StoreFile) {
+  const previous = cache;
+  cache = next;
+  try { persist(); } catch (error) { cache = previous; throw error; }
 }
 
 persist();
@@ -169,6 +174,7 @@ export function publicUser(user: BankUser) {
 
 export function listBankingUsers() {
   return cache.users.map((user) => ({
+    id: user.id,
     userId: user.userId,
     first: user.first,
     last: user.last,
@@ -182,19 +188,21 @@ export function setUserPin(userId: string, pin: string) {
   if (!isValidPin(pin)) return { error: "PIN must be exactly 4 digits." as const };
   const user = findUserByLogin(userId);
   if (!user) return { error: "Customer not found." as const };
-  Object.assign(user, createPinRecord(pin));
-  for (const session of cache.sessions) {
-    if (session.userId === user.userId) session.pinVerified = false;
-  }
-  persist();
-  return { user };
+  const updated = { ...user, ...createPinRecord(pin) };
+  commitStore({
+    ...cache,
+    users: cache.users.map((item) => item.id === user.id ? updated : item),
+    sessions: cache.sessions.map((session) => session.userId === user.userId ? { ...session, pinVerified: false } : session),
+  });
+  return { user: updated };
 }
 
 export function assignTemporaryPinIfMissing(user: BankUser) {
   if (userHasPin(user)) return null;
   const initialPin = randomInt(0, 10_000).toString().padStart(4, "0");
-  Object.assign(user, createPinRecord(initialPin));
-  persist();
+  const updated = { ...user, ...createPinRecord(initialPin) };
+  commitStore({ ...cache, users: cache.users.map((item) => item.id === user.id ? updated : item) });
+  Object.assign(user, updated);
   return initialPin;
 }
 
@@ -227,9 +235,11 @@ export function createUser(input: {
     email: input.email.trim().toLowerCase(),
     memberSince: new Date().getFullYear().toString(),
   };
-  cache.users.push(user);
-  cache.ledgers[user.userId] = { adjustments: {}, transactions: [] };
-  persist();
+  commitStore({
+    ...cache,
+    users: [...cache.users, user],
+    ledgers: { ...cache.ledgers, [user.userId]: { adjustments: {}, transactions: [] } },
+  });
   return { user, initialPin };
 }
 
@@ -243,9 +253,8 @@ export function createSession(userId: string) {
   };
   // Preserve other active sessions for this user (multiple tabs/devices are valid).
   // Expire stale sessions, but do not silently revoke a browser's session on each login.
-  cache.sessions = cache.sessions.filter((session) => session.expiresAt > Date.now());
-  cache.sessions.push(record);
-  persist();
+  const sessions = cache.sessions.filter((session) => session.expiresAt > Date.now());
+  commitStore({ ...cache, sessions: [...sessions, record] });
   return record;
 }
 
@@ -257,15 +266,14 @@ export function sessionFromToken(token: string | undefined) {
 export function setSessionPinVerified(token: string | undefined, pinVerified: boolean) {
   const session = sessionFromToken(token);
   if (!session) return null;
-  session.pinVerified = pinVerified;
-  persist();
-  return session;
+  const updated = { ...session, pinVerified };
+  commitStore({ ...cache, sessions: cache.sessions.map((item) => item.token === token ? updated : item) });
+  return updated;
 }
 
 export function destroySession(token: string | undefined) {
   if (!token) return;
-  cache.sessions = cache.sessions.filter((session) => session.token !== token);
-  persist();
+  commitStore({ ...cache, sessions: cache.sessions.filter((session) => session.token !== token) });
 }
 
 export function userFromToken(token: string | undefined) {
@@ -280,23 +288,30 @@ export function userFromToken(token: string | undefined) {
 export function getLedger(userId: string): Ledger {
   const ledger = cache.ledgers[userId];
   if (!ledger) {
-    cache.ledgers[userId] = { adjustments: {}, transactions: [] };
-    persist();
-    return cache.ledgers[userId];
+    const emptyLedger = { adjustments: {}, transactions: [] };
+    commitStore({ ...cache, ledgers: { ...cache.ledgers, [userId]: emptyLedger } });
+    return emptyLedger;
   }
   return ledger;
 }
 
 export function setLedger(userId: string, ledger: Ledger) {
-  cache.ledgers[userId] = ledger;
-  persist();
+  commitStore({ ...cache, ledgers: { ...cache.ledgers, [userId]: ledger } });
   return ledger;
 }
 
-export function resetLedger(userId: string) {
-  cache.ledgers[userId] = { adjustments: {}, transactions: [] };
-  persist();
-  return cache.ledgers[userId];
+export function deleteBankingUser(userId: string) {
+  const user = findUserByLogin(userId);
+  if (!user) return false;
+  const ledgers = { ...cache.ledgers };
+  delete ledgers[user.userId];
+  commitStore({
+    ...cache,
+    users: cache.users.filter((item) => item.id !== user.id),
+    sessions: cache.sessions.filter((session) => session.userId !== user.userId),
+    ledgers,
+  });
+  return true;
 }
 
 export { EMPTY_LEDGER };

@@ -624,7 +624,9 @@ export function DesktopDashboard({
                     <TransactionSkeleton rows={6} overview />
                   ) : (
                     <div className="bank-transaction-list">
-                      {overview.map((item, i) => renderRow(item, true, i))}
+                      {overview.length ? overview.map((item, i) => renderRow(item, true, i)) : (
+                        <p className="bank-form-intro" role="status">No recent activity for {focusedAcct.name}.</p>
+                      )}
                     </div>
                   )}
                   <button

@@ -60,7 +60,7 @@ test("credit line draw is bounded by the configured available credit and deposit
   assert.match(validateOperation(op({ sourceId: "rewards-card", destinationId: "checking" })) || "", /cannot fund/);
 });
 
-test("mobile deposit enforces a daily total limit on the server-side ledger", () => {
+test("mobile deposit enforces the rolling 24-hour total on the server-side ledger", () => {
   const deposit = op({ kind: "deposit", destinationId: undefined });
   assert.equal(validateOperation(deposit), null);
   const prior: Ledger = {
@@ -70,10 +70,115 @@ test("mobile deposit enforces a daily total limit on the server-side ledger", ()
       date: new Date().toISOString().slice(0, 10), description: "Sample", method: "Mobile Check Deposit",
     }],
   };
-  assert.match(validateOperation({ ...deposit, amount: 501 }, prior) || "", /daily mobile deposit limit/);
+  assert.match(validateOperation({ ...deposit, amount: 501 }, prior) || "", /rolling 24-hour mobile deposit limit/);
+
+  const fixedNow = Date.parse("2026-12-10T00:15:00.000Z");
+  const crossedMidnightDeposit: Ledger = {
+    adjustments: {},
+    transactions: [{
+      id: "crossed-midnight", accountId: "checking", name: "MOBILE DEPOSIT", amount: 4_500,
+      date: "2026-12-09", createdAt: "2026-12-09T23:30:00.000Z",
+      description: "Simulated check", method: "Mobile Check Deposit (simulated)",
+    }],
+  };
+  assert.match(validateOperation({ ...deposit, amount: 501 }, crossedMidnightDeposit, fixedNow) || "", /rolling 24-hour mobile deposit limit/);
+
+  const now = Date.now();
+  const recentDeposit: Ledger = {
+    adjustments: {},
+    transactions: [{
+      id: "recent-deposit", accountId: "checking", name: "MOBILE DEPOSIT", amount: 4_500,
+      date: new Date(now - 2 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      createdAt: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+      description: "Simulated check", method: "Mobile Check Deposit (simulated)",
+    }],
+  };
+  assert.match(validateOperation({ ...deposit, amount: 501 }, recentDeposit) || "", /rolling 24-hour mobile deposit limit/);
+
+  const legacyRecentDeposit: Ledger = {
+    adjustments: {},
+    transactions: [{
+      id: "legacy-date-only", accountId: "checking", name: "MOBILE DEPOSIT", amount: 4_500,
+      date: new Date(now - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+      description: "Legacy simulated check", method: "Mobile Check Deposit",
+    }],
+  };
+  assert.match(validateOperation({ ...deposit, amount: 501 }, legacyRecentDeposit) || "", /rolling 24-hour mobile deposit limit/);
+
+  const expiredDeposit: Ledger = {
+    adjustments: {},
+    transactions: [{
+      id: "expired-deposit", accountId: "checking", name: "MOBILE DEPOSIT", amount: 4_500,
+      date: new Date(now - 24 * 60 * 60 * 1000 - 1_000).toISOString().slice(0, 10),
+      createdAt: new Date(now - 24 * 60 * 60 * 1000 - 1_000).toISOString(),
+      description: "Older simulated check", method: "Mobile Check Deposit (simulated)",
+    }],
+  };
+  assert.equal(validateOperation({ ...deposit, amount: 5_000 }, expiredDeposit), null);
+
+  const cancelledDeposit: Ledger = {
+    ...recentDeposit,
+    transactions: [{ ...recentDeposit.transactions[0], status: "Cancelled" }],
+  };
+  assert.equal(validateOperation({ ...deposit, amount: 5_000 }, cancelledDeposit), null);
 });
 
 test("bill pay cannot debit a liability account or target a deposit account", () => {
   assert.match(validateOperation(op({ kind: "pay", sourceId: "rewards-card", destinationId: undefined, payee: "Utility" })) || "", /eligible deposit/);
   assert.match(validateOperation(op({ kind: "pay", destinationId: "savings", payee: undefined })) || "", /only target a loan or credit/);
+});
+
+test("simulated Zelle send is recorded as pending and remains cancellable", () => {
+  const zelle = op({
+    kind: "pay", destinationId: undefined, payee: "Taylor Example", rail: "zelle",
+    pending: true, zelleRecipient: "taylor@example.test", reference: "zelle-test-1",
+  });
+  assert.equal(validateOperation(zelle), null);
+  const next = applyOperation(empty, zelle);
+  assert.equal(next.adjustments.checking, -100);
+  assert.equal(next.transactions[0].category, "Zelle®");
+  assert.equal(next.transactions[0].status, "Pending");
+  assert.equal(next.transactions[0].cancellableZelle, true);
+  assert.equal(next.transactions[0].zelleRecipient, "taylor@example.test");
+  assert.match(validateOperation({ ...zelle, pending: true, rail: "wire" }) || "", /Only a Zelle/);
+});
+
+test("simulated wire debits amount plus fee through the server ledger", () => {
+  const wire = op({
+    kind: "pay", destinationId: undefined, payee: "WIRE OUT — SAMPLE BENEFICIARY",
+    rail: "wire", amount: 125,
+  });
+  assert.equal(validateOperation(wire), null);
+  const next = applyOperation(empty, wire);
+  assert.equal(next.adjustments.checking, -125);
+  assert.equal(next.transactions[0].category, "Wire");
+  assert.equal(next.transactions[0].method, "Fedwire (simulated)");
+});
+
+test("server enforces the aggregate daily wire limit", () => {
+  const wire = op({
+    kind: "pay", destinationId: undefined, payee: "WIRE OUT — SAMPLE BENEFICIARY",
+    rail: "wire", amount: 1_001,
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const prior: Ledger = {
+    adjustments: {},
+    transactions: [{
+      id: "prior-wire", accountId: "checking", name: "WIRE OUT", amount: -99_000,
+      date: today, description: "Sample wire", category: "Wire",
+    }],
+  };
+  assert.match(validateOperation(wire, prior) || "", /daily wire limit/);
+});
+
+test("simulated incoming Zelle is posted as a Zelle credit", () => {
+  const incoming = op({
+    kind: "deposit", destinationId: undefined, payee: "Taylor Example", rail: "zelle",
+    zelleRecipient: "taylor@example.test", amount: 75, reference: "zelle-test-in-1",
+  });
+  assert.equal(validateOperation(incoming), null);
+  const next = applyOperation(empty, incoming);
+  assert.equal(next.adjustments.checking, 75);
+  assert.equal(next.transactions[0].category, "Zelle®");
+  assert.equal(next.transactions[0].method, "Zelle® P2P (simulated)");
 });

@@ -28,6 +28,9 @@ export type BankingOperation = {
   payee?: string;
   memo?: string;
   frequency?: "One-time" | "Weekly" | "Monthly";
+  rail?: "billpay" | "zelle" | "wire";
+  pending?: boolean;
+  zelleRecipient?: string;
   reference: string;
 };
 
@@ -142,17 +145,15 @@ export function ActionSheet({
   kind,
   initialAccount,
   balance,
-  depositedToday = 0,
+  depositedInWindow = 0,
   onRecord,
-  onOpenZelle,
   onClose,
 }: {
   kind: ActionKind;
   initialAccount: string;
   balance: (id: string) => number;
-  depositedToday?: number;
+  depositedInWindow?: number;
   onRecord: (operation: BankingOperation) => void | Promise<void>;
-  onOpenZelle?: () => void;
   onClose: () => void;
 }) {
   const depositAccounts = useMemo(
@@ -263,7 +264,7 @@ export function ActionSheet({
 
   const remainingDepositLimit = Math.max(
     0,
-    Math.round((DAILY_MOBILE_DEPOSIT_LIMIT - depositedToday) * 100) / 100,
+    Math.round((DAILY_MOBILE_DEPOSIT_LIMIT - depositedInWindow) * 100) / 100,
   );
 
   const submit = (event: FormEvent) => {
@@ -277,7 +278,7 @@ export function ActionSheet({
     if (kind === "deposit") {
       if (value > remainingDepositLimit) {
         setError(
-          `Exceeds your ${money(remainingDepositLimit)} remaining daily mobile deposit limit.`,
+          `Exceeds your ${money(remainingDepositLimit)} remaining rolling 24-hour mobile deposit limit.`,
         );
         return;
       }
@@ -386,7 +387,7 @@ export function ActionSheet({
             {recorded.kind === "transfer"
               ? "Transfer complete"
               : recorded.kind === "deposit"
-                ? "Deposit complete"
+                ? "Demo deposit recorded"
                 : "Payment complete"}
           </h3>
           <p className="bank-success-amount">{money(recorded.amount)}</p>
@@ -418,10 +419,15 @@ export function ActionSheet({
               {kind === "transfer"
                 ? "Move money between your accounts, pay a card or loan, or draw on a credit line."
                 : kind === "deposit"
-                  ? "Endorse the back: For mobile deposit only at Bravera Bank."
+                  ? "Use sample check images to record a demo-only deposit."
                   : "Pay a Bravera card, loan, mortgage, or utility bill."}
             </p>
           </div>
+          {kind === "deposit" && (
+            <BankNotice>
+              Demo only: check images are not uploaded, inspected, or retained. No real check or funds are processed.
+            </BankNotice>
+          )}
 
           <label htmlFor="bank-source">
             {kind === "deposit" ? "Deposit to" : "From"}
@@ -615,7 +621,7 @@ export function ActionSheet({
           </div>
           {kind === "deposit" && (
             <p className="bank-field-help">
-              Daily mobile deposit limit remaining: {money(remainingDepositLimit)} of{" "}
+              Rolling 24-hour mobile deposit limit remaining: {money(remainingDepositLimit)} of{" "}
               {money(DAILY_MOBILE_DEPOSIT_LIMIT)}
             </p>
           )}
@@ -652,7 +658,7 @@ export function ActionSheet({
 
           {kind === "deposit" && (
             <div className="bank-check-upload">
-              <p>Sample check images</p>
+              <p>Sample check images (not uploaded)</p>
               <div>
                 {[
                   ["front", front],
@@ -712,7 +718,7 @@ export function ActionSheet({
                 {kind === "transfer"
                   ? "Authorizing transfer\u2026"
                   : kind === "deposit"
-                    ? "Verifying check\u2026"
+                    ? "Recording demo deposit\u2026"
                     : "Submitting payment\u2026"}
               </>
             ) : kind === "transfer" ? (
@@ -722,20 +728,11 @@ export function ActionSheet({
                 "Submit transfer"
               )
             ) : kind === "deposit" ? (
-              "Submit deposit"
+              "Record demo deposit"
             ) : (
               "Submit payment"
             )}
           </button>
-          {(kind === "transfer" || kind === "pay") && onOpenZelle && (
-            <button
-              type="button"
-              className="bank-secondary-button"
-              onClick={onOpenZelle}
-            >
-              <Send size={15} /> Send money with Zelle&reg;
-            </button>
-          )}
           <BankNotice>
             Review the details, then submit.
           </BankNotice>

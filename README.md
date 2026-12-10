@@ -31,19 +31,27 @@ These fixed credentials are for local prototyping only. Do not deploy them or us
 
 ## Staff console
 
-The staff console contains illustrative sample data. Server-side staff endpoints are disabled unless role-specific secrets are configured. To enable the server-side PIN-management API locally, set secrets before starting the API:
+Staff sign-in is separate from customer sign-in: use `/admin` with a staff username and password, never a customer PIN. Configure the environment-root Super Administrator on the API server before starting it:
 
 ```bash
-BRAVERA_STAFF_SUPER_ADMIN_SECRET='use-a-long-random-local-secret' npm run dev:api
+export BRAVERA_STAFF_SUPER_ADMIN_USER='your-root-admin-username'
+export BRAVERA_STAFF_SUPER_ADMIN_PASSWORD='a-long-unique-password'
+npm run dev:api
 ```
 
-The matching key can then authenticate as Super Admin in the staff console. Optional role variables are `BRAVERA_STAFF_COMPLIANCE_SECRET` and `BRAVERA_STAFF_TELLER_SECRET`. Never commit or publish these secrets. This prototype is not a substitute for an identity provider, MFA, a bank core, regulated payment rails, fraud controls, audit retention, or production security review.
+There are no built-in staff credentials. The environment-root account creates Limited Administrator and read-only Auditor accounts from **Staff & ownership**. Staff passwords are stored as salted scrypt hashes; customer ownership, staff records, and server audit events are saved in a separate `server/data/admin-store.json` file. Root credentials remain environment-only and cannot be edited from the UI. Do not commit or share environment secrets.
+
+The current admin authorization store and sessions are designed for a single-process local simulator: staff sessions are in-memory and are revoked when that process restarts. Do not enable this for multi-instance/serverless deployments until staff, ownership, sessions, and audits have been migrated to shared transactional storage with concurrency controls. Limited staff see only owned customers; unowned customers remain root-only. Auditor accounts are read-only. UI-only case, limits, fee, and portfolio fixtures are not durable records and must not be mistaken for actual bank operations. No live bank or payment rails are connected.
+
+This prototype is not a substitute for an identity provider, MFA, a bank core, regulated payment rails, fraud controls, tamper-evident audit retention, or production security review.
 
 ## Checks
 
 ```bash
 npm run build
-npm run test:ledger
+npx tsc --noEmit
+npx tsc --noEmit -p server/tsconfig.json
+npm test
 ```
 
 `npx playwright test` runs the UI suite when a Playwright Chromium browser is installed. The current sandbox may not have that browser binary available.

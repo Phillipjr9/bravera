@@ -43,6 +43,8 @@ export type Transaction = {
   name: string;
   amount: number;
   date: string;
+  /** Exact posting time for rolling daily limits; older/demo rows may omit it. */
+  createdAt?: string;
   description: string;
   category?: string;
   status?: "Posted" | "Pending" | "Cancelled";
@@ -219,10 +221,15 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   statements: "electronic",
   defaultAccountId: "checking",
   marketingEmails: false,
-  theme: "system",
+  theme: "light",
 };
 
-export const CARD_IMAGES = {
+export const CARD_IMAGES: Record<string, string> = {
+  "debit-checking": "/images/cards/brave-signature.png",
+  "debit-business": "/images/cards/brave-platinum.png",
+  "credit-rewards": "/images/cards/brave-signature.png",
+  "credit-business": "/images/cards/brave-platinum.png",
+  "debit-private": "/images/cards/brave-signature.png",
   braveSignature: "/images/cards/brave-signature.png",
   bravePlatinum: "/images/cards/brave-platinum.png",
   creditCardLarge: "/images/cards/credit-card-large.png",
@@ -565,6 +572,18 @@ export const ACCOUNT_GROUPS: Record<DashboardType, string[]> = {
   "credit-cards": ["rewards-card", "business-card", "checking"],
   "private-banking": ["private-checking", "portfolio", "trust"],
 };
+
+/** Latest activity for the currently selected account on a customer dashboard. */
+export function recentAccountTransactions(
+  transactions: Transaction[],
+  accountId: string,
+  limit = 6,
+): Transaction[] {
+  return transactions
+    .filter((transaction) => transaction.accountId === accountId)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, Math.max(0, limit));
+}
 
 export const EXTERNAL_PAYEES = [
   { id: "payee-utilities", name: "YOUR TOWN UTILITIES", category: "Utilities" },
@@ -1324,6 +1343,10 @@ export type ExternalInstitution = {
   name: string;
   type: "bank" | "credit" | "loan" | "investment" | "card";
   maskedAccount: string;
+  accountHolder?: string;
+  cardLabel?: string;
+  routingNumber?: string;
+  accountNumber?: string;
   balance: number;
   asOf: string;
   logoColor: string;

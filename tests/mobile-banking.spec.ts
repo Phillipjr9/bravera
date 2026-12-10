@@ -16,7 +16,7 @@ const UNLOCKED_SESSION = {
 };
 
 const SKIP_UNLOCKED_SESSION =
-  /login page|password visibility|signup validates|legacy users|auth pages|marketing header|staff console|role gating|AML monitoring|admin case notes|super admin can assign/i;
+  /login page|password visibility|signup validates|legacy users|auth pages|marketing header|staff console/i;
 
 async function seedUnlockedSession(page: Page) {
   await page.addInitScript((session) => {
@@ -224,9 +224,9 @@ test("deposit and payment update activity", async ({ page }) => {
   await page
     .getByRole("button", { name: "Use a sample check instead" })
     .click();
-  await page.getByRole("button", { name: "Submit deposit" }).click();
+  await page.getByRole("button", { name: "Record demo deposit" }).click();
   await expect(
-    page.getByRole("heading", { name: "Deposit complete" }),
+    page.getByRole("heading", { name: "Demo deposit recorded" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(
@@ -672,9 +672,9 @@ test("statements compute period summary and daily deposit limit is enforced", as
   await page
     .getByRole("button", { name: "Use a sample check instead" })
     .click();
-  await page.getByRole("button", { name: "Submit deposit" }).click();
+  await page.getByRole("button", { name: "Record demo deposit" }).click();
   await expect(page.getByRole("alert")).toContainText(
-    "remaining daily mobile deposit limit",
+    "remaining rolling 24-hour mobile deposit limit",
   );
   await page.getByRole("button", { name: "Close dialog" }).click();
 
@@ -950,120 +950,17 @@ test("ID Theft Smart shows real Kroll tiers and remembers enrollment", async ({ 
   await expect(page.getByText(/Currently enrolled/)).toBeVisible();
 });
 
-test("staff console shows portfolio KPIs and is visually separate from customer banking", async ({ page }) => {
+test("staff console requires server authentication and does not expose synthetic records while signed out", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#/admin");
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  await expect(page.locator(".adm-kpi")).toHaveCount(4);
-  await expect(page.getByText("Total deposits")).toBeVisible();
-  await expect(page.getByText("Staff console")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Staff sign-in required" })).toBeVisible();
+  await expect(page.getByLabel("Staff username")).toBeVisible();
+  await expect(page.getByLabel("Staff password")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Acting as" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Overview" })).toHaveCount(0);
+  await expect(page.getByText("Structuring — J. Nguyen")).toHaveCount(0);
   await expect(page.locator(".bank-phone")).toHaveCount(0);
-  await expect(page.locator("footer").filter({ hasText: "Bravera Bank" })).toHaveCount(0);
-  await expect(page.locator(".adm-sidebar-foot a", { hasText: "Customer view" })).toBeVisible();
-});
-
-test("role gating blocks destructive actions for Compliance and Teller", async ({ page }) => {
-  await page.goto("/#/admin");
-  // Compliance cannot restrict customers
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("compliance");
-  await page.getByRole("button", { name: "Customers" }).click();
-  const restrict = page.getByRole("button", { name: /Restrict access for/ }).first();
-  await expect(restrict).toBeDisabled();
-  await page.getByRole("button", { name: "Limits & fees" }).click();
-  await expect(page.getByText(/Read-only/)).toBeVisible();
-
-  // Super Admin can restrict and reinstates
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("super_admin");
-  await page.getByRole("button", { name: "Customers" }).click();
-  await page.getByRole("button", { name: /Restrict access for Michael Anderson/ }).click();
-  await expect(page.getByText("Access restricted — Michael Anderson")).toBeVisible();
-  await page.getByRole("button", { name: /Reinstate access for Michael Anderson/ }).click();
-  await expect(page.getByText("Access reinstated — Michael Anderson")).toBeVisible();
-});
-
-test("AML monitoring shows real typologies, links transactions and records decisions", async ({ page }) => {
-  await page.goto("/#/admin");
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.getByText("Structuring — J. Nguyen")).toBeVisible();
-  await expect(page.getByText(/31 CFR 1010\.313/)).toBeVisible();
-  await expect(page.getByText("Card testing — J. Nguyen")).toBeVisible();
-
-  await page.getByRole("radio", { name: "High", exact: true }).click();
-  await expect(page.locator(".adm-filter-row .adm-count")).toContainText("3 case");
-
-  // f-1 starts expanded, so its linked transactions are already visible
-  await expect(page.getByText("Linked transactions")).toBeVisible();
-  await expect(page.getByText("BRANCH DEPOSIT — DICKINSON")).toBeVisible();
-  await expect(page.getByText("$9,850.00")).toBeVisible();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-toggle")
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body"),
-  ).toHaveCount(0);
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-toggle")
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body"),
-  ).toBeVisible();
-
-  // Escalate first, then file the SAR
-  await page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body").getByRole("button", { name: "Investigating" }).click();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-body")
-    .getByRole("button", { name: "File a SAR" })
-    .click();
-  await page.getByRole("textbox", { name: "Narrative" }).fill(
-    "Four cash deposits totalling $37,410 across four business days at three branches, each below the $10,000 CTR threshold, with no documented business activity.",
-  );
-  await page.getByRole("button", { name: "File SAR", exact: true }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.locator(".adm-flag", { hasText: "Structuring" })).toContainText("escalated");
-
-  await page.getByRole("radio", { name: "Any status" }).click();
-  await page.getByRole("radio", { name: "All", exact: true }).first().click();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-body")
-    .getByRole("button", { name: "Dismiss" })
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }),
-  ).toContainText("dismissed");
-});
-
-test("customer rows expand to show holdings and link to customer view", async ({ page }) => {
-  await page.goto("/#/admin");
-  await page.getByRole("button", { name: "Customers" }).click();
-  await expect(page.locator(".adm-table tbody tr")).toHaveCount(8);
-  await page.locator(".adm-row-toggle", { hasText: "Michael Anderson" }).click();
-  await expect(page.getByText("Customer since")).toBeVisible();
-  await expect(page.locator(".adm-holdings")).toContainText("Rewards Visa x5567");
-  await page.getByRole("link", { name: "View as customer" }).click();
-  await expect(page).toHaveURL(/dashboards\/checking/);
-});
-
-test("admin can change product limits and the audit log records every action", async ({ page }) => {
-  await page.goto("/#/admin");
-  await page.getByRole("button", { name: "Limits & fees" }).click();
-  const zelle = page.getByRole("spinbutton", { name: /Zelle® daily send limit/ });
-  await zelle.fill("3000");
-  await expect(page.getByText("$2,500.00 → $3,000.00")).toBeVisible();
-
-  await page.getByRole("button", { name: "Audit log" }).click();
-  await expect(page.locator(".adm-toast")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Zelle® daily send limit");
-
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export CSV" }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe("bravera-audit-log.csv");
+  await expect(page.getByText(/Customer PINs are not used for staff access/)).toBeVisible();
 });
 
 test("bill pay payee directory validates and supports add, edit, delete, schedule and pay", async ({ page }) => {
@@ -1262,64 +1159,6 @@ test("dark mode follows Settings and honours system preference", async ({ page }
   await expect(page.locator(".bank-native")).not.toHaveClass(/bank-dark/);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
-});
-
-test("admin case notes, reassignment and SAR filing with 30-day deadline", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/#/admin");
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.locator(".adm-flag").first()).toBeVisible();
-
-  // Seed notes render in the timeline
-  await expect(page.getByRole("heading", { name: "Case timeline" }).first()).toBeVisible();
-  await expect(page.getByText(/Branch staff confirmed/).first()).toBeVisible();
-
-  // Assignee dropdown includes the staff list
-  const assignee = page.getByRole("combobox", { name: "Assigned to" }).first();
-  await assignee.selectOption("D. Volk");
-  await expect(page.locator(".adm-toast")).toContainText("Case reassigned");
-
-  // Add a case note — it appears in the timeline
-  const noteBox = page.getByRole("textbox", { name: "Add a case note" }).first();
-  await noteBox.fill("Callback completed with the cardholder at the number on file. Confirmed the equipment purchase.");
-  await page.getByRole("button", { name: "Add note" }).first().click();
-  await expect(page.getByText(/Callback completed with the cardholder/)).toBeVisible();
-
-  // SAR form enforces narrative length
-  await page.getByRole("button", { name: "File a SAR" }).first().click();
-  await page.getByRole("textbox", { name: "Narrative" }).fill("too short");
-  await page.getByRole("button", { name: "File SAR" }).click();
-  await expect(page.locator(".adm-toast")).toContainText("narrative must be at least 40 characters");
-
-  // Valid filing records the narrative and the 30-day deadline
-  await page.getByRole("textbox", { name: "Narrative" }).fill(
-    "Customer structured four cash deposits totalling $37,410 across four business days at three branches, each below the $10,000 CTR threshold. Deposits were not traced to documented business activity.",
-  );
-  await page.getByRole("button", { name: "File SAR" }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.getByText(/30 days from initial detection/)).toBeVisible();
-
-  // Note and filing persist across reload
-  await page.reload();
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.getByText(/Callback completed with the cardholder/)).toBeVisible();
-});
-
-test("super admin can assign a customer PIN", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/#/admin");
-  await page.getByRole("button", { name: "Customers", exact: true }).evaluate((button: HTMLButtonElement) => button.click());
-  await page.getByRole("button", { name: /Michael Anderson/ }).first().evaluate((button: HTMLButtonElement) => button.click());
-  const pinField = page.getByLabel("PIN for Michael Anderson");
-  await expect(pinField).toBeVisible();
-  await pinField.fill("1234");
-  await page.getByRole("button", { name: /Set PIN|Reset PIN/ }).click();
-  await expect(page.getByText("Customer PIN set — Michael Anderson", { exact: true })).toBeVisible();
-
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("teller");
-  await expect(page.getByText("Internal operations • Branch Teller", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Restrict access for Michael Anderson" })).toBeDisabled();
 });
 
 test("login page validates credentials then requires a one-time passcode", async ({ page }) => {

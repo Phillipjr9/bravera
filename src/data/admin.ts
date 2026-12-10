@@ -5,37 +5,24 @@ import { SAMPLE_TRANSACTIONS, ACCOUNTS, type Transaction } from "./mobileBanking
 /*  No real customer records exist in this build.                      */
 /* ================================================================== */
 
-export type AdminRole = "super_admin" | "compliance" | "teller";
+export type AdminRole = "super_admin" | "limited_admin" | "auditor";
 
 export const ROLE_LABELS: Record<AdminRole, string> = {
-  super_admin: "Super Admin",
-  compliance: "Compliance Officer",
-  teller: "Branch Teller",
+  super_admin: "Super Administrator",
+  limited_admin: "Limited Administrator",
+  auditor: "Read-only Auditor",
 };
 
-/** Least-privilege: destructive actions are gated by role. */
+/** UI affordances mirror the authenticated staff role; the API remains authoritative. */
 export const ROLE_CAPABILITIES: Record<AdminRole, string[]> = {
   super_admin: [
-    "View all customers and accounts",
-    "Investigate and escalate AML flags",
-    "File and dismiss review cases",
-    "Freeze or reissue cards",
-    "Change product limits and fee schedule",
-    "Restrict or reinstate customer access",
-    "Set customer PIN",
-    "View and export the audit log",
+    "View all customers and accounts", "Investigate and escalate AML flags",
+    "File and dismiss review cases", "Freeze or reissue cards",
+    "Change product limits and fee schedule", "Restrict or reinstate customer access",
+    "Set customer PIN", "View and export the audit log",
   ],
-  compliance: [
-    "View all customers and accounts",
-    "Investigate and escalate AML flags",
-    "File and dismiss review cases",
-    "View and export the audit log",
-  ],
-  teller: [
-    "View customer directory",
-    "View flagged transactions",
-    "Add internal notes",
-  ],
+  limited_admin: ["View customer directory", "View flagged transactions", "Add internal notes"],
+  auditor: ["View customer directory", "View flagged transactions"],
 };
 
 export function roleCan(role: AdminRole, capability: string) {
@@ -287,7 +274,7 @@ export const DEFAULT_LIMITS: LimitConfig = {
 export type AuditEntry = {
   id: string;
   actor: string;
-  role: AdminRole;
+  role: string;
   action: string;
   target: string;
   detail: string;
@@ -296,8 +283,8 @@ export type AuditEntry = {
 
 export const SEED_AUDIT: AuditEntry[] = [
   { id: "a-1", actor: "system", role: "super_admin", action: "AML ruleset executed", target: "All accounts", detail: "6 typologies evaluated against 41 transactions; 6 flags raised.", at: "2024-11-25T06:00:00" },
-  { id: "a-2", actor: "T. Riedel", role: "compliance", action: "Flag moved to investigating", target: "Red River Metals Co", detail: "Velocity flag f-2 assigned for card-compromise review.", at: "2024-11-25T09:14:00" },
-  { id: "a-3", actor: "Compliance", role: "compliance", action: "Flag escalated", target: "J. Nguyen", detail: "Zelle® pass-through pattern escalated for SAR consideration.", at: "2024-11-25T10:02:00" },
+  { id: "a-2", actor: "T. Riedel", role: "auditor", action: "Flag moved to investigating", target: "Red River Metals Co", detail: "Velocity flag f-2 assigned for card-compromise review.", at: "2024-11-25T09:14:00" },
+  { id: "a-3", actor: "Compliance", role: "auditor", action: "Flag escalated", target: "J. Nguyen", detail: "Zelle® pass-through pattern escalated for SAR consideration.", at: "2024-11-25T10:02:00" },
 ];
 
 export function portfolioSummary(
