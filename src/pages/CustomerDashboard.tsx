@@ -45,5 +45,5 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
   }
   if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><div className="simulator-banner"><span><strong>Bravera online banking</strong> · Account activity is managed by Bravera staff.</span><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
+  return <><div className="simulator-banner"><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
 }

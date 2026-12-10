@@ -46,7 +46,7 @@ export function AdminSupportInbox() {
   }
 
   return <section className="ac-panel ac-support-inbox">
-    <header className="ac-panel-head"><div><h2>Customer support inbox</h2><p>Chat with customers assigned to your account team. Limited Admins only see customers they created.</p></div><button className="ac-explorer-page" onClick={() => void refreshInbox()}>Refresh</button></header>
+    <header className="ac-panel-head"><div><h2>Customer support inbox</h2><p>Chat with customers assigned to your account team. Admins only see customers they created.</p></div><button className="ac-explorer-page" onClick={() => void refreshInbox()}>Refresh</button></header>
     {error && <p className="ac-error" role="alert">{error}</p>}
     <div className="ac-inbox-layout">
       <aside className="ac-inbox-list" aria-label="Customer conversations">

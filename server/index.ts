@@ -8,6 +8,7 @@ import { applyOperation, availableBalance, validateOperation, type BankingOperat
 import {
   SESSION_COOKIE,
   SESSION_MS,
+  DEFAULT_USER_ID,
   STAFF_COOKIE,
   STAFF_EMAIL_COOKIE,
   createSession,
@@ -62,10 +63,8 @@ async function currentUser(req: Request): Promise<CustomerSessionUser | null> {
       FROM sessions s JOIN users u ON u.user_id = s.user_id
       WHERE s.token = ${staffTokenHash(token)} AND s.expires_at > now() LIMIT 1`;
     const record = rows[0];
-    if (record) {
-      if (record.is_restricted) return null;
-      return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
-    }
+    if (!record || record.is_restricted) return null;
+    return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
   }
   const local = userFromToken(token);
   return local ? { ...local, sessionPinVerified: Boolean(sessionFromToken(token)?.pinVerified), databaseBacked: false } : null;
@@ -134,7 +133,7 @@ async function requireSuperAdmin(req: Request, res: Response) {
     return null;
   }
   if (staff.role !== "super_admin") {
-    res.status(403).json({ error: "Only a Super Admin can manage staff accounts." });
+    res.status(403).json({ error: "Only a Full Administrator can manage staff accounts." });
     return null;
   }
   if (!staffSql) {
@@ -151,7 +150,7 @@ async function requireOperationalStaff(req: Request, res: Response) {
     return null;
   }
   if (!["super_admin", "limited_admin"].includes(String(staff.role))) {
-    res.status(403).json({ error: "This action requires Super Admin or Limited Admin access." });
+    res.status(403).json({ error: "This action requires Full Administrator or Admin access." });
     return null;
   }
   if (!staffSql) {
@@ -187,7 +186,7 @@ app.put("/api/staff/settings/support", async (req, res) => {
   if (!staff) return;
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
-  if ((email && (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) || phone.length > 32 || (phone && !/^\\+?[0-9().\\-\\s]{7,32}$/.test(phone))) return res.status(400).json({ error: "Enter a valid support email and/or phone number." });
+  if ((email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) || phone.length > 32 || (phone && !/^\+?[0-9().\-\s]{7,32}$/.test(phone))) return res.status(400).json({ error: "Enter a valid support email and/or phone number." });
   await staffSql!.begin(async (tx) => {
     await tx`INSERT INTO platform_settings (setting_key, setting_value, updated_by, updated_at) VALUES ('support_email', ${email}, ${String(staff.email)}, now()) ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     await tx`INSERT INTO platform_settings (setting_key, setting_value, updated_by, updated_at) VALUES ('support_phone', ${phone}, ${String(staff.email)}, now()) ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
@@ -204,7 +203,7 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
   if (staffSql) {
-    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, first_name, last_name, member_since, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
+    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, pin_hash, pin_salt, first_name, last_name, member_since, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
     const record = rows[0];
     if (record) {
       const actual = Buffer.from(scryptSync(password, String(record.password_salt), 64).toString("hex"), "hex");
@@ -217,6 +216,7 @@ app.post("/api/auth/login", async (req, res) => {
       setSessionCookie(res, token);
       return res.json({ ok: true, pinVerified: false, user: publicUser(dbUser) });
     }
+    return res.status(401).json({ error: "Those credentials do not match." });
   }
   const user = findUserByLogin(userId);
   if (!user || !verifyPassword(user, password)) return res.status(401).json({ error: "Those credentials do not match." });
@@ -225,7 +225,7 @@ app.post("/api/auth/login", async (req, res) => {
   return res.json({ ok: true, pinVerified: false, user: publicUser(user) });
 });
 
-app.post("/api/auth/signup", (req, res) => {
+app.post("/api/auth/signup", async (req, res) => {
   const first = String(req.body?.first || "").trim();
   const last = String(req.body?.last || "").trim();
   const email = String(req.body?.email || "").trim();
@@ -237,7 +237,33 @@ app.post("/api/auth/signup", (req, res) => {
   if (password.length < 8) {
     return res.status(400).json({ error: "Password must be at least 8 characters." });
   }
-  const userId = String(req.body?.userId || email.split("@")[0] || email).trim().toLowerCase();
+  const requestedUserId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
+  const userId = (requestedUserId || email.split("@")[0] || email).toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 40);
+  if (!/^[a-z0-9._-]{3,40}$/.test(userId)) return res.status(400).json({ error: "Choose a user ID with 3–40 letters, numbers, dots, underscores, or hyphens." });
+  if (staffSql) {
+    const normalizedEmail = email.toLowerCase();
+    const duplicate = await staffSql`SELECT id FROM users WHERE lower(user_id) = ${userId} OR lower(email) = ${normalizedEmail} LIMIT 1`;
+    if (duplicate.length) return res.status(409).json({ error: "That user ID or email is already in use." });
+    const id = `user-${randomUUID()}`;
+    const salt = randomBytes(16).toString("hex");
+    const passwordHash = scryptSync(password, salt, 64).toString("hex");
+    const token = randomBytes(32).toString("hex");
+    try {
+      await staffSql.begin(async (tx) => {
+        await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since) VALUES (${id}, ${userId}, ${normalizedEmail}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())})`;
+        const accountId = `acct-${randomUUID()}`;
+        const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
+        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+        await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, 0)`;
+        await tx`INSERT INTO sessions (token, user_id, expires_at, pin_verified) VALUES (${staffTokenHash(token)}, ${userId}, ${new Date(Date.now() + SESSION_MS)}, false)`;
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") return res.status(409).json({ error: "That user ID or email is already in use." });
+      throw error;
+    }
+    setSessionCookie(res, token);
+    return res.status(201).json({ ok: true, pinVerified: false, user: { first, last, email: normalizedEmail, memberSince: String(new Date().getFullYear()), userId, hasPin: false } });
+  }
   const created = createUser({ userId, password, first, last, email });
   if ("error" in created) return res.status(409).json({ error: created.error });
   const session = createSession(created.user.userId);
@@ -258,23 +284,38 @@ app.post("/api/auth/pin", async (req, res) => {
   if (!user) return;
   const pin = String(req.body?.pin || "").trim();
   if (!isValidPin(pin)) return res.status(400).json({ error: "Enter the 4-digit PIN assigned by your bank." });
-  let validPin = false;
-  let databaseUserExists = false;
-  if (staffSql) {
-    const rows = await staffSql`SELECT pin_hash, pin_salt, is_restricted FROM users WHERE lower(user_id) = ${user.userId.toLowerCase()} LIMIT 1`;
-    const record = rows[0];
-    databaseUserExists = Boolean(record);
-    if (record?.is_restricted) return res.status(403).json({ error: "Customer access is restricted. Contact the bank for assistance." });
-    if (record?.pin_hash && record?.pin_salt) {
+  if (user.databaseBacked && staffSql) {
+    const tokenHash = staffTokenHash(String(req.cookies?.[SESSION_COOKIE] || ""));
+    const result = await staffSql.begin(async (tx) => {
+      const sessions = await tx`SELECT pin_attempts, pin_locked_until FROM sessions WHERE token = ${tokenHash} AND user_id = ${user.userId} AND expires_at > now() FOR UPDATE`;
+      if (!sessions.length) return "session_missing" as const;
+      const session = sessions[0];
+      if (session.pin_locked_until && new Date(String(session.pin_locked_until)).getTime() > Date.now()) return "locked" as const;
+      const rows = await tx`SELECT pin_hash, pin_salt, is_restricted FROM users WHERE user_id = ${user.userId} LIMIT 1`;
+      const record = rows[0];
+      if (!record || record.is_restricted) return "restricted" as const;
+      if (!record.pin_hash || !record.pin_salt) return "unassigned" as const;
       const actual = Buffer.from(scryptSync(pin, String(record.pin_salt), 64).toString("hex"), "hex");
       const expected = Buffer.from(String(record.pin_hash), "hex");
-      validPin = actual.length === expected.length && timingSafeEqual(actual, expected);
-    }
+      if (actual.length === expected.length && timingSafeEqual(actual, expected)) {
+        await tx`UPDATE sessions SET pin_verified = true, pin_attempts = 0, pin_locked_until = NULL WHERE token = ${tokenHash}`;
+        return "verified" as const;
+      }
+      const previousAttempts = session.pin_locked_until ? 0 : Number(session.pin_attempts || 0);
+      const attempts = previousAttempts + 1;
+      const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await tx`UPDATE sessions SET pin_verified = false, pin_attempts = ${attempts >= 5 ? 0 : attempts}, pin_locked_until = ${lockUntil} WHERE token = ${tokenHash}`;
+      return lockUntil ? "locked" as const : "invalid" as const;
+    });
+    if (result === "locked") return res.status(429).json({ error: "Too many incorrect PIN attempts. Try again in 15 minutes." });
+    if (result === "restricted") return res.status(403).json({ error: "Customer access is restricted. Contact the bank for assistance." });
+    if (result === "unassigned") return res.status(401).json({ error: "That PIN has not been assigned. Contact the bank for assistance." });
+    if (result !== "verified") return res.status(result === "session_missing" ? 401 : 401).json({ error: "That PIN is incorrect or your session has ended." });
+    return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
   }
-  if (!validPin && !databaseUserExists) validPin = userHasPin(user) && verifyPin(user, pin);
+  const validPin = userHasPin(user) && verifyPin(user, pin);
   if (!validPin) return res.status(401).json({ error: "That PIN is incorrect or has not been assigned." });
-  if (user.databaseBacked && staffSql) await staffSql`UPDATE sessions SET pin_verified = true WHERE token = ${staffTokenHash(String(req.cookies?.[SESSION_COOKIE] || ""))}`;
-  else setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
+  setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
   return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
 });
 
@@ -319,7 +360,7 @@ app.patch("/api/staff/disputes/:id", async (req, res) => {
 app.post("/api/staff/disputes/:id/refund", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can issue a dispute refund." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can issue a dispute refund." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "");
   const result = await staffSql.begin(async (tx) => {
@@ -396,7 +437,7 @@ app.get("/api/staff/overview", async (req, res) => {
   return res.json({ summary: summary[0], monthly: monthly.map((row) => ({ month: String(row.month).slice(0, 10), transactions: Number(row.transactions), volumeCents: Number(row.volume_cents) })), cases: cases.map((row) => ({ status: String(row.status), count: Number(row.count) })) });
 });
 
-// Cross-customer transaction explorer. Limited Admins are strictly scoped to customers they created.
+// Cross-customer transaction explorer. Admins are strictly scoped to customers they created.
 app.get("/api/staff/transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
@@ -406,7 +447,7 @@ app.get("/api/staff/transactions", async (req, res) => {
   const to = String(req.query.to || "").trim();
   const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit || "50"), 10) || 50));
   const offset = Math.max(0, Number.parseInt(String(req.query.offset || "0"), 10) || 0);
-  const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+  const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid date range." });
   if (status && !["Posted", "Pending", "Cancelled"].includes(status)) return res.status(400).json({ error: "Choose a valid transaction status." });
   // Bind absent date filters as SQL NULL. Casting an empty string to date can
@@ -423,14 +464,14 @@ app.get("/api/staff/transactions", async (req, res) => {
 app.patch("/api/staff/transactions/:id", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can correct or remove ledger transactions." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
   const amountCents = Number(req.body?.amountCents);
   const date = String(req.body?.date || "");
-  const parsedDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
   const today = new Date().toISOString().slice(0, 10);
   if (!id || !name || name.length > 120 || description.length > 500 || !Number.isSafeInteger(amountCents) || Math.abs(amountCents) > 100000000 || !parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || date > today)
     return res.status(400).json({ error: "Provide a valid name, signed amount, description, and non-future date." });
@@ -451,7 +492,7 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
 app.delete("/api/staff/transactions/:id", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can correct or remove ledger transactions." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "").trim();
   const result = await staffSql.begin(async (tx) => {
@@ -476,7 +517,7 @@ app.get("/api/staff/audit", async (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 120);
   const from = String(req.query.from || "").trim();
   const to = String(req.query.to || "").trim();
-  const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+  const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid audit date range." });
   // Do not cast empty strings to dates: PostgreSQL may evaluate a guarded
   // cast even when the other side of an OR predicate is true.
@@ -622,7 +663,7 @@ app.patch("/api/staff/members/:id", async (req, res) => {
     return "updated" as const;
   });
   if (result === "not_found") return res.status(404).json({ error: "Staff account not found." });
-  if (result === "last_super_admin") return res.status(409).json({ error: "At least one active Super Admin must remain." });
+  if (result === "last_super_admin") return res.status(409).json({ error: "At least one active Full Administrator must remain." });
   return res.json({ ok: true, id, name, email, role, active });
 });
 
@@ -648,7 +689,7 @@ app.delete("/api/staff/members/:id", async (req, res) => {
     return { kind: "deleted" as const };
   });
   if (result.kind === "missing") return res.status(404).json({ error: "Staff account not found." });
-  if (result.kind === "last_super_admin") return res.status(409).json({ error: "At least one active Super Admin must remain." });
+  if (result.kind === "last_super_admin") return res.status(409).json({ error: "At least one active Full Administrator must remain." });
   return res.json({ ok: true });
 });
 
@@ -698,7 +739,7 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
   const rawIds: unknown = req.body?.userIds;
   const ids: string[] = Array.isArray(rawIds) ? Array.from(new Set((rawIds as unknown[]).filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))) : [];
   if (!ids.length || ids.length > 100 || !["restrict", "reinstate", "delete"].includes(action)) return res.status(400).json({ error: "Choose 1–100 customers and a valid access action." });
-  if (action === "delete" && staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can permanently delete customers." });
+  if (action === "delete" && staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customers." });
   const restricted = action === "restrict";
   const result = await staffSql!.begin(async (tx) => {
     const customers = staff.role === "super_admin"
@@ -724,18 +765,18 @@ async function ensureStaffOwnsCustomer(staff: any, userId: string, res: Response
   if (String(staff.role) === "super_admin") return true;
   const rows = await staffSql!`SELECT created_by_staff_id FROM users WHERE lower(user_id) = ${userId.toLowerCase()} LIMIT 1`;
   if (!rows.length) { res.status(404).json({ error: "Customer not found." }); return false; }
-  if (String(rows[0].created_by_staff_id || "") !== String(staff.id)) { res.status(403).json({ error: "Limited Admins can manage funding, transactions, and chat only for customers they created." }); return false; }
+  if (String(rows[0].created_by_staff_id || "") !== String(staff.id)) { res.status(403).json({ error: "Admins can manage funding, transactions, and chat only for customers they created." }); return false; }
   return true;
 }
 
 app.patch("/api/staff/users/:userId/owner", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can reassign customer ownership." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reassign customer ownership." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const ownerStaffId = req.body?.ownerStaffId === null || req.body?.ownerStaffId === "" ? null : String(req.body?.ownerStaffId || "").trim();
-  if (ownerStaffId && ownerStaffId.length > 160) return res.status(400).json({ error: "Choose an active Limited Admin." });
+  if (ownerStaffId && ownerStaffId.length > 160) return res.status(400).json({ error: "Choose an active Admin." });
   const result = await staffSql.begin(async (tx) => {
     const users = await tx`SELECT user_id, created_by_staff_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
     if (!users.length) return "missing" as const;
@@ -749,14 +790,14 @@ app.patch("/api/staff/users/:userId/owner", async (req, res) => {
     return "updated" as const;
   });
   if (result === "missing") return res.status(404).json({ error: "Customer not found." });
-  if (result === "invalid_owner") return res.status(400).json({ error: "Choose an active Limited Admin." });
+  if (result === "invalid_owner") return res.status(400).json({ error: "Choose an active Admin." });
   return res.json({ ok: true, ownerStaffId });
 });
 
 app.post("/api/staff/users/:userId/password", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can reset customer passwords." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reset customer passwords." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -777,13 +818,13 @@ app.post("/api/staff/users/:userId/password", async (req, res) => {
 app.patch("/api/staff/users/:userId/profile", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can edit customer profiles." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit customer profiles." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const first = typeof req.body?.first === "string" ? req.body.first.trim() : "";
   const last = typeof req.body?.last === "string" ? req.body.last.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  if (!first || first.length > 80 || !last || last.length > 80 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254)
+  if (!first || first.length > 80 || !last || last.length > 80 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
     return res.status(400).json({ error: "Enter a valid customer name and email address." });
   const result = await staffSql.begin(async (tx) => {
     const rows = await tx`SELECT user_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
@@ -882,7 +923,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
   const account = accountRows[0];
   const from = String(req.query.from || String(account.opened_date).slice(0, 10)).trim();
   const to = String(req.query.to || new Date().toISOString().slice(0, 10)).trim();
-  const validDate = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!validDate(from) || !validDate(to) || from > to) return res.status(400).json({ error: "Choose a valid statement date range." });
   const [openingRows, transactionRows] = await Promise.all([
     staffSql!`SELECT COALESCE(sum(amount_cents), 0) AS prior_cents FROM transactions WHERE account_id = ${accountId} AND transaction_date < ${from}::date`,
@@ -896,7 +937,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
 app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can permanently delete customer accounts." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customer accounts." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
@@ -922,7 +963,7 @@ app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
 app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can edit account details or set balances." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit account details or set balances." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
@@ -1219,6 +1260,9 @@ app.get("/api/accounts", async (req, res) => {
     const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
     if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
   }
+  // The in-memory demo catalog belongs only to its legacy demo customer. Never
+  // expose those seeded accounts to newly registered or otherwise unprovisioned users.
+  if (user.userId !== DEFAULT_USER_ID) return res.json({ accounts: [] });
   const ledger = getLedger(user.userId);
   res.json({ accounts: SEED_ACCOUNTS.map((account) => ({ ...account, available: availableBalance(account.id, ledger) })) });
 });

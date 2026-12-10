@@ -8,8 +8,8 @@ import { SAMPLE_TRANSACTIONS, ACCOUNTS, type Transaction } from "./mobileBanking
 export type AdminRole = "super_admin" | "limited_admin" | "compliance" | "teller";
 
 export const ROLE_LABELS: Record<AdminRole, string> = {
-  super_admin: "Super Admin",
-  limited_admin: "Limited Admin",
+  super_admin: "Full Administrator",
+  limited_admin: "Admin",
   compliance: "Compliance Officer",
   teller: "Branch Teller",
 };

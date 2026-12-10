@@ -16,7 +16,7 @@ const UNLOCKED_SESSION = {
 };
 
 const SKIP_UNLOCKED_SESSION =
-  /login page|password visibility|signup validates|auth pages|marketing header|staff console shows portfolio KPIs|role gating blocks destructive actions|AML monitoring|admin case notes|super admin can assign/i;
+  /login page|password visibility|signup validates|auth pages|marketing header|staff console shows portfolio KPIs|role gating blocks destructive actions|AML monitoring|admin case notes|full administrator can assign/i;
 
 async function seedUnlockedSession(page: Page) {
   await page.addInitScript((session) => {
@@ -974,7 +974,7 @@ test("role gating blocks destructive actions for Compliance and Teller", async (
   await page.getByRole("button", { name: "Limits & fees" }).evaluate((button: HTMLButtonElement) => button.click());
   await expect(page.getByText(/Read-only/)).toBeVisible();
 
-  // Super Admin can restrict and reinstates
+  // Full Administrator can restrict and reinstates
   await page.getByRole("combobox", { name: "Acting as" }).selectOption("super_admin");
   await page.getByRole("button", { name: "Customers" }).evaluate((button: HTMLButtonElement) => button.click());
   await page.getByRole("button", { name: /Restrict access for Michael Anderson/ }).evaluate((button: HTMLButtonElement) => button.click());
@@ -1292,7 +1292,7 @@ test("admin case notes, reassignment and SAR filing with 30-day deadline", async
   await expect(page.getByText(/Callback completed with the cardholder/)).toBeVisible();
 });
 
-test("super admin can assign a customer PIN", async ({ page }) => {
+test("full administrator can assign a customer PIN", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await signInAsDianaSmith(page);
   await page.getByRole("button", { name: "Customers", exact: true }).evaluate((button: HTMLButtonElement) => button.click());
@@ -1399,7 +1399,7 @@ test("signup validates each step and opens an account", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Continue application/ })).toHaveAttribute("href", /opennow\.bravera\.bank/);
   await expect(page.getByText(/Interest Checking is open/)).toBeVisible();
 
-  await expect(page.getByText(/A Super Admin must assign your PIN/)).toBeVisible();
+  await expect(page.getByText(/A Full Administrator must assign your PIN/)).toBeVisible();
   await page.getByRole("button", { name: /Go to my dashboard/ }).click();
   await expect(page).toHaveURL(/dashboards\/checking/);
   await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();

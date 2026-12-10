@@ -3,7 +3,7 @@ import {
   BellRing, CreditCard, FileText, Fingerprint, LockKeyhole, Mail, Palette,
   Receipt, Save, ShieldAlert, Trash2, UserRound, Wallet,
 } from "lucide-react";
-import { ACCOUNTS, MOBILE_ASSETS, type AppSettings } from "../../data/mobileBanking";
+import { ACCOUNTS, MOBILE_ASSETS, type Account, type AppSettings } from "../../data/mobileBanking";
 import { BankNotice } from "./NativeUi";
 
 function Toggle({
@@ -42,9 +42,10 @@ function Segment<T extends string>({
 }
 
 export function SettingsPanel({
-  settings, onChange, firstName, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
+  settings, onChange, firstName, accounts = ACCOUNTS, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
 }: {
   settings: AppSettings;
+  accounts?: Account[];
   onChange: (patch: Partial<AppSettings>) => void;
   firstName: string;
   onRename: (name: string) => void;
@@ -96,10 +97,10 @@ export function SettingsPanel({
       <section className="bank-control-group">
         <h3><UserRound size={16} /> Profile</h3>
         <div className="bank-settings-profile">
-          <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
+          <img src={MOBILE_ASSETS.avatar} alt="Profile photo" />
           <div>
             <strong>{firstName}</strong>
-            <span>Michael Anderson • Customer since 2019</span>
+            <span>Customer profile</span>
           </div>
         </div>
         <form onSubmit={saveName} className="bank-inline-field">
@@ -166,7 +167,7 @@ export function SettingsPanel({
         <label className="bank-select-block" htmlFor="settings-default-acct">
           <span>Default account for transfers &amp; Zelle®</span>
           <select id="settings-default-acct" value={settings.defaultAccountId} onChange={(e) => { onChange({ defaultAccountId: e.target.value }); notify("Default account updated."); }}>
-            {ACCOUNTS.filter((a) => a.kind === "deposit").map((a) => (
+            {accounts.filter((a) => a.kind === "deposit").map((a) => (
               <option key={a.id} value={a.id}>{a.name} x{a.number}</option>
             ))}
           </select>
