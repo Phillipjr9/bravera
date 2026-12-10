@@ -4,7 +4,7 @@ import { randomBytes, scryptSync } from "node:crypto";
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required");
 
-const sql = postgres(connectionString, { ssl: "require", max: 1 });
+const sql = postgres(connectionString, { ssl: "require", max: 1, prepare: false });
 
 function hashSecret(secret: string, salt: string) {
   return scryptSync(secret, salt, 64).toString("hex");
