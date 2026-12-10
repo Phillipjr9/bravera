@@ -150,7 +150,7 @@ async function requireOperationalStaff(req: Request, res: Response) {
     return null;
   }
   if (!["super_admin", "limited_admin"].includes(String(staff.role))) {
-    res.status(403).json({ error: "This action requires Full Administrator or Limited Admin access." });
+    res.status(403).json({ error: "This action requires Full Administrator or Admin access." });
     return null;
   }
   if (!staffSql) {
@@ -437,7 +437,7 @@ app.get("/api/staff/overview", async (req, res) => {
   return res.json({ summary: summary[0], monthly: monthly.map((row) => ({ month: String(row.month).slice(0, 10), transactions: Number(row.transactions), volumeCents: Number(row.volume_cents) })), cases: cases.map((row) => ({ status: String(row.status), count: Number(row.count) })) });
 });
 
-// Cross-customer transaction explorer. Limited Admins are strictly scoped to customers they created.
+// Cross-customer transaction explorer. Admins are strictly scoped to customers they created.
 app.get("/api/staff/transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
@@ -765,7 +765,7 @@ async function ensureStaffOwnsCustomer(staff: any, userId: string, res: Response
   if (String(staff.role) === "super_admin") return true;
   const rows = await staffSql!`SELECT created_by_staff_id FROM users WHERE lower(user_id) = ${userId.toLowerCase()} LIMIT 1`;
   if (!rows.length) { res.status(404).json({ error: "Customer not found." }); return false; }
-  if (String(rows[0].created_by_staff_id || "") !== String(staff.id)) { res.status(403).json({ error: "Limited Admins can manage funding, transactions, and chat only for customers they created." }); return false; }
+  if (String(rows[0].created_by_staff_id || "") !== String(staff.id)) { res.status(403).json({ error: "Admins can manage funding, transactions, and chat only for customers they created." }); return false; }
   return true;
 }
 
@@ -776,7 +776,7 @@ app.patch("/api/staff/users/:userId/owner", async (req, res) => {
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const ownerStaffId = req.body?.ownerStaffId === null || req.body?.ownerStaffId === "" ? null : String(req.body?.ownerStaffId || "").trim();
-  if (ownerStaffId && ownerStaffId.length > 160) return res.status(400).json({ error: "Choose an active Limited Admin." });
+  if (ownerStaffId && ownerStaffId.length > 160) return res.status(400).json({ error: "Choose an active Admin." });
   const result = await staffSql.begin(async (tx) => {
     const users = await tx`SELECT user_id, created_by_staff_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
     if (!users.length) return "missing" as const;
@@ -790,7 +790,7 @@ app.patch("/api/staff/users/:userId/owner", async (req, res) => {
     return "updated" as const;
   });
   if (result === "missing") return res.status(404).json({ error: "Customer not found." });
-  if (result === "invalid_owner") return res.status(400).json({ error: "Choose an active Limited Admin." });
+  if (result === "invalid_owner") return res.status(400).json({ error: "Choose an active Admin." });
   return res.json({ ok: true, ownerStaffId });
 });
 

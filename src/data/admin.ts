@@ -9,7 +9,7 @@ export type AdminRole = "super_admin" | "limited_admin" | "compliance" | "teller
 
 export const ROLE_LABELS: Record<AdminRole, string> = {
   super_admin: "Full Administrator",
-  limited_admin: "Limited Admin",
+  limited_admin: "Admin",
   compliance: "Compliance Officer",
   teller: "Branch Teller",
 };

@@ -364,7 +364,7 @@ try {
     `;
     await tx`
       INSERT INTO staff_members (id, name, email, role, active)
-      VALUES ('staff-justin-limited-admin', 'Limited Administrator', 'j.ustinerc889@outlook.com', 'limited_admin', true)
+      VALUES ('staff-justin-limited-admin', 'Administrator', 'j.ustinerc889@outlook.com', 'limited_admin', true)
       ON CONFLICT (id) DO NOTHING
     `;
 
