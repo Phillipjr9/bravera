@@ -591,7 +591,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
-  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) { if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); else setAccountsLoadFailed(true); setAccountsLoaded(true); } }); return () => { cancelled = true; }; }, []);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
@@ -672,6 +671,22 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [sessionLocked, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
   );
+  useEffect(() => {
+    let cancelled = false;
+    if (!authSession.signedIn || !authSession.pinVerified) {
+      setAccountsLoaded(false);
+      setAccountsLoadFailed(false);
+      return () => { cancelled = true; };
+    }
+    setAccountsLoadFailed(false);
+    void apiGetAccounts().then((result) => {
+      if (cancelled) return;
+      if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" })));
+      else setAccountsLoadFailed(true);
+      setAccountsLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, [authSession.signedIn, authSession.pinVerified]);
   const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
     "bravera-mobile-zelle-enroll",
     DEFAULT_ZELLE_ENROLLMENT,
