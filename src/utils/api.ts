@@ -20,7 +20,11 @@ export type StaffBankingUser = {
 
 export type ApiAccount = { id: string; name: string; kind: "deposit" | "credit" | "loan" | "escrow" | "wealth"; type: "checking" | "savings" | "business" | "loans" | "mortgages" | "credit-cards" | "private-banking"; number: string; fullNumber: string; balance: number; balanceLabel: string; description: string; canSpend?: boolean; isLocked?: boolean; };
 export async function apiGetAccounts() {
-  try { return await request<{ accounts: ApiAccount[] }>("/api/accounts"); } catch { return null; }
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15000);
+  try { return await request<{ accounts: ApiAccount[] }>("/api/accounts", { signal: controller.signal }); }
+  catch { return null; }
+  finally { window.clearTimeout(timeout); }
 }
 
 export type ApiLedger = {

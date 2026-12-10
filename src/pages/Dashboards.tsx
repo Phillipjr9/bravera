@@ -121,6 +121,7 @@ import {
 } from "../components/banking/ZelleSheet";
 import { DesktopDashboard } from "../components/banking/DesktopDashboard";
 import { PasscodeGate } from "../components/banking/PasscodeGate";
+import { BankLoading } from "../components/BankLoading";
 import {
   BillPaySheet, CheckImagesSheet, EstatementsSheet, GivingSavingsSheet, IdTheftSmartSheet,
   LinkedAccountsSheet, LocationsSheet, NotificationCenter, OverdraftPanel, ReportsSheet,
@@ -591,6 +592,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
+  const [accountsRetry, setAccountsRetry] = useState(0);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
@@ -686,7 +688,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       setAccountsLoaded(true);
     });
     return () => { cancelled = true; };
-  }, [authSession.signedIn, authSession.pinVerified]);
+  }, [authSession.signedIn, authSession.pinVerified, accountsRetry]);
   const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
     "bravera-mobile-zelle-enroll",
     DEFAULT_ZELLE_ENROLLMENT,
@@ -1586,9 +1588,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     />
   );
 
-  if (!accountsLoaded) return <main className="customer-loading" role="status">Loading your accounts…</main>;
-  if (accountsLoadFailed) return <main className="customer-loading"><p role="alert">We couldn’t load your accounts. Check your connection and try again.</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  if (remoteAccounts.length === 0) {
+  if (authSession.pinVerified && !accountsLoaded) return <BankLoading />;
+  if (authSession.pinVerified && accountsLoadFailed) return <BankLoading title="We couldn’t load your accounts" detail="Check your connection, then try again. Your accounts haven’t been changed." error onRetry={() => { setAccountsLoadFailed(false); setAccountsLoaded(false); setAccountsRetry((retry) => retry + 1); }} />;
+  if (authSession.pinVerified && accountsLoaded && remoteAccounts.length === 0) {
     return <main className="customer-loading"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
   }
 
