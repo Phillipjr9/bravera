@@ -409,9 +409,14 @@ app.get("/api/staff/transactions", async (req, res) => {
   const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid date range." });
   if (status && !["Posted", "Pending", "Cancelled"].includes(status)) return res.status(400).json({ error: "Choose a valid transaction status." });
+  // Bind absent date filters as SQL NULL. Casting an empty string to date can
+  // throw even when guarded by an OR condition because PostgreSQL may evaluate
+  // both sides of the predicate.
+  const fromDate = from || null;
+  const toDate = to || null;
   const rows = staff.role === "super_admin"
-    ? await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${from} = '' OR t.transaction_date >= ${from}::date) AND (${to} = '' OR t.transaction_date <= ${to}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`
-    : await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE u.created_by_staff_id = ${String(staff.id)} AND (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${from} = '' OR t.transaction_date >= ${from}::date) AND (${to} = '' OR t.transaction_date <= ${to}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`;
+    ? await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${fromDate}::date IS NULL OR t.transaction_date >= ${fromDate}::date) AND (${toDate}::date IS NULL OR t.transaction_date <= ${toDate}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`
+    : await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE u.created_by_staff_id = ${String(staff.id)} AND (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${fromDate}::date IS NULL OR t.transaction_date >= ${fromDate}::date) AND (${toDate}::date IS NULL OR t.transaction_date <= ${toDate}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`;
   return res.json({ transactions: rows, limit, offset });
 });
 
@@ -473,12 +478,16 @@ app.get("/api/staff/audit", async (req, res) => {
   const to = String(req.query.to || "").trim();
   const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid audit date range." });
+  // Do not cast empty strings to dates: PostgreSQL may evaluate a guarded
+  // cast even when the other side of an OR predicate is true.
+  const fromDate = from || null;
+  const toDate = to || null;
   const entries = await staffSql`
     SELECT id, actor, role, action, target, detail, occurred_at
     FROM audit_entries
     WHERE (${query} = '' OR concat_ws(' ', actor, role, action, target, detail) ILIKE ${'%' + query + '%'})
-      AND (${from} = '' OR occurred_at >= ${from}::date)
-      AND (${to} = '' OR occurred_at < (${to}::date + interval '1 day'))
+      AND (${fromDate}::date IS NULL OR occurred_at >= ${fromDate}::date)
+      AND (${toDate}::date IS NULL OR occurred_at < (${toDate}::date + interval '1 day'))
     ORDER BY occurred_at DESC, id DESC LIMIT 500`;
   return res.json({ entries });
 });
