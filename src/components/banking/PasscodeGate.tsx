@@ -88,17 +88,15 @@ export function PasscodeGate({
             Forgot?
           </button>
         </div>
-        <p className="bank-passcode-help" role="status">
-          {!hasPin
-            ? "A Super Admin must assign your 4-digit PIN before you can open online banking."
-            : error
-              ? error
-              : hint
-                ? "Contact the bank or a Super Admin to reset your PIN. Your PIN is never shown here."
-                : busy
-                  ? "Verifying PIN…"
-                  : "Enter the 4-digit PIN assigned by your bank."}
-        </p>
+        {(hasPin || error) && <p className="bank-passcode-help" role="status">
+          {error
+            ? error
+            : hint
+              ? "Contact the bank or a Super Admin to reset your PIN. Your PIN is never shown here."
+              : busy
+                ? "Verifying PIN…"
+                : "Enter the 4-digit PIN assigned by your bank."}
+        </p>}
         <div className="bank-keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
             <button
@@ -130,9 +128,6 @@ export function PasscodeGate({
           </button>
         </div>
       </div>
-      <p className="bank-passcode-disclaimer">
-        PIN is required after sign-in. Contact a Super Admin if you need a new PIN.
-      </p>
     </section>
   );
 }
