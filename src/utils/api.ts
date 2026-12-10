@@ -150,6 +150,9 @@ export type CustomerDispute = Pick<StaffDispute, "id" | "transactionId" | "trans
 export async function apiCustomerDisputes() { return request<{ disputes: CustomerDispute[] }>("/api/customer/disputes"); }
 export async function apiCreateCustomerDispute(transactionId: string, reason: string, details: string) { return request<{ ok: true; id: string }>("/api/customer/disputes", { method: "POST", body: JSON.stringify({ transactionId, reason, details }) }); }
 
+export type StaffConversation = { userId: string; first: string; last: string; email: string; lastMessage: string | null; lastSender: "staff" | "customer" | null; lastMessageAt: string | null };
+export async function apiStaffInbox() { return request<{ conversations: StaffConversation[] }>("/api/staff/messages/inbox"); }
+
 export type SupportContact = { email: string; phone: string };
 export async function apiGetSupportContact() { return request<SupportContact>("/api/config/support"); }
 export async function apiSetSupportContact(input: SupportContact) { return request<{ ok: true }>("/api/staff/settings/support", { method: "PUT", body: JSON.stringify(input) }); }

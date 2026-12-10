@@ -1024,6 +1024,15 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
   return res.status(201).json({ ok: true, id: result.id });
 });
 
+app.get("/api/staff/messages/inbox", async (req, res) => {
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
+  const conversations = staff.role === "super_admin"
+    ? await staffSql!`SELECT u.user_id AS "userId", u.first_name AS first, u.last_name AS last, u.email, m.body AS "lastMessage", m.sender AS "lastSender", m.created_at AS "lastMessageAt" FROM users u LEFT JOIN LATERAL (SELECT body, sender, created_at FROM customer_staff_messages WHERE user_id = u.user_id ORDER BY created_at DESC LIMIT 1) m ON true ORDER BY m.created_at DESC NULLS LAST, u.last_name, u.first_name LIMIT 1000`
+    : await staffSql!`SELECT u.user_id AS "userId", u.first_name AS first, u.last_name AS last, u.email, m.body AS "lastMessage", m.sender AS "lastSender", m.created_at AS "lastMessageAt" FROM users u LEFT JOIN LATERAL (SELECT body, sender, created_at FROM customer_staff_messages WHERE user_id = u.user_id ORDER BY created_at DESC LIMIT 1) m ON true WHERE u.created_by_staff_id = ${String(staff.id)} ORDER BY m.created_at DESC NULLS LAST, u.last_name, u.first_name LIMIT 1000`;
+  return res.json({ conversations });
+});
+
 app.get("/api/staff/users/:userId/messages", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
