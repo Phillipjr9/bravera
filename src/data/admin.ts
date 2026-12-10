@@ -5,10 +5,11 @@ import { SAMPLE_TRANSACTIONS, ACCOUNTS, type Transaction } from "./mobileBanking
 /*  No real customer records exist in this build.                      */
 /* ================================================================== */
 
-export type AdminRole = "super_admin" | "compliance" | "teller";
+export type AdminRole = "super_admin" | "limited_admin" | "compliance" | "teller";
 
 export const ROLE_LABELS: Record<AdminRole, string> = {
   super_admin: "Super Admin",
+  limited_admin: "Limited Admin",
   compliance: "Compliance Officer",
   teller: "Branch Teller",
 };
@@ -35,6 +36,11 @@ export const ROLE_CAPABILITIES: Record<AdminRole, string[]> = {
     "View customer directory",
     "View flagged transactions",
     "Add internal notes",
+  ],
+  limited_admin: [
+    "View all customers and accounts",
+    "Investigate and escalate AML flags",
+    "View and export the audit log",
   ],
 };
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity, AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ChevronDown, Download,
@@ -17,7 +17,7 @@ import {
   type AmlFlag, type AdminRole, type AuditEntry, type Customer, type LimitConfig,
   type LimitKey,
 } from "../data/admin";
-import { apiSetCustomerPin, apiStaffSession, apiStaffUsers, type StaffBankingUser } from "../utils/api";
+import { apiChangeStaffPassword, apiSetCustomerPin, apiStaffLogin, apiStaffLogout, apiStaffSession, apiStaffUsers, type StaffBankingUser } from "../utils/api";
 import "../styles/admin.css";
 
 type AdminTab = "overview" | "customers" | "monitoring" | "limits" | "audit";
@@ -66,6 +66,15 @@ export function AdminDashboard() {
   const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [bankingUsers, setBankingUsers] = useState<StaffBankingUser[]>([]);
+
+  const [staffAuthenticated, setStaffAuthenticated] = useState(false);
+  const [staffName, setStaffName] = useState("");
+  const [staffEmail, setStaffEmail] = useState("");
+  const [staffPassword, setStaffPassword] = useState("");
+  const [staffLoginError, setStaffLoginError] = useState("");
+  const [staffSubmitting, setStaffSubmitting] = useState(false);
+  const [staffCurrentPassword, setStaffCurrentPassword] = useState("");
+  const [staffNewPassword, setStaffNewPassword] = useState("");
 
   const balance = (id: string) => ACCOUNT_BY_ID[id]?.balance ?? 0;
   const summary = useMemo(() => portfolioSummary(Object.values(ACCOUNT_BY_ID), balance), []);
@@ -225,6 +234,78 @@ export function AdminDashboard() {
     }
   };
 
+  const submitStaffLogin = async (event: FormEvent) => {
+    event.preventDefault();
+    setStaffLoginError("");
+    if (!staffEmail.trim()) {
+      setStaffLoginError("Enter your staff username or email.");
+      return;
+    }
+    if (!staffPassword) {
+      setStaffLoginError("Enter your password.");
+      return;
+    }
+    setStaffSubmitting(true);
+    try {
+      const data = await apiStaffLogin(staffEmail.trim(), staffPassword);
+      setStaffName(data.name);
+      setRole(data.role);
+      setStaffAuthenticated(true);
+      setStaffPassword("");
+      setToast(`Signed in as ${ROLE_LABELS[data.role]}.`);
+    } catch (err) {
+      setStaffLoginError(err instanceof Error ? err.message : "Unable to sign in.");
+    } finally {
+      setStaffSubmitting(false);
+    }
+  };
+
+  const signOutStaff = async () => {
+    await apiStaffLogout();
+    setStaffAuthenticated(false);
+    setStaffName("");
+    setStaffEmail("");
+    setStaffPassword("");
+  };
+
+  const changeStaffPassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (staffNewPassword.length < 8) {
+      setToast("Staff password must be at least 8 characters.");
+      return;
+    }
+    try {
+      await apiChangeStaffPassword(staffCurrentPassword, staffNewPassword);
+      setStaffCurrentPassword("");
+      setStaffNewPassword("");
+      setToast("Staff password changed successfully.");
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Unable to change staff password.");
+    }
+  };
+
+  if (!staffAuthenticated) {
+    return (
+      <main className="adm-login-screen">
+        <div className="adm-login-card">
+          <div className="adm-login-brand"><span className="adm-brand-symbol">B</span><strong>Bravera</strong></div>
+          <p className="adm-login-kicker">Staff Console</p>
+          <h1>Sign in to administration</h1>
+          <p className="adm-login-copy">Use your authorized staff username or email and password.</p>
+          <form className="adm-login-form" onSubmit={submitStaffLogin}>
+          <label htmlFor="staff-email">Staff username or email</label>
+          <input id="staff-email" type="text" autoComplete="username" value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} />
+          <label htmlFor="staff-password">Password</label>
+          <input id="staff-password" type="password" autoComplete="current-password" value={staffPassword} onChange={(event) => setStaffPassword(event.target.value)} />
+          {staffLoginError && <p className="adm-login-error" role="alert">{staffLoginError}</p>}
+          <button type="submit" disabled={staffSubmitting}>{staffSubmitting ? "Signing in…" : "Sign in securely"}</button>
+          </form>
+          <Link className="adm-login-back" to="/">Back to Bravera</Link>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className="adm" data-admin-console>
       <div className="adm-utility-strip">
@@ -246,7 +327,7 @@ export function AdminDashboard() {
               <span className="adm-brand-name">Bravera</span>
             </button>
             <span className="adm-header-divider" />
-            <span className="adm-console-name">Super Admin Console</span>
+            <span className="adm-console-name">{staffName || ROLE_LABELS[role]} Console</span>
             <nav className="adm-primary-nav" aria-label="Admin sections">
               {TABS.map((t) => (
                 <button key={t.id} type="button" className={tab === t.id ? "is-active" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
@@ -260,11 +341,21 @@ export function AdminDashboard() {
             <label className="adm-role-control" htmlFor="adm-role-select">
               <span>Acting as</span>
               <select id="adm-role-select" value={role} onChange={(e) => { setRole(e.target.value as AdminRole); setToast(`Now acting as ${ROLE_LABELS[e.target.value as AdminRole]}.`); }}>
-                {(Object.keys(ROLE_LABELS) as AdminRole[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+                {(role === "super_admin" ? (Object.keys(ROLE_LABELS) as AdminRole[]) : [role]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </select>
             </label>
             <Link className="adm-customer-view" to="/dashboards/checking"><Eye size={14} /> Customer view</Link>
-            <button type="button" className="adm-sign-out" onClick={() => { window.location.hash = "#/"; }}>Sign out</button>
+            <details className="adm-password-menu">
+              <summary>Change password</summary>
+              <form className="adm-password-form" onSubmit={changeStaffPassword}>
+                <label htmlFor="staff-current-password">Current password</label>
+                <input id="staff-current-password" type="password" autoComplete="current-password" value={staffCurrentPassword} onChange={(e) => setStaffCurrentPassword(e.target.value)} required />
+                <label htmlFor="staff-new-password">New password</label>
+                <input id="staff-new-password" type="password" autoComplete="new-password" minLength={8} value={staffNewPassword} onChange={(e) => setStaffNewPassword(e.target.value)} required />
+                <button type="submit">Update password</button>
+              </form>
+            </details>
+            <button type="button" className="adm-sign-out" onClick={signOutStaff}>Sign out</button>
           </div>
         </div>
       </header>

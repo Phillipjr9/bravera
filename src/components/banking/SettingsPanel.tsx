@@ -42,7 +42,7 @@ function Segment<T extends string>({
 }
 
 export function SettingsPanel({
-  settings, onChange, firstName, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify,
+  settings, onChange, firstName, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
 }: {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
@@ -53,12 +53,14 @@ export function SettingsPanel({
   onReset: () => void;
   onPasscode: () => void;
   notify: (message: string) => void;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }) {
   const [nameDraft, setNameDraft] = useState(firstName);
   const [thresholdDraft, setThresholdDraft] = useState({
     large: String(settings.largePurchaseThreshold),
     low: String(settings.lowBalanceThreshold),
   });
+  const [passwordDraft, setPasswordDraft] = useState({ current: "", next: "", confirm: "" });
 
   const saveName = (e: FormEvent) => {
     e.preventDefault();
@@ -73,6 +75,18 @@ export function SettingsPanel({
     if (!(large > 0) || !(low >= 0)) return notify("Alert amounts must be $0.00 or more.");
     onChange({ largePurchaseThreshold: large, lowBalanceThreshold: low });
     notify("Alert amounts saved.");
+  };
+  const savePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (passwordDraft.next.length < 8) return notify("New password must be at least 8 characters.");
+    if (passwordDraft.next !== passwordDraft.confirm) return notify("Passwords don't match.");
+    try {
+      await onChangePassword(passwordDraft.current, passwordDraft.next);
+      setPasswordDraft({ current: "", next: "", confirm: "" });
+      notify("Password changed successfully.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Unable to change password.");
+    }
   };
 
   return (
@@ -106,6 +120,21 @@ export function SettingsPanel({
         <Segment label="Auto-lock after inactivity" value={settings.autoLock} options={[{ value: "1", label: "1 min" }, { value: "5", label: "5 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" }]} onChange={(v) => { onChange({ autoLock: v }); notify(`Auto-lock set to ${v} minute${v === "1" ? "" : "s"}.`); }} />
         <Toggle label="Biometric sign-in" description="Face ID or fingerprint instead of passcode" checked={settings.biometricUnlock} icon={Fingerprint} onChange={(v) => { onChange({ biometricUnlock: v }); notify(v ? "Biometric sign-in enabled." : "Biometric sign-in disabled."); }} />
         <Toggle label="Hide account balances" description="Mask balances on the dashboard" checked={hideBalances} icon={Wallet} onChange={() => { onToggleHideBalances(); notify(hideBalances ? "Balances shown." : "Balances hidden."); }} />
+        <form onSubmit={savePassword} className="bank-form-grid bank-mt-sm">
+          <label>
+            <span>Current password</span>
+            <input type="password" autoComplete="current-password" value={passwordDraft.current} onChange={(e) => setPasswordDraft((d) => ({ ...d, current: e.target.value }))} required />
+          </label>
+          <label>
+            <span>New password</span>
+            <input type="password" autoComplete="new-password" minLength={8} value={passwordDraft.next} onChange={(e) => setPasswordDraft((d) => ({ ...d, next: e.target.value }))} required />
+          </label>
+          <label>
+            <span>Confirm new password</span>
+            <input type="password" autoComplete="new-password" minLength={8} value={passwordDraft.confirm} onChange={(e) => setPasswordDraft((d) => ({ ...d, confirm: e.target.value }))} required />
+          </label>
+          <button type="submit" className="bank-secondary-button">Change password</button>
+        </form>
       </section>
 
       {/* Alerts */}

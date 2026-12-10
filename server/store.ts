@@ -12,9 +12,10 @@ export const DEFAULT_PASSWORD = "bravera2024";
 export const DEFAULT_PIN = "1234";
 export const SESSION_COOKIE = "bravera_session";
 export const STAFF_COOKIE = "bravera_staff";
+export const STAFF_EMAIL_COOKIE = "bravera_staff_email";
 export const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type StaffRole = "super_admin" | "compliance" | "teller";
+export type StaffRole = "super_admin" | "limited_admin" | "compliance" | "teller";
 
 export type BankUser = {
   id: string;
@@ -284,6 +285,18 @@ export function resetLedger(userId: string) {
   cache.ledgers[userId] = { adjustments: {}, transactions: [] };
   persist();
   return cache.ledgers[userId];
+}
+
+export function setUserPassword(userId: string, password: string) {
+  if (password.length < 8) return { error: "Password must be at least 8 characters." as const };
+  const user = findUserByLogin(userId);
+  if (!user) return { error: "Customer not found." as const };
+  Object.assign(user, createPasswordRecord(password));
+  for (const session of cache.sessions) {
+    if (session.userId === user.userId) session.pinVerified = false;
+  }
+  persist();
+  return { user };
 }
 
 export { EMPTY_LEDGER };

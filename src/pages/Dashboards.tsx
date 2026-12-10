@@ -134,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
+import { apiChangePassword, apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -160,7 +160,7 @@ const INITIAL_NOTES: Record<string, string> = {
 };
 type CardPrefs = Record<string, CardSettings>;
 
-type Attachment = { name: string; url: string };
+type Attachment = { name: string; url: string }
 type View = "home" | "accounts" | "transactions" | "details" | "passcode";
 type Sheet =
   | ActionKind
@@ -642,7 +642,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     { id: "goal-1", name: "Emergency fund", accountId: "savings", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
   ]);
   const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
-  const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
+  const [depositSwitch, setDepositSwitch] = useLocalStore<BillSwitchItem | null>("bravera-mobile-switch-deposit", null);
   const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", DEFAULT_TAX_DOCS);
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
@@ -2438,6 +2438,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 lockNow();
               }}
               notify={setToast}
+              onChangePassword={async (currentPassword, newPassword) => {
+                await apiChangePassword(currentPassword, newPassword);
+              }}
             />
           </NativeSheet>
         )}

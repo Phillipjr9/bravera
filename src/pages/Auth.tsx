@@ -7,7 +7,7 @@ import {
 import { IMG } from "../data/media";
 import { EXT } from "../data/site";
 import { apiLogin, apiSignup } from "../utils/api";
-import { EMPTY_SESSION, SEED_USER, type AuthSession } from "../utils/session";
+import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/auth.css";
 
@@ -68,20 +68,6 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
   const [submitting, setSubmitting] = useState(false);
   const [, setSession] = useLocalStore<AuthSession>("bravera-session", EMPTY_SESSION);
 
-  /* Default credentials, shown as a hint after a failed attempt. */
-  const DEFAULT_USER = "michael.anderson";
-  const DEFAULT_PASS = "bravera2024";
-
-  const finishLocal = () => {
-    setSession({
-      signedIn: true,
-      pinVerified: false,
-      hasPin: true,
-      user: SEED_USER,
-    });
-    navigate("/dashboards/checking");
-  };
-
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!userId.trim()) return setError("Enter your user ID.");
@@ -104,13 +90,7 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
       });
       navigate("/dashboards/checking");
     } catch (err) {
-      const credentialMatch =
-        userId.trim().toLowerCase() === DEFAULT_USER && password === DEFAULT_PASS;
-      if (credentialMatch) {
-        finishLocal();
-      } else {
-        setError(err instanceof Error ? err.message : "Unable to sign in.");
-      }
+      setError(err instanceof Error ? err.message : "Unable to sign in.");
     } finally {
       setSubmitting(false);
     }
@@ -184,11 +164,6 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
           <button type="submit" className="auth-submit" disabled={submitting}>
             <Lock size={16} /> {submitting ? "Signing in…" : "Sign in securely"}
           </button>
-          {error === "" && password.length >= 6 && userId.trim() && (
-            <p className="auth-hint">
-              Sign-in credentials: user ID <b>{DEFAULT_USER}</b>, password <b>{DEFAULT_PASS}</b>
-            </p>
-          )}
         </form>
 
       <div className="auth-divider">New to Bravera?</div>

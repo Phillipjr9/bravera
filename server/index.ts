@@ -1,12 +1,15 @@
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { type Request, type Response } from "express";
+import postgres from "postgres";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
   SESSION_COOKIE,
   SESSION_MS,
   STAFF_COOKIE,
+  STAFF_EMAIL_COOKIE,
   createSession,
   createUser,
   destroySession,
@@ -19,6 +22,7 @@ import {
   sessionFromToken,
   setLedger,
   setSessionPinVerified,
+  setUserPassword,
   setUserPin,
   userFromToken,
   userHasPin,
@@ -29,6 +33,9 @@ import {
 
 const PORT = Number(process.env.API_PORT || 3001);
 const app = express();
+const staffSql = process.env.DATABASE_URL
+  ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5 })
+  : null;
 
 app.disable("x-powered-by");
 app.use(
@@ -79,7 +86,7 @@ function setSessionCookie(res: Response, token: string) {
   });
 }
 
-const STAFF_ROLES: StaffRole[] = ["super_admin", "compliance", "teller"];
+const STAFF_ROLES: StaffRole[] = ["super_admin", "limited_admin", "compliance", "teller"];
 
 function staffRoleFromCookie(req: Request): StaffRole | null {
   const role = String(req.cookies?.[STAFF_COOKIE] || "");
@@ -122,9 +129,7 @@ app.post("/api/auth/login", (req, res) => {
   }
   const user = findUserByLogin(userId);
   if (!user || !verifyPassword(user, password)) {
-    return res.status(401).json({
-      error: "Those credentials do not match. Try michael.anderson / bravera2024.",
-    });
+    return res.status(401).json({ error: "Those credentials do not match." });
   }
   const session = createSession(user.userId);
   setSessionCookie(res, session.token);
@@ -211,8 +216,9 @@ app.post("/api/staff/users/:userId/pin", (req, res) => {
   const pin = String(req.body?.pin || "").trim();
   const result = setUserPin(userId, pin);
   if ("error" in result) {
-    const status = result.error.includes("not found") ? 404 : 400;
-    return res.status(status).json({ error: result.error });
+    const message = typeof result.error === "string" ? result.error : "Unable to set PIN.";
+    const status = message.includes("not found") ? 404 : 400;
+    return res.status(status).json({ error: message });
   }
   return res.json({ ok: true, user: publicUser(result.user) });
 });
@@ -220,6 +226,12 @@ app.post("/api/staff/users/:userId/pin", (req, res) => {
 app.post("/api/auth/logout", (req, res) => {
   destroySession(req.cookies?.[SESSION_COOKIE]);
   res.clearCookie(SESSION_COOKIE, { path: "/" });
+  res.json({ ok: true });
+});
+
+app.post("/api/staff/logout", (_req, res) => {
+  res.clearCookie(STAFF_COOKIE, { path: "/" });
+  res.clearCookie(STAFF_EMAIL_COOKIE, { path: "/" });
   res.json({ ok: true });
 });
 
@@ -279,7 +291,104 @@ app.post("/api/ledger/reset", (req, res) => {
   res.json({ ok: true, ledger: resetLedger(user.userId) });
 });
 
+app.post("/api/staff/login", async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!email || !password) {
+    return res.status(400).json({ error: "Enter your staff email and password." });
+  }
+  if (!staffSql) {
+    return res.status(503).json({ error: "Staff authentication is unavailable." });
+  }
+  const rows = await staffSql`
+    SELECT id, name, email, role, active, password_hash, password_salt
+    FROM staff_members
+    WHERE lower(email) = ${email}
+       OR lower(split_part(email, '@', 1)) = ${email}
+    LIMIT 1
+  `;
+  const staff = rows[0];
+  if (!staff || !staff.active || !staff.password_hash || !staff.password_salt) {
+    return res.status(401).json({ error: "Those staff credentials do not match." });
+  }
+  const actual = Buffer.from(scryptSync(password, String(staff.password_salt), 64).toString("hex"), "hex");
+  const expected = Buffer.from(String(staff.password_hash), "hex");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    return res.status(401).json({ error: "Those staff credentials do not match." });
+  }
+  const role = String(staff.role) as StaffRole;
+  if (!STAFF_ROLES.includes(role)) {
+    return res.status(403).json({ error: "This staff role cannot sign in." });
+  }
+  res.cookie(STAFF_COOKIE, role, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    maxAge: SESSION_MS,
+  });
+  res.cookie(STAFF_EMAIL_COOKIE, email, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: false,
+    path: "/",
+    maxAge: SESSION_MS,
+  });
+  return res.json({ ok: true, role, name: staff.name, email: staff.email });
+});
+
+app.post("/api/auth/password", (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const currentPassword = String(req.body?.currentPassword || "");
+  const newPassword = String(req.body?.newPassword || "");
+  if (!verifyPassword(user, currentPassword)) {
+    return res.status(401).json({ error: "Your current password is incorrect." });
+  }
+  const result = setUserPassword(user.userId, newPassword);
+  if ("error" in result) {
+    return res.status(400).json({ error: result.error });
+  }
+  return res.json({ ok: true });
+});
+
+app.post("/api/staff/password", async (req, res) => {
+  if (!staffSql) {
+    return res.status(503).json({ error: "Staff authentication is unavailable." });
+  }
+  const email = String(req.cookies?.[STAFF_EMAIL_COOKIE] || "").trim().toLowerCase();
+  if (!email) return res.status(401).json({ error: "Sign in to change your password." });
+  const currentPassword = String(req.body?.currentPassword || "");
+  const newPassword = String(req.body?.newPassword || "");
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: "Password must be at least 8 characters." });
+  }
+  const rows = await staffSql`
+    SELECT id, password_hash, password_salt, active
+    FROM staff_members
+    WHERE lower(email) = ${email}
+    LIMIT 1
+  `;
+  const staff = rows[0];
+  if (!staff || !staff.active || !staff.password_hash || !staff.password_salt) {
+    return res.status(401).json({ error: "Sign in to change your password." });
+  }
+  const actual = Buffer.from(scryptSync(currentPassword, String(staff.password_salt), 64).toString("hex"), "hex");
+  const expected = Buffer.from(String(staff.password_hash), "hex");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+    return res.status(401).json({ error: "Your current password is incorrect." });
+  }
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(newPassword, salt, 64).toString("hex");
+  await staffSql`
+    UPDATE staff_members
+    SET password_hash = ${hash}, password_salt = ${salt}
+    WHERE id = ${staff.id}
+  `;
+  return res.json({ ok: true });
+});
+
 app.listen(PORT, "127.0.0.1", () => {
   console.log(`Bravera API on http://127.0.0.1:${PORT}`);
-  console.log("Login: michael.anderson / bravera2024");
+  console.log("Bravera API ready");
 });

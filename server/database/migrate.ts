@@ -1,0 +1,239 @@
+import postgres from "postgres";
+import { randomBytes, scryptSync } from "node:crypto";
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) throw new Error("DATABASE_URL is required");
+
+const sql = postgres(connectionString, { ssl: "require", max: 1 });
+
+function hashSecret(secret: string, salt: string) {
+  return scryptSync(secret, salt, 64).toString("hex");
+}
+
+const passwordSalt = randomBytes(16).toString("hex");
+const pinSalt = randomBytes(16).toString("hex");
+
+try {
+  await sql.begin(async (tx) => {
+    await tx`
+      CREATE TABLE IF NOT EXISTS users (
+        id text PRIMARY KEY,
+        user_id text UNIQUE NOT NULL,
+        email text UNIQUE NOT NULL,
+        password_hash text NOT NULL,
+        password_salt text NOT NULL,
+        pin_hash text,
+        pin_salt text,
+        first_name text NOT NULL,
+        last_name text NOT NULL,
+        member_since text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS sessions (
+        token text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        expires_at timestamptz NOT NULL,
+        pin_verified boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS accounts (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        name text NOT NULL,
+        account_kind text NOT NULL,
+        dashboard_type text NOT NULL,
+        masked_number text NOT NULL,
+        balance_cents bigint NOT NULL DEFAULT 0,
+        can_spend boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS ledger_adjustments (
+        account_id text PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        adjustment_cents bigint NOT NULL DEFAULT 0,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS transactions (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        amount_cents bigint NOT NULL,
+        transaction_date date NOT NULL,
+        description text,
+        category text,
+        status text NOT NULL DEFAULT 'Posted',
+        method text,
+        reference text,
+        metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS cards (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        label text NOT NULL,
+        product text NOT NULL,
+        last4 text NOT NULL,
+        network text NOT NULL,
+        holder text NOT NULL,
+        expires text NOT NULL,
+        is_active boolean NOT NULL DEFAULT true,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS card_settings (
+        card_id text PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
+        settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS staff_members (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        role text NOT NULL,
+        active boolean NOT NULL DEFAULT true,
+        email text,
+        password_hash text,
+        password_salt text,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS audit_entries (
+        id text PRIMARY KEY,
+        actor text NOT NULL,
+        role text NOT NULL,
+        action text NOT NULL,
+        target text,
+        detail text,
+        occurred_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS migration_runs (
+        name text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+
+    await tx`
+      INSERT INTO users (
+        id, user_id, email, password_hash, password_salt,
+        pin_hash, pin_salt, first_name, last_name, member_since
+      ) VALUES (
+        'user-michael', 'michael.anderson', 'michael.anderson@example.com',
+        ${hashSecret("bravera2024", passwordSalt)}, ${passwordSalt},
+        ${hashSecret("1234", pinSalt)}, ${pinSalt},
+        'Michael', 'Anderson', '2019'
+      )
+      ON CONFLICT (user_id) DO NOTHING
+    `;
+
+    const accounts = [
+      ["checking", "Checking", "deposit", "checking", "1234", 117501, true],
+      ["savings", "Savings", "deposit", "savings", "5678", 463025, true],
+      ["rewards-card", "Rewards Visa", "credit", "credit-cards", "5567", 128432, false],
+      ["business", "Business Checking", "deposit", "business", "6620", 4821590, true],
+      ["business-savings", "Business Savings", "deposit", "business", "1187", 8634022, true],
+      ["business-credit", "Line of Credit", "credit", "business", "3305", 5500000, false],
+      ["high-yield", "High-Yield Savings", "deposit", "savings", "7742", 2411802, true],
+      ["vacation", "Vacation Savings", "deposit", "savings", "3310", 348075, true],
+      ["auto-loan", "Auto Loan", "loan", "loans", "2210", 1422044, false],
+      ["personal-loan", "Personal Loan", "loan", "loans", "8834", 612000, false],
+      ["heloc", "Home Equity Line", "credit", "loans", "7018", 2150000, false],
+      ["mortgage", "Home Mortgage", "loan", "mortgages", "0912", 21450832, false],
+      ["escrow", "Escrow", "escrow", "mortgages", "0913", 183207, false],
+      ["business-card", "Business Visa", "credit", "credit-cards", "8842", 231018, false],
+      ["private-checking", "Private Checking", "deposit", "private-banking", "0001", 8421544, true],
+      ["portfolio", "Core Portfolio", "wealth", "private-banking", "4402", 194288018, false],
+      ["trust", "Family Legacy Trust", "wealth", "private-banking", "7781", 39120438, false],
+    ] as const;
+
+    for (const [id, name, kind, dashboardType, maskedNumber, balanceCents, canSpend] of accounts) {
+      await tx`
+        INSERT INTO accounts (
+          id, user_id, name, account_kind, dashboard_type,
+          masked_number, balance_cents, can_spend
+        ) VALUES (
+          ${id}, 'michael.anderson', ${name}, ${kind}, ${dashboardType},
+          ${maskedNumber}, ${balanceCents}, ${canSpend}
+        )
+        ON CONFLICT (id) DO NOTHING
+      `;
+      await tx`
+        INSERT INTO ledger_adjustments (account_id, adjustment_cents)
+        VALUES (${id}, 0)
+        ON CONFLICT (account_id) DO NOTHING
+      `;
+    }
+
+    const cards = [
+      ["debit-checking", "checking", "Personal Debit Card", "Bravera Visa® Debit", "1234", "Visa Debit", "Michael Anderson", "09/28"],
+      ["debit-business", "business", "Business Debit Card", "Bravera Business Visa® Debit", "6620", "Visa Debit", "Dakota Ag & Home", "11/27"],
+      ["credit-rewards", "rewards-card", "Bravera Rewards Visa", "BRAVE Visa Signature®", "5567", "Visa Credit", "Michael Anderson", "04/28"],
+      ["credit-business", "business-card", "Bravera Business Visa", "BRAVE Visa Platinum® Business", "8842", "Visa Credit", "Dakota Ag & Home", "08/27"],
+      ["debit-private", "private-checking", "Private Banking Debit", "Bravera Private Visa® Debit", "0001", "Visa Debit", "Michael Anderson", "01/29"],
+    ] as const;
+
+    for (const [id, accountId, label, product, last4, network, holder, expires] of cards) {
+      await tx`
+        INSERT INTO cards (
+          id, user_id, account_id, label, product, last4, network, holder, expires
+        ) VALUES (
+          ${id}, 'michael.anderson', ${accountId}, ${label}, ${product},
+          ${last4}, ${network}, ${holder}, ${expires}
+        )
+        ON CONFLICT (id) DO NOTHING
+      `;
+      await tx`
+        INSERT INTO card_settings (card_id, settings)
+        VALUES (${id}, '{}'::jsonb)
+        ON CONFLICT (card_id) DO NOTHING
+      `;
+    }
+
+    await tx`
+      INSERT INTO staff_members (id, name, email, role, active)
+      VALUES ('staff-diana-super-admin', 'Diana Smith', 'dianasmith6525@gmail.com', 'super_admin', true)
+      ON CONFLICT (id) DO NOTHING
+    `;
+    await tx`
+      INSERT INTO staff_members (id, name, email, role, active)
+      VALUES ('staff-justin-limited-admin', 'Limited Administrator', 'j.ustinerc889@outlook.com', 'limited_admin', true)
+      ON CONFLICT (id) DO NOTHING
+    `;
+
+    await tx`
+      INSERT INTO migration_runs (name)
+      VALUES ('001_initial_banking_schema')
+      ON CONFLICT (name) DO NOTHING
+    `;
+  });
+
+  console.log("Neon banking schema created and seeded.");
+} finally {
+  await sql.end({ timeout: 5 });
+}

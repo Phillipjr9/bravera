@@ -116,7 +116,22 @@ export async function apiLockPin() {
   }
 }
 
-export async function apiStaffSession(role: "super_admin" | "compliance" | "teller") {
+export async function apiStaffLogin(email: string, password: string) {
+  return request<{ ok: true; role: "super_admin" | "limited_admin" | "compliance" | "teller"; name: string; email: string }>("/api/staff/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function apiStaffLogout() {
+  try {
+    await request("/api/staff/logout", { method: "POST" });
+  } catch {
+    /* Local sign-out still closes the console UI. */
+  }
+}
+
+export async function apiStaffSession(role: "super_admin" | "limited_admin" | "compliance" | "teller") {
   return request<{ ok: true; role: string }>("/api/staff/session", {
     method: "POST",
     body: JSON.stringify({ role }),
@@ -175,4 +190,18 @@ export async function apiResetLedger() {
   } catch {
     return null;
   }
+}
+
+export async function apiChangePassword(currentPassword: string, newPassword: string) {
+  return request<{ ok: true }>('/api/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function apiChangeStaffPassword(currentPassword: string, newPassword: string) {
+  return request<{ ok: true }>('/api/staff/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
 }
