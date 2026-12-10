@@ -167,7 +167,7 @@ export const AML_FLAGS: AmlFlag[] = [
     id: "f-1", customerId: "c-4", customerName: "J. Nguyen", type: "structuring",
     severity: "high",
     description:
-      "Four cash deposits of $9,200-$9,850 across four consecutive business days at three different branches. Aggregate $37,410 in 96 hours, each below the $10,000 CTR threshold.",
+      "Four cash deposits of $8,760-$9,850 across four consecutive business days at four locations in Dickinson, Medora, Bismarck, and Fargo. Aggregate $37,410 in 96 hours, each below the $10,000 CTR threshold.",
     amount: 37410, txIds: ["aml-1", "aml-2", "aml-3", "aml-4"],
     detectedAt: "2024-11-25", status: "open", assignee: "Unassigned",
     typologyNote:
@@ -197,7 +197,7 @@ export const AML_FLAGS: AmlFlag[] = [
     notes: [{ id: "n-f-3", author: "Compliance", at: "2024-11-24T16:40", text: "Awaiting cardholder confirmation on the offshore authorization. No callback completed yet."}],
       },
   {
-    id: "f-4", customerId: "c-4", customerName: "J. Nguyen", type: "card_testing",
+    id: "f-4", customerId: "c-1", customerName: "Michael Anderson", type: "card_testing",
     severity: "medium",
     description:
       "Eight authorizations between $0.00 and $1.50 within nine minutes, followed by a single $1,980 approval at the same merchant.",
@@ -237,11 +237,11 @@ export const ADMIN_TRANSACTIONS: Transaction[] = [
   { id: "aml-2", accountId: "private-checking", name: "BRANCH DEPOSIT — MEDORA", amount: 9200, date: "2024-11-21", description: "CASH DEPOSIT", category: "Cash", status: "Posted", method: "Branch", reference: "AML-0002" },
   { id: "aml-3", accountId: "private-checking", name: "BRANCH DEPOSIT — BISMARCK", amount: 9600, date: "2024-11-22", description: "CASH DEPOSIT", category: "Cash", status: "Posted", method: "Branch", reference: "AML-0003" },
   { id: "aml-4", accountId: "private-checking", name: "ATM DEPOSIT — FARGO", amount: 8760, date: "2024-11-25", description: "CASH DEPOSIT", category: "Cash", status: "Posted", method: "Bravera ATM", reference: "AML-0004" },
-  { id: "aml-5", accountId: "business-card", name: "CARD PRESENT — MULTI-STATE", amount: 6240.9, date: "2024-11-25", description: "12 AUTHORIZATIONS IN 118 MIN ACROSS ND, MT, MN", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0005" },
-  { id: "aml-6", accountId: "business-card", name: "DECLINE/RETRY SWEEP", amount: 1973.1, date: "2024-11-25", description: "4 DECLINES FOLLOWED BY LOWER-VALUE APPROVALS", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0006" },
-  { id: "aml-7", accountId: "business-card", name: "CARD PRESENT — OFFSHORE", amount: 1980, date: "2024-11-24", description: "AUTHORIZATION FROM FATF-Listed JURISDICTION", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0007" },
-  { id: "aml-8", accountId: "rewards-card", name: "AUTHORIZATION SWEEP", amount: 1980, date: "2024-11-24", description: "8 AUTHS $0.00-$1.50 THEN CONFIRMING $1,980", category: "Card", status: "Posted", method: "Rewards Visa ••5567", reference: "AML-0008" },
-  { id: "aml-9", accountId: "business", name: "EQUIPMENT PURCHASE", amount: -184500, date: "2024-11-23", description: "OUTGOING WIRE — CAPITAL EQUIPMENT", category: "Payables", status: "Posted", method: "ACH Bill Pay", reference: "AML-0009" },
+  { id: "aml-5", accountId: "business-card", name: "CARD PRESENT — MULTI-STATE", amount: -6240.9, date: "2024-11-25", description: "12 AUTHORIZATIONS IN 118 MIN ACROSS ND, MT, MN", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0005" },
+  { id: "aml-6", accountId: "business-card", name: "DECLINE/RETRY SWEEP", amount: -1973.1, date: "2024-11-25", description: "4 DECLINES FOLLOWED BY LOWER-VALUE APPROVALS", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0006" },
+  { id: "aml-7", accountId: "business-card", name: "CARD PRESENT — OFFSHORE", amount: -1980, date: "2024-11-24", description: "AUTHORIZATION FROM FATF-Listed JURISDICTION", category: "Card", status: "Posted", method: "Business Visa ••8842", reference: "AML-0007" },
+  { id: "aml-8", accountId: "rewards-card", name: "AUTHORIZATION SWEEP", amount: -1980, date: "2024-11-24", description: "8 AUTHS $0.00-$1.50 THEN CONFIRMING $1,980", category: "Card", status: "Posted", method: "Rewards Visa ••5567", reference: "AML-0008" },
+  { id: "aml-9", accountId: "business", name: "EQUIPMENT PURCHASE", amount: -184500, date: "2024-11-23", description: "OUTGOING WIRE — CAPITAL EQUIPMENT", category: "Payables", status: "Posted", method: "Fedwire", reference: "AML-0009" },
   { id: "aml-10", accountId: "private-checking", name: "ZELLE INBOUND", amount: 5000, date: "2024-11-25", description: "INBOUND P2P", category: "Zelle®", status: "Posted", method: "Zelle® P2P", reference: "AML-0010" },
   { id: "aml-11", accountId: "private-checking", name: "ZELLE OUTBOUND x3", amount: -4850, date: "2024-11-25", description: "THREE OUTBOUND P2P TO UNRELATED RECIPIENTS", category: "Zelle®", status: "Posted", method: "Zelle® P2P", reference: "AML-0011" },
 ];

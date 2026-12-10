@@ -130,9 +130,6 @@ export function PasscodeGate({
           </button>
         </div>
       </div>
-      <p className="bank-passcode-disclaimer">
-        PIN is required after sign-in. Contact a Super Admin if you need a new PIN.
-      </p>
     </section>
   );
 }

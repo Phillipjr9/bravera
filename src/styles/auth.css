@@ -378,6 +378,41 @@
   color: var(--auth-danger);
 }
 
+.auth-initial-pin {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  margin-top: 14px;
+  padding: 15px;
+  border: 1px solid #d9c78d;
+  border-radius: 10px;
+  background: #fff8e5;
+  color: #3b3836;
+  text-align: center;
+}
+.auth-initial-pin > span {
+  color: #6b5a2b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.auth-initial-pin code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: .3em;
+  line-height: 1.2;
+  padding-left: .3em;
+  user-select: all;
+}
+.auth-initial-pin p {
+  max-width: 34ch;
+  color: #635b49;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 /* Steps */
 .auth-steps {
   display: flex;

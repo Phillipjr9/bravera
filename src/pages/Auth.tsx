@@ -6,8 +6,8 @@ import {
 } from "lucide-react";
 import { IMG } from "../data/media";
 import { EXT } from "../data/site";
-import { apiLogin, apiSignup } from "../utils/api";
-import { EMPTY_SESSION, SEED_USER, type AuthSession } from "../utils/session";
+import { apiLogin, apiRememberAccessToken, apiSignup } from "../utils/api";
+import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/auth.css";
 
@@ -66,21 +66,12 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [firstLoginPin, setFirstLoginPin] = useState("");
   const [, setSession] = useLocalStore<AuthSession>("bravera-session", EMPTY_SESSION);
 
   /* Default credentials, shown as a hint after a failed attempt. */
   const DEFAULT_USER = "michael.anderson";
   const DEFAULT_PASS = "bravera2024";
-
-  const finishLocal = () => {
-    setSession({
-      signedIn: true,
-      pinVerified: false,
-      hasPin: true,
-      user: SEED_USER,
-    });
-    navigate("/dashboards/checking");
-  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -90,10 +81,21 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
     setSubmitting(true);
     try {
       const data = await apiLogin(userId.trim(), password);
-      setSession({
+      if (!/^[a-f0-9]{64}$/i.test(data.accessToken || "")) {
+        throw new Error("Sign-in succeeded without a usable session. Refresh the app and try again.");
+      }
+      if (data.initialPin && !/^\d{4}$/.test(data.initialPin)) {
+        throw new Error("The temporary PIN could not be displayed. Ask a Super Admin to reset it.");
+      }
+      if (!data.user.hasPin && !data.initialPin) {
+        throw new Error("A temporary PIN could not be generated. Ask a Super Admin for help.");
+      }
+      apiRememberAccessToken(data.accessToken);
+      const nextSession: AuthSession = {
         signedIn: true,
         pinVerified: false,
-        hasPin: Boolean(data.user.hasPin),
+        hasPin: Boolean(data.user.hasPin || data.initialPin),
+        accessToken: data.accessToken,
         user: {
           first: data.user.first,
           last: data.user.last,
@@ -101,16 +103,22 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
           memberSince: data.user.memberSince,
           userId: data.user.userId,
         },
-      });
-      navigate("/dashboards/checking");
-    } catch (err) {
-      const credentialMatch =
-        userId.trim().toLowerCase() === DEFAULT_USER && password === DEFAULT_PASS;
-      if (credentialMatch) {
-        finishLocal();
-      } else {
-        setError(err instanceof Error ? err.message : "Unable to sign in.");
+      };
+      try {
+        window.localStorage.setItem("bravera-session", JSON.stringify(nextSession));
+      } catch {
+        /* The server cookie remains authoritative if storage is unavailable. */
       }
+      setSession(nextSession);
+      if (data.initialPin) setFirstLoginPin(data.initialPin);
+      else navigate("/dashboards/checking");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to sign in.";
+      setError(
+        message.toLowerCase().includes("failed to fetch") || message.toLowerCase().includes("network")
+          ? "The sandbox sign-in service is unavailable. Refresh the page and try again; you have not been signed in."
+          : message,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -119,10 +127,32 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
   return (
     <AuthShell
       mode="login"
-      title="Sign in to online banking"
-      subtitle="Use your user ID and password to open your dashboard."
+      title={firstLoginPin ? "Your temporary PIN" : "Sign in to online banking"}
+      subtitle={firstLoginPin
+        ? "Save this one-time PIN before continuing to the passcode screen."
+        : "Use your user ID and password to open your dashboard."}
       onClose={onClose}
     >
+      {firstLoginPin ? (
+        <div className="auth-form">
+          <div className="auth-callout auth-callout-ok">
+            <CheckCircle2 size={17} />
+            <div>
+              <strong>First sign-in setup complete.</strong>
+              <p>This account did not have a PIN yet. Use this temporary PIN now; a Super Admin can replace it later.</p>
+            </div>
+          </div>
+          <div className="auth-initial-pin" role="group" aria-label="Your temporary PIN">
+            <span>Temporary PIN</span>
+            <code aria-label={`Temporary PIN ${firstLoginPin.split("").join(" ")}`}>{firstLoginPin}</code>
+            <p>Save this PIN now. It is shown once.</p>
+          </div>
+          <button type="button" className="auth-submit" onClick={() => navigate("/dashboards/checking")}>
+            Continue to PIN entry <ArrowUpRight size={16} />
+          </button>
+        </div>
+      ) : (
+      <>
       <form className="auth-form" onSubmit={submit}>
           <label id="auth-user-label" htmlFor="auth-user">User ID</label>
           <div className="auth-input-wrap">
@@ -206,6 +236,8 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
         <ShieldCheck size={15} />
         Bravera will never ask for your password or full account number by phone, email or text.
       </p>
+      </>
+      )}
     </AuthShell>
   );
 }
@@ -222,6 +254,8 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [initialPin, setInitialPin] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [, setSession] = useLocalStore<AuthSession>("bravera-session", EMPTY_SESSION);
   const [f, setF] = useState({
     first: "", last: "", email: "", phone: "",
@@ -266,6 +300,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
     if (!f.agreed) return setError("Review and accept the disclosures to continue.");
     if (!f.consentCredit) return setError("You must consent to the credit check to open an account.");
     setError("");
+    setSubmitting(true);
     const localUser = {
       first: f.first.trim(),
       last: f.last.trim(),
@@ -279,10 +314,19 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
         email: localUser.email,
         password: f.password,
       });
-      setSession({
+      if (!/^[a-f0-9]{64}$/i.test(data.accessToken || "")) {
+        throw new Error("Account was created without a usable sign-in session. Refresh and sign in again.");
+      }
+      if (!/^\d{4}$/.test(data.initialPin)) {
+        throw new Error("Account created, but the temporary PIN could not be retrieved. Contact support before signing out.");
+      }
+      apiRememberAccessToken(data.accessToken);
+      setInitialPin(data.initialPin);
+      const nextSession: AuthSession = {
         signedIn: true,
         pinVerified: false,
         hasPin: Boolean(data.user.hasPin),
+        accessToken: data.accessToken,
         user: {
           first: data.user.first,
           last: data.user.last,
@@ -290,11 +334,19 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
           memberSince: data.user.memberSince,
           userId: data.user.userId,
         },
-      });
-    } catch {
-      setSession({ signedIn: true, pinVerified: false, hasPin: false, user: localUser });
+      };
+      try {
+        window.localStorage.setItem("bravera-session", JSON.stringify(nextSession));
+      } catch {
+        /* The server cookie remains authoritative if storage is unavailable. */
+      }
+      setSession(nextSession);
+      setDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to create your account.");
+    } finally {
+      setSubmitting(false);
     }
-    setDone(true);
   };
 
   return (
@@ -303,7 +355,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
       title={done ? "Application received" : "Open your account"}
       subtitle={
         done
-          ? "Your application is on file. A Super Admin must assign your PIN before online banking opens."
+          ? "Your account is ready. Save this one-time PIN to unlock online banking."
           : "Three quick steps. You can open an account online 24/7."
       }
       onClose={onClose}
@@ -328,14 +380,18 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
             <div>
               <strong>Welcome, {f.first}.</strong>
               <p>
-                A {f.accountType} is open with an opening deposit of $
-                {Number(f.initialDeposit || 0).toLocaleString()}. Sign in, then enter the PIN
-                assigned by a Super Admin to open online banking.
+                Your {f.accountType} demo account is ready with an opening balance of $
+                {Number(f.initialDeposit || 0).toLocaleString()}.
               </p>
             </div>
           </div>
+          <div className="auth-initial-pin" role="group" aria-label="Your temporary PIN">
+            <span>Temporary PIN</span>
+            <code aria-label={`Temporary PIN ${initialPin.split("").join(" ")}`}>{initialPin}</code>
+            <p>Save this PIN now. It is shown once and can be changed by a Super Admin later.</p>
+          </div>
           <button type="button" className="auth-submit" onClick={() => navigate("/dashboards/checking")}>
-            Go to my dashboard <ArrowUpRight size={16} />
+            Use my PIN <ArrowUpRight size={16} />
           </button>
           <button type="button" className="auth-link auth-link-block" onClick={() => navigate("/login")}>
             Sign in again later
@@ -459,8 +515,8 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
                 </span>
               </label>
               {error && <p className="auth-error" role="alert">{error}</p>}
-              <button type="submit" className="auth-submit">
-                <CheckCircle2 size={16} /> Open my account
+              <button type="submit" className="auth-submit" disabled={submitting}>
+                <CheckCircle2 size={16} /> {submitting ? "Opening account…" : "Open my account"}
               </button>
               <p className="auth-hint">
                 Not a real application. In production this submits to Bravera's account-opening

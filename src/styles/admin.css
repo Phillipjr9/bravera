@@ -442,6 +442,58 @@
   letter-spacing: 0.03em;
 }
 
+/* Read-only account and ledger inspector */
+.adm-ledger-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid #dde3ea;
+  border-radius: 9px;
+  background: #fff;
+}
+.adm-ledger-toolbar label {
+  color: #56636e;
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm-ledger-toolbar select {
+  min-width: min(100%, 280px);
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid #cfd7df;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--adm-ink);
+  font: inherit;
+}
+.adm-sandbox-stamp {
+  margin-left: auto;
+  padding: 5px 8px;
+  border: 1px solid #e3d6ad;
+  border-radius: 999px;
+  background: #fff8e5;
+  color: #66551f;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.adm-ledger-table-wrap {
+  max-height: 560px;
+}
+.adm-ledger-description {
+  display: block;
+  max-width: 280px;
+  overflow: hidden;
+  color: #73808a;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Filters & search */
 .adm-search-row, .adm-filter-row {
   display: flex;
@@ -876,7 +928,9 @@
 .adm-primary-nav > button.is-active { border-bottom-color: #fff; font-weight: 700; }
 .adm-header-actions { position: absolute; top: 13px; right: 32px; height: 32px; display: flex; align-items: center; gap: 14px; margin-left: auto; }
 .adm-role-control { display: flex; align-items: center; gap: 7px; color: rgba(255,255,255,.8); font-size: 11.5px; }
-.adm-role-control select { height: 32px; max-width: 170px; border: 1px solid rgba(255,255,255,.42); border-radius: 4px; background: #081427; color: #fff; font-size: 12px; }
+.adm-role-control select, .adm-role-control input { height: 32px; max-width: 170px; border: 1px solid rgba(255,255,255,.42); border-radius: 4px; background: #081427; color: #fff; font-size: 12px; padding: 0 7px; }
+.adm-role-control input { width: 140px; }
+.adm-header-actions > button:disabled { opacity: .5; cursor: not-allowed; }
 .adm-customer-view { height: 32px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,.38); border-radius: 4px; padding: 0 10px; color: #fff; font-size: 12px; font-weight: 600; text-decoration: none; }
 .adm-customer-view:hover, .adm-sign-out:hover { background: rgba(255,255,255,.10); }
 .adm-sign-out { height: 32px; border: 1px solid rgba(255,255,255,.45); border-radius: 4px; padding: 0 12px; background: transparent; color: #fff; font-size: 12.5px; font-weight: 700; }
@@ -906,4 +960,8 @@
   .adm-customer-view svg { margin: 0; }
   .adm-body { padding-inline: 16px; }
   .adm-topbar { padding-inline: 16px; }
+  .adm-ledger-toolbar { align-items: stretch; }
+  .adm-ledger-toolbar label { width: 100%; }
+  .adm-ledger-toolbar select { width: 100%; }
+  .adm-sandbox-stamp { margin-left: 0; }
 }

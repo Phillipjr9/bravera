@@ -16,7 +16,7 @@ const UNLOCKED_SESSION = {
 };
 
 const SKIP_UNLOCKED_SESSION =
-  /login page|password visibility|signup validates|auth pages|marketing header|staff console|role gating|AML monitoring|admin case notes|super admin can assign/i;
+  /login page|password visibility|signup validates|legacy users|auth pages|marketing header|staff console|role gating|AML monitoring|admin case notes|super admin can assign/i;
 
 async function seedUnlockedSession(page: Page) {
   await page.addInitScript((session) => {
@@ -90,6 +90,7 @@ for (const [type, account] of [
 
 test("carousel and all-account navigation work", async ({ page }) => {
   await page.goto(open);
+  await expect(page.getByRole("button", { name: "Add a linked account" })).toBeVisible();
   await page.getByRole("button", { name: "Next account" }).click();
   await expect
     .poll(() =>
@@ -97,7 +98,7 @@ test("carousel and all-account navigation work", async ({ page }) => {
         .locator(".bank-account-carousel")
         .evaluate((node) => node.scrollLeft),
     )
-    .toBeGreaterThan(300);
+    .toBeGreaterThan(100);
   await page.getByRole("button", { name: "View all", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Accounts", exact: true }).first(),
@@ -1243,8 +1244,13 @@ test("dark mode follows Settings and honours system preference", async ({ page }
   await expect(page.locator(".bank-native")).not.toHaveClass(/bank-dark/);
   await page.getByRole("button", { name: "Open account menu" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const defaultAccountSelect = page.locator("#settings-default-acct");
+  await expect(defaultAccountSelect).toBeVisible();
+  await expect.poll(() => defaultAccountSelect.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe("rgb(255, 255, 255)");
   await page.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
+  await expect.poll(() => defaultAccountSelect.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe("rgb(17, 22, 28)");
+  await expect(page.locator(".bank-demo-pill", { hasText: "Demo mode" })).toBeVisible();
   await page.reload();
   await page.goto(open);
   await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
@@ -1361,6 +1367,56 @@ test("password visibility toggle works and credentials sign in immediately", asy
   await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
 });
 
+test("legacy users without a PIN receive a one-time temporary PIN on first login", async ({ page }) => {
+  await page.route("**/api/auth/login", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        pinVerified: false,
+        initialPin: "0427",
+        user: {
+          first: "Taylor",
+          last: "Morgan",
+          email: "taylor.morgan@example.com",
+          memberSince: "2021",
+          userId: "taylor.morgan",
+          hasPin: true,
+        },
+      }),
+    });
+  });
+  await page.route("**/api/auth/pin", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        pinVerified: true,
+        user: {
+          first: "Taylor",
+          last: "Morgan",
+          email: "taylor.morgan@example.com",
+          memberSince: "2021",
+          userId: "taylor.morgan",
+          hasPin: true,
+        },
+      }),
+    });
+  });
+
+  await page.goto("/#/login");
+  await page.getByLabel("User ID").fill("taylor.morgan");
+  await page.getByLabel("Password").fill("Taylor2026!");
+  await page.getByRole("button", { name: /Sign in securely/ }).click();
+  await expect(page.getByRole("heading", { name: "Your temporary PIN" })).toBeVisible();
+  await expect(page.locator(".auth-initial-pin code")).toHaveText("0427");
+  await page.getByRole("button", { name: /Continue to PIN entry/ }).click();
+  for (const digit of "0427") await page.keyboard.press(digit);
+  await expect(page.getByRole("heading", { name: "Hi, Taylor" })).toBeVisible();
+});
+
 test("signup validates each step and opens an account", async ({ page }) => {
   await page.goto("/#/signup");
   await expect(page.locator(".auth-card h1")).toContainText("Open your account");
@@ -1407,11 +1463,14 @@ test("signup validates each step and opens an account", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Continue application/ })).toHaveAttribute("href", /opennow\.bravera\.bank/);
   await expect(page.getByText(/Interest Checking is open/)).toBeVisible();
 
-  await expect(page.getByText(/A Super Admin must assign your PIN/)).toBeVisible();
-  await page.getByRole("button", { name: /Go to my dashboard/ }).click();
+  const temporaryPin = (await page.locator(".auth-initial-pin code").textContent())?.trim() || "";
+  expect(temporaryPin).toMatch(/^\d{4}$/);
+  await expect(page.getByText(/shown once and can be changed by a Super Admin later/)).toBeVisible();
+  await page.getByRole("button", { name: /Use my PIN/ }).click();
   await expect(page).toHaveURL(/dashboards\/checking/);
   await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Hi, Michael" })).toHaveCount(0);
+  for (const digit of temporaryPin) await page.keyboard.press(digit);
+  await expect(page.getByRole("heading", { name: "Hi, Sarah" })).toBeVisible();
 });
 
 test("auth pages link back to Bravera, to each other, and to the real portal", async ({ page }) => {

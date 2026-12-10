@@ -2,6 +2,7 @@ export type AuthSession = {
   signedIn: boolean;
   pinVerified: boolean;
   hasPin: boolean;
+  accessToken?: string;
   user: {
     first: string;
     last: string;

@@ -16,6 +16,21 @@ export type StaffBankingUser = {
   hasPin: boolean;
 };
 
+export type StaffLedgerSnapshot = {
+  user: StaffBankingUser;
+  accounts: Array<{
+    id: string;
+    name: string;
+    kind: "deposit" | "credit" | "loan" | "escrow" | "wealth";
+    type: string;
+    last4: string;
+    balance: number;
+  }>;
+  transactions: ApiLedger["transactions"];
+  transactionCount: number;
+  simulated: true;
+};
+
 export type ApiLedger = {
   adjustments: Record<string, number>;
   transactions: Array<{
@@ -45,14 +60,49 @@ export type ApiOperation = {
   reference: string;
 };
 
+const ACCESS_TOKEN_KEY = "bravera-access-token";
+
+function storedAccessToken() {
+  try {
+    const dedicatedToken = window.localStorage.getItem(ACCESS_TOKEN_KEY) || "";
+    if (/^[a-f0-9]{64}$/i.test(dedicatedToken)) return dedicatedToken;
+    const authState = JSON.parse(window.localStorage.getItem("bravera-session") || "null") as { accessToken?: unknown } | null;
+    return typeof authState?.accessToken === "string" && /^[a-f0-9]{64}$/i.test(authState.accessToken)
+      ? authState.accessToken
+      : "";
+  } catch {
+    return "";
+  }
+}
+
+export function apiRememberAccessToken(token: string) {
+  if (!/^[a-f0-9]{64}$/i.test(token)) return;
+  try {
+    window.localStorage.setItem(ACCESS_TOKEN_KEY, token);
+  } catch {
+    /* The token is also carried in the saved auth state; cookie is last fallback. */
+  }
+}
+
+export function apiHasAccessToken() {
+  try {
+    window.localStorage.getItem(ACCESS_TOKEN_KEY);
+    return Boolean(storedAccessToken());
+  } catch {
+    return true; // Allow cookie-only sessions when browser storage is unavailable.
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const accessToken = storedAccessToken();
   const response = await fetch(path, {
+    ...init,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(init?.headers || {}),
     },
-    ...init,
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) {
@@ -70,7 +120,7 @@ export async function apiHealth() {
 }
 
 export async function apiLogin(userId: string, password: string) {
-  return request<{ ok: true; pinVerified: boolean; user: ApiUser }>("/api/auth/login", {
+  return request<{ ok: true; pinVerified: boolean; accessToken: string; user: ApiUser; initialPin?: string }>("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ userId, password }),
   });
@@ -83,7 +133,7 @@ export async function apiSignup(input: {
   password: string;
   userId?: string;
 }) {
-  return request<{ ok: true; pinVerified: boolean; user: ApiUser }>("/api/auth/signup", {
+  return request<{ ok: true; pinVerified: boolean; accessToken: string; user: ApiUser; initialPin: string }>("/api/auth/signup", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -116,15 +166,27 @@ export async function apiLockPin() {
   }
 }
 
-export async function apiStaffSession(role: "super_admin" | "compliance" | "teller") {
+export async function apiStaffSession(role: "super_admin" | "compliance" | "teller", secret: string) {
   return request<{ ok: true; role: string }>("/api/staff/session", {
     method: "POST",
-    body: JSON.stringify({ role }),
+    body: JSON.stringify({ role, secret }),
   });
+}
+
+export async function apiStaffLogout() {
+  try {
+    await request("/api/staff/logout", { method: "POST" });
+  } catch {
+    /* Staff sign-out still leaves the browser without a privileged UI session. */
+  }
 }
 
 export async function apiStaffUsers() {
   return request<{ users: StaffBankingUser[] }>("/api/staff/users");
+}
+
+export async function apiStaffUserLedger(userId: string) {
+  return request<StaffLedgerSnapshot>(`/api/staff/users/${encodeURIComponent(userId)}/ledger`);
 }
 
 export async function apiSetCustomerPin(userId: string, pin: string) {
@@ -142,6 +204,12 @@ export async function apiLogout() {
     await request("/api/auth/logout", { method: "POST" });
   } catch {
     /* Offline sign-out still clears the local session. */
+  } finally {
+    try {
+      window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+    } catch {
+      /* Session storage may be unavailable. */
+    }
   }
 }
 
@@ -161,8 +229,11 @@ export async function apiPostOperation(operation: ApiOperation) {
       body: JSON.stringify(operation),
     });
     return data.ledger;
-  } catch {
-    return null;
+  } catch (error) {
+    // Only a network outage may fall back to the local sandbox. HTTP validation
+    // or authorization errors must reach the form instead of claiming success.
+    if (error instanceof TypeError) return null;
+    throw error;
   }
 }
 

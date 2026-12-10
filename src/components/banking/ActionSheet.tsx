@@ -151,7 +151,7 @@ export function ActionSheet({
   initialAccount: string;
   balance: (id: string) => number;
   depositedToday?: number;
-  onRecord: (operation: BankingOperation) => void;
+  onRecord: (operation: BankingOperation) => void | Promise<void>;
   onOpenZelle?: () => void;
   onClose: () => void;
 }) {
@@ -225,6 +225,17 @@ export function ActionSheet({
   const Icon = ACTION_ICONS[kind];
 
   useEffect(() => () => window.clearTimeout(submitTimer.current), []);
+
+  const finishRecording = async (operation: BankingOperation) => {
+    try {
+      await onRecord(operation);
+      setRecorded(operation);
+    } catch (recordError) {
+      setError(recordError instanceof Error ? recordError.message : "Unable to complete this sandbox transaction.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const sourceAcc = ACCOUNT_BY_ID[source];
   const destAcc = ACCOUNT_BY_ID[destination];
@@ -336,7 +347,7 @@ export function ActionSheet({
     if (kind === "message") return;
 
     if (submitting) return;
-    const reference = `BRV-${String(Math.floor(100000 + Math.random() * 900000))}`;
+    const reference = `BRV-${crypto.randomUUID()}`;
     const op: BankingOperation = {
       kind,
       sourceId: source,
@@ -351,16 +362,13 @@ export function ActionSheet({
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setSubmitting(true);
     if (reduced) {
-      onRecord(op);
-      setRecorded(op);
+      void finishRecording(op);
       return;
     }
-    setSubmitting(true);
     submitTimer.current = window.setTimeout(() => {
-      onRecord(op);
-      setSubmitting(false);
-      setRecorded(op);
+      void finishRecording(op);
     }, 380);
   };
 
@@ -394,7 +402,7 @@ export function ActionSheet({
             {recorded.frequency === "Monthly" ? " • Monthly recurring" : ""}
           </p>
           <BankNotice>
-            Your balance has been updated.
+            The sandbox ledger was updated. No real funds were moved or deposited.
           </BankNotice>
           <button className="bank-primary-button" onClick={onClose}>
             Done

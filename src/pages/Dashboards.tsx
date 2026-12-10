@@ -38,8 +38,10 @@ import {
   MapPin,
   Menu,
   MessageSquarePlus,
+  MoreHorizontal,
   NotebookPen,
   PiggyBank,
+  Plus,
   ScanLine,
   ShieldAlert as ShieldAlertIcon,
   RefreshCw,
@@ -134,10 +136,11 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
+import { apiGetLedger, apiHasAccessToken, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
+import "../styles/dark-mode.css";
 
 export { DASHBOARD_TYPES };
 export type { DashboardType };
@@ -195,14 +198,14 @@ function AccountCarousel({
   balance,
   hidden,
   onOpen,
-  onViewAll,
+  onAddAccount,
   onChange,
 }: {
   accounts: Account[];
   balance: (id: string) => number;
   hidden: boolean;
   onOpen: (account: Account) => void;
-  onViewAll: () => void;
+  onAddAccount: () => void;
   onChange: (id: string) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
@@ -228,7 +231,7 @@ function AccountCarousel({
         onScroll={() => {
           if (!track.current) return;
           const width =
-            (track.current.children[0] as HTMLElement).offsetWidth + 9;
+            (track.current.children[0] as HTMLElement).offsetWidth + 8;
           const next = Math.min(
             accounts.length - 1,
             Math.round(track.current.scrollLeft / width),
@@ -249,6 +252,10 @@ function AccountCarousel({
             onOpen={() => onOpen(account)}
           />
         ))}
+        <button type="button" className="bank-account-card bank-add-account-card" aria-label="Add a linked account" onClick={onAddAccount}>
+          <Plus size={18} />
+          <span>Add an account</span>
+        </button>
       </div>
       <div className="bank-carousel-controls">
         <div className="bank-carousel-pagination">
@@ -278,9 +285,6 @@ function AccountCarousel({
             <ChevronRight size={21} />
           </button>
         </div>
-        <button className="bank-view-all" onClick={onViewAll}>
-          View all
-        </button>
       </div>
     </>
   );
@@ -666,6 +670,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [sessionLocked, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
   );
+  useEffect(() => {
+    if (authSession.signedIn && !apiHasAccessToken()) {
+      setAuthSession(EMPTY_SESSION);
+      navigate("/login", { replace: true });
+    }
+  }, []);
   const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
     "bravera-mobile-zelle-enroll",
     DEFAULT_ZELLE_ENROLLMENT,
@@ -854,7 +864,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
   // - deposit -> external payee: -source
   // - deposit mobile check: +source
-  const recordOperation = (operation: BankingOperation) => {
+  const recordOperation = async (operation: BankingOperation) => {
     const {
       kind,
       sourceId,
@@ -1008,9 +1018,17 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
     setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
     setTxGen((g) => g + 1);
-    void apiPostOperation(operation).then((remote) => {
+    try {
+      const remote = await apiPostOperation(operation);
       if (remote) setLedger(remote);
-    });
+    } catch (operationError) {
+      const persisted = await apiGetLedger();
+      setLedger(persisted || ledger);
+      setScheduled((current) => current.filter((item) => item.reference !== reference));
+      setRecentTxIds((current) => current.filter((transactionId) => transactionId !== id && transactionId !== `${id}-credit`));
+      setTxGen((current) => current + 1);
+      throw operationError;
+    }
   };
 
   const recordZelleSend = (payload: ZelleSendPayload) => {
@@ -1275,6 +1293,11 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       if (message.toLowerCase().includes("incorrect")) return false;
+      if (message.toLowerCase().includes("sign in first")) {
+        setAuthSession(EMPTY_SESSION);
+        navigate("/login", { replace: true });
+        throw new Error("Your previous sign-in session expired. Sign in once more to continue.");
+      }
       throw err;
     }
   };
@@ -1632,44 +1655,55 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   <div className="bank-dashboard-topbar">
                     <div className="bank-topbar-cluster">
                       <button
+                        className="bank-icon-button"
+                        aria-label="Open account menu"
+                        onClick={() => setSheet("menu")}
+                      >
+                        <Menu size={23} strokeWidth={2.2} />
+                      </button>
+                      <span className="bank-demo-pill" aria-label="Demo mode. No real payments are connected." title="No real payments are connected">Demo mode</span>
+                      {sessionLocked && <span className="bank-card-alert-pill">Session locked</span>}
+                      {activeCardFrozen && <span className="bank-card-alert-pill">Card locked</span>}
+                    </div>
+                    <div className="bank-topbar-cluster bank-topbar-tools">
+                      <button
                         type="button"
                         className="bank-icon-button bank-bell"
                         aria-label={`Alerts${notifications.length ? `, ${notifications.length} unread` : ""}`}
                         onClick={() => setSheet("notifications")}
                       >
-                        <BellRing size={21} strokeWidth={2.1} />
+                        <BellRing size={19} strokeWidth={1.9} />
                         {notifications.length > 0 && (
                           <span className="bank-bell-badge">{notifications.length}</span>
                         )}
                       </button>
                       <button
-                        className="bank-icon-button"
-                        aria-label="Open account menu"
-                        onClick={() => setSheet("menu")}
+                        className="bank-profile-button"
+                        onClick={() => {
+                          setNameDraft(firstName);
+                          setSheet("profile");
+                        }}
+                        aria-label="Open profile"
                       >
-                        <Menu size={23} strokeWidth={2.5} />
+                        <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
                       </button>
                     </div>
-                    <span className="bank-status-label">
-                      {sessionLocked ? "Session locked • " : ""}{activeCardFrozen ? "Card frozen • " : ""}Online banking
-                    </span>
                   </div>
                   <div className="bank-greeting">
                     <h1>Hi, {firstName}</h1>
-                    <button
-                      onClick={() => {
-                        setNameDraft(firstName);
-                        setSheet("profile");
-                      }}
-                      aria-label="Open profile"
-                    >
-                      <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
-                    </button>
                   </div>
                   <SectionHeading
                     title="Accounts"
-                    onMore={() => setSheet("options")}
-                    label="Account options"
+                    extra={
+                      <>
+                        <button type="button" className="bank-view-all-inline" onClick={() => go("accounts")}>
+                          View all
+                        </button>
+                        <button type="button" className="bank-icon-button" aria-label="Account options" onClick={() => setSheet("options")}>
+                          <MoreHorizontal size={20} />
+                        </button>
+                      </>
+                    }
                   />
                   <AccountCarousel
                     key={type}
@@ -1677,7 +1711,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                     balance={balance}
                     hidden={hideBalances}
                     onOpen={openAccount}
-                    onViewAll={() => go("accounts")}
+                    onAddAccount={() => setSheet("linked")}
                     onChange={setActiveAccount}
                   />
                   <div className="bank-quick-actions">
@@ -1690,7 +1724,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                       ] as const
                     ).map(([action, title, Icon]) => (
                       <button key={action} onClick={() => setSheet(action)}>
-                        <Icon size={31} strokeWidth={1.7} />
+                        <Icon size={24} strokeWidth={1.7} />
                         <span>{title}</span>
                       </button>
                     ))}

@@ -1,5 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -149,7 +149,9 @@ let cache = load();
 
 function persist() {
   mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(STORE_PATH, JSON.stringify(cache, null, 2));
+  const temporaryPath = `${STORE_PATH}.tmp`;
+  writeFileSync(temporaryPath, JSON.stringify(cache, null, 2), { mode: 0o600 });
+  renameSync(temporaryPath, STORE_PATH);
 }
 
 persist();
@@ -188,6 +190,14 @@ export function setUserPin(userId: string, pin: string) {
   return { user };
 }
 
+export function assignTemporaryPinIfMissing(user: BankUser) {
+  if (userHasPin(user)) return null;
+  const initialPin = randomInt(0, 10_000).toString().padStart(4, "0");
+  Object.assign(user, createPinRecord(initialPin));
+  persist();
+  return initialPin;
+}
+
 export function findUserByLogin(userId: string) {
   const needle = userId.trim().toLowerCase();
   return cache.users.find(
@@ -205,10 +215,13 @@ export function createUser(input: {
   const existing = findUserByLogin(input.userId) || findUserByLogin(input.email);
   if (existing) return { error: "That user ID or email is already in use." as const };
   const password = createPasswordRecord(input.password);
+  const initialPin = randomInt(0, 10_000).toString().padStart(4, "0");
+  const pin = createPinRecord(initialPin);
   const user: BankUser = {
     id: `user-${randomBytes(8).toString("hex")}`,
     userId: input.userId.trim().toLowerCase(),
     ...password,
+    ...pin,
     first: input.first.trim(),
     last: input.last.trim(),
     email: input.email.trim().toLowerCase(),
@@ -217,7 +230,7 @@ export function createUser(input: {
   cache.users.push(user);
   cache.ledgers[user.userId] = { adjustments: {}, transactions: [] };
   persist();
-  return { user };
+  return { user, initialPin };
 }
 
 export function createSession(userId: string) {
@@ -228,9 +241,9 @@ export function createSession(userId: string) {
     expiresAt: Date.now() + SESSION_MS,
     pinVerified: false,
   };
-  cache.sessions = cache.sessions.filter(
-    (session) => session.expiresAt > Date.now() && session.userId !== userId,
-  );
+  // Preserve other active sessions for this user (multiple tabs/devices are valid).
+  // Expire stale sessions, but do not silently revoke a browser's session on each login.
+  cache.sessions = cache.sessions.filter((session) => session.expiresAt > Date.now());
   cache.sessions.push(record);
   persist();
   return record;

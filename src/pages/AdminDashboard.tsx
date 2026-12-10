@@ -17,14 +17,15 @@ import {
   type AmlFlag, type AdminRole, type AuditEntry, type Customer, type LimitConfig,
   type LimitKey,
 } from "../data/admin";
-import { apiSetCustomerPin, apiStaffSession, apiStaffUsers, type StaffBankingUser } from "../utils/api";
+import { apiSetCustomerPin, apiStaffLogout, apiStaffSession, apiStaffUserLedger, apiStaffUsers, type StaffBankingUser, type StaffLedgerSnapshot } from "../utils/api";
 import "../styles/admin.css";
 
-type AdminTab = "overview" | "customers" | "monitoring" | "limits" | "audit";
+type AdminTab = "overview" | "customers" | "accounts" | "monitoring" | "limits" | "audit";
 
 const TABS: { id: AdminTab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "customers", label: "Customers", icon: Users },
+  { id: "accounts", label: "Accounts & ledger", icon: Landmark },
   { id: "monitoring", label: "Transaction monitoring", icon: ShieldAlert },
   { id: "limits", label: "Limits & fees", icon: SlidersIcon },
   { id: "audit", label: "Audit log", icon: FileClock },
@@ -66,6 +67,13 @@ export function AdminDashboard() {
   const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [bankingUsers, setBankingUsers] = useState<StaffBankingUser[]>([]);
+  const [ledgerUserId, setLedgerUserId] = useState("");
+  const [staffLedger, setStaffLedger] = useState<StaffLedgerSnapshot | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState("");
+  const [staffSecret, setStaffSecret] = useState("");
+  const [staffAuthSecret, setStaffAuthSecret] = useState("");
+  const [staffAuthenticated, setStaffAuthenticated] = useState(false);
 
   const balance = (id: string) => ACCOUNT_BY_ID[id]?.balance ?? 0;
   const summary = useMemo(() => portfolioSummary(Object.values(ACCOUNT_BY_ID), balance), []);
@@ -85,15 +93,63 @@ export function AdminDashboard() {
   }, [toast]);
 
   useEffect(() => {
-    void apiStaffSession(role).catch(() => {});
-  }, [role]);
+    setStaffAuthenticated(false);
+    if (!staffAuthSecret) return;
+    let active = true;
+    void apiStaffSession(role, staffAuthSecret)
+      .then(() => {
+        if (!active) return;
+        setStaffAuthenticated(true);
+        if (role === "super_admin") {
+          void apiStaffUsers().then((data) => {
+            if (active) {
+              setBankingUsers(data.users);
+              setLedgerUserId((current) =>
+                data.users.some((user) => user.userId === current)
+                  ? current
+                  : data.users[0]?.userId || "",
+              );
+            }
+          }).catch((error: unknown) => {
+            if (active) setToast(error instanceof Error ? error.message : "Could not load staff users.");
+          });
+        } else {
+          setBankingUsers([]);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setBankingUsers([]);
+          setToast(error instanceof Error ? error.message : "Staff sign-in failed.");
+        }
+      });
+    return () => { active = false; };
+  }, [role, staffAuthSecret]);
 
   useEffect(() => {
-    if (role !== "super_admin") return;
-    void apiStaffUsers()
-      .then((data) => setBankingUsers(data.users))
-      .catch(() => {});
-  }, [role]);
+    if (tab !== "accounts" || role !== "super_admin" || !staffAuthenticated || !ledgerUserId) {
+      setStaffLedger(null);
+      setLedgerError("");
+      return;
+    }
+    let active = true;
+    setLedgerLoading(true);
+    setLedgerError("");
+    void apiStaffUserLedger(ledgerUserId)
+      .then((snapshot) => {
+        if (active) setStaffLedger(snapshot);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setStaffLedger(null);
+          setLedgerError(error instanceof Error ? error.message : "Could not load this sandbox ledger.");
+        }
+      })
+      .finally(() => {
+        if (active) setLedgerLoading(false);
+      });
+    return () => { active = false; };
+  }, [tab, role, staffAuthenticated, ledgerUserId]);
 
   const can = (cap: string) => roleCan(role, cap);
   const deny = (cap: string) => {
@@ -259,12 +315,37 @@ export function AdminDashboard() {
           <div className="adm-header-actions">
             <label className="adm-role-control" htmlFor="adm-role-select">
               <span>Acting as</span>
-              <select id="adm-role-select" value={role} onChange={(e) => { setRole(e.target.value as AdminRole); setToast(`Now acting as ${ROLE_LABELS[e.target.value as AdminRole]}.`); }}>
+              <select id="adm-role-select" value={role} onChange={(e) => {
+                const nextRole = e.target.value as AdminRole;
+                void apiStaffLogout();
+                setRole(nextRole);
+                setStaffSecret("");
+                setStaffAuthSecret("");
+                setStaffAuthenticated(false);
+                setBankingUsers([]);
+                setLedgerUserId("");
+                setStaffLedger(null);
+                setToast(`Select the ${ROLE_LABELS[nextRole]} staff key to authenticate.`);
+              }}>
                 {(Object.keys(ROLE_LABELS) as AdminRole[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
               </select>
             </label>
+            <label className="adm-role-control" htmlFor="adm-staff-key">
+              <span>Staff key {staffAuthenticated ? "✓" : ""}</span>
+              <input id="adm-staff-key" type="password" value={staffSecret} onChange={(e) => setStaffSecret(e.target.value)} autoComplete="current-password" placeholder="Configured server key" />
+            </label>
+            <button type="button" className="adm-sign-out" disabled={!staffSecret} onClick={() => setStaffAuthSecret(staffSecret)}>Verify</button>
             <Link className="adm-customer-view" to="/dashboards/checking"><Eye size={14} /> Customer view</Link>
-            <button type="button" className="adm-sign-out" onClick={() => { window.location.hash = "#/"; }}>Sign out</button>
+            <button type="button" className="adm-sign-out" onClick={() => {
+              void apiStaffLogout();
+              setStaffAuthSecret("");
+              setStaffSecret("");
+              setStaffAuthenticated(false);
+              setBankingUsers([]);
+              setLedgerUserId("");
+              setStaffLedger(null);
+              window.location.hash = "#/";
+            }}>Sign out</button>
           </div>
         </div>
       </header>
@@ -376,6 +457,92 @@ export function AdminDashboard() {
               </table>
             </div>
             {!customers.length && <div className="adm-empty"><Users size={28} /><h2>No matches</h2><p>Try a different name, city or email.</p></div>}
+          </div>
+        )}
+
+        {/* ---------------- Accounts & Ledger (read-only sandbox inspector) ---------------- */}
+        {tab === "accounts" && (
+          <div className="adm-body">
+            <div className="adm-ledger-toolbar">
+              <label htmlFor="adm-ledger-customer">Sandbox customer</label>
+              <select
+                id="adm-ledger-customer"
+                value={ledgerUserId}
+                disabled={!staffAuthenticated || role !== "super_admin" || bankingUsers.length === 0}
+                onChange={(event) => setLedgerUserId(event.target.value)}
+              >
+                {bankingUsers.map((user) => (
+                  <option key={user.userId} value={user.userId}>
+                    {user.first} {user.last} · {user.userId}
+                  </option>
+                ))}
+              </select>
+              <span className="adm-sandbox-stamp">Read only · Simulated data · No live rails</span>
+            </div>
+            {role !== "super_admin" || !staffAuthenticated ? (
+              <div className="adm-callout adm-callout-warn" role="status">
+                <Lock size={16} />
+                <div><strong>Super Admin access required</strong><p>Authenticate with the configured Super Admin key to inspect persisted demo ledgers.</p></div>
+              </div>
+            ) : ledgerLoading ? (
+              <div className="adm-empty" role="status"><Activity size={24} /><h2>Loading sandbox ledger</h2><p>Reading the selected demo customer’s saved records.</p></div>
+            ) : ledgerError ? (
+              <div className="adm-callout adm-callout-warn" role="alert"><AlertTriangle size={16} /><div><strong>Ledger unavailable</strong><p>{ledgerError}</p></div></div>
+            ) : staffLedger ? (
+              <>
+                <div className="adm-kpis">
+                  <div className="adm-kpi"><Landmark size={17} /><span className="adm-kpi-label">Demo accounts</span><span className="adm-kpi-value">{staffLedger.accounts.length}</span><span className="adm-kpi-sub">{staffLedger.user.first} {staffLedger.user.last}</span></div>
+                  <div className="adm-kpi"><Activity size={17} /><span className="adm-kpi-label">Ledger entries</span><span className="adm-kpi-value">{staffLedger.transactionCount}</span><span className="adm-kpi-sub">Persisted simulator transactions</span></div>
+                  <div className="adm-kpi"><ShieldAlert size={17} /><span className="adm-kpi-label">PIN status</span><span className="adm-kpi-value">{staffLedger.user.hasPin ? "Set" : "Not set"}</span><span className="adm-kpi-sub">PIN value is never shown</span></div>
+                </div>
+                <div className="adm-grid-2">
+                  <section className="adm-panel">
+                    <header className="adm-panel-head"><h2>Accounts</h2><span className="adm-badge adm-badge-low">Read only</span></header>
+                    <div className="adm-table-wrap adm-ledger-table-wrap">
+                      <table className="adm-table">
+                        <thead><tr><th>Account</th><th>Type</th><th>Number</th><th>Balance</th></tr></thead>
+                        <tbody>
+                          {staffLedger.accounts.map((account) => (
+                            <tr key={account.id}>
+                              <td><strong>{account.name}</strong></td>
+                              <td>{account.kind}</td>
+                              <td className="adm-mono">••{account.last4}</td>
+                              <td className="adm-mono">{money(account.balance)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                  <section className="adm-panel">
+                    <header className="adm-panel-head"><h2>Recent ledger entries</h2><span className="adm-count">{staffLedger.transactionCount} total</span></header>
+                    {staffLedger.transactions.length ? (
+                      <div className="adm-table-wrap adm-ledger-table-wrap">
+                        <table className="adm-table">
+                          <thead><tr><th>Date</th><th>Transaction</th><th>Account</th><th>Amount</th></tr></thead>
+                          <tbody>
+                            {staffLedger.transactions.map((transaction) => (
+                              <tr key={transaction.id}>
+                                <td className="adm-mono">{transaction.date}</td>
+                                <td><strong>{transaction.name}</strong><small className="adm-ledger-description">{transaction.description}</small></td>
+                                <td>{staffLedger.accounts.find((account) => account.id === transaction.accountId)?.name || transaction.accountId}</td>
+                                <td className={`adm-mono ${transaction.amount < 0 ? "adm-neg" : "adm-pos"}`}>{money(transaction.amount)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div className="adm-empty"><Activity size={24} /><h2>No ledger activity yet</h2><p>This sandbox customer has no persisted transaction entries.</p></div>
+                    )}
+                    {staffLedger.transactionCount > staffLedger.transactions.length && <p className="adm-note">Showing the {staffLedger.transactions.length} most recent of {staffLedger.transactionCount} entries. More ledger search and export controls are planned for a later phase.</p>}
+                  </section>
+                </div>
+                <p className="adm-note">These account balances and transaction entries are simulated sample data. This screen cannot post, edit, or settle transactions.</p>
+              </>
+            ) : (
+              <div className="adm-empty"><Users size={24} /><h2>No sandbox customers available</h2><p>Create a demo customer account before inspecting a ledger.</p></div>
+            )}
           </div>
         )}
 
