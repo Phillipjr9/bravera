@@ -87,6 +87,16 @@ try {
       )
     `;
 
+    // Existing deployments may have transactions tables created by earlier schema
+    // versions. CREATE TABLE IF NOT EXISTS does not add newly introduced columns.
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS description text`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS category text`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'Posted'`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS method text`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS reference text`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}'::jsonb`;
+    await tx`ALTER TABLE transactions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`;
+
     await tx`
       CREATE TABLE IF NOT EXISTS scheduled_operations (
         id text PRIMARY KEY,
@@ -228,6 +238,14 @@ try {
         occurred_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+
+    // Keep older audit tables compatible with the fields queried by the staff console.
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS actor text NOT NULL DEFAULT 'system'`;
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'system'`;
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS action text NOT NULL DEFAULT 'Legacy audit event'`;
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS target text`;
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS detail text`;
+    await tx`ALTER TABLE audit_entries ADD COLUMN IF NOT EXISTS occurred_at timestamptz NOT NULL DEFAULT now()`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS monitoring_cases (
