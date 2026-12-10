@@ -7,7 +7,8 @@ import { IMG } from "../data/media";
 import {
   ARTICLE_BY_SLUG, ARTICLES, CITIES, CITY_BY_SLUG, PAGE_BY_SLUG, PAGES, type PageDef,
 } from "../data/site";
-import { DashboardPage, DASHBOARD_TYPES, type DashboardType } from "./Dashboards";
+import { DASHBOARD_TYPES, type DashboardType } from "./Dashboards";
+import { CustomerDashboard as DashboardPage } from "./CustomerDashboard";
 import { ZellePage } from "./ZellePage";
 import { CardSecurityPage, PersonalCreditCardsPage } from "./CardPages";
 import { AdminDashboard } from "./AdminDashboard";

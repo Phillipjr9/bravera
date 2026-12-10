@@ -391,10 +391,10 @@ export function GivingSavingsSheet({
                 anonymous: true,
                 recurring: false,
               });
-              onNotify(`Simulated a purchase round-up: ${money(saved)} to savings, ${money(Math.max(GIVING_MIN_DONATION, donated))} to ${charity.name}.`);
+              onNotify(`Purchase round-up: ${money(saved)} to savings, ${money(Math.max(GIVING_MIN_DONATION, donated))} to ${charity.name}.`);
             }}
           >
-            <Sparkles size={16} /> Simulate a round-up purchase
+            <Sparkles size={16} /> Try a round-up purchase
           </button>
           {donations.length > 0 && (
             <div className="bank-give-history">
@@ -944,10 +944,31 @@ export function LinkedAccountsSheet({
   accounts: Account[];
   balance: (id: string) => number;
   onRemove: (id: string) => void;
-  onAdd: () => void;
+  onAdd: (institution: ExternalInstitution) => void;
   onNotify: (m: string) => void;
 }) {
   const nw = netWorth(accounts, balance, institutions);
+  const [showAdd, setShowAdd] = useState(false);
+  const [institutionName, setInstitutionName] = useState("");
+  const [institutionType, setInstitutionType] = useState<ExternalInstitution["type"]>("bank");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [routingNumber, setRoutingNumber] = useState("");
+  const [reportedBalance, setReportedBalance] = useState("");
+  const [formError, setFormError] = useState("");
+  const addInstitution = (event: FormEvent) => {
+    event.preventDefault();
+    const accountDigits = accountNumber.replace(/\D/g, "");
+    const routingDigits = routingNumber.replace(/\D/g, "");
+    const value = Number(reportedBalance);
+    const routingError = validateRoutingNumber(routingDigits);
+    if (!institutionName.trim() || accountDigits.length < 4 || accountDigits.length > 17 || routingError || !Number.isFinite(value) || value < 0) {
+      setFormError(routingError || "Enter an institution, a 4–17 digit account number, and a valid balance.");
+      return;
+    }
+    onAdd({ id: `ext-${crypto.randomUUID()}`, name: institutionName.trim().slice(0, 60), type: institutionType, maskedAccount: `••${accountDigits.slice(-4)}`, maskedRoutingNumber: `•••••${routingDigits.slice(-4)}`, balance: Math.round(value * 100) / 100, asOf: new Date().toISOString().slice(0, 10), logoColor: "#4a5d7a" });
+    setInstitutionName(""); setAccountNumber(""); setRoutingNumber(""); setReportedBalance(""); setShowAdd(false); setFormError("");
+    onNotify("Account details validated; full account and routing numbers were discarded. Only masked digits are kept in this browser.");
+  };
   return (
     <div className="bank-aggregate">
       <div className="bank-rewards-hero bank-nw">
@@ -969,7 +990,7 @@ export function LinkedAccountsSheet({
           <span className="bank-ext-logo" style={{ background: i.logoColor }}>{i.name.slice(0, 1)}</span>
           <span className="bank-ext-info">
             <strong>{i.name}</strong>
-            <small>{i.type} • {i.maskedAccount} • updated {i.asOf}</small>
+            <small>{i.type} • acct {i.maskedAccount}{i.maskedRoutingNumber ? ` • routing ${i.maskedRoutingNumber}` : ""} • entered {i.asOf}</small>
           </span>
           <span className={`bank-ext-bal ${["bank", "investment"].includes(i.type) ? "bank-credit" : ""}`}>
             {money(i.balance)}
@@ -979,10 +1000,27 @@ export function LinkedAccountsSheet({
           </button>
         </div>
       ))}
-      <button type="button" className="bank-secondary-button" onClick={onAdd}>
-        <Link2 size={16} /> Link another institution
+      <button type="button" className="bank-secondary-button" onClick={() => setShowAdd((open) => !open)}>
+        <Link2 size={16} /> Add an institution
       </button>
-      <BankNotice>Balances are refreshed at sign-in.</BankNotice>
+      {showAdd && <form className="bank-form" onSubmit={addInstitution}>
+        <p className="bank-form-intro">Enter account details to validate the routing number and add a manually reported balance. Full numbers are discarded immediately after validation; do not enter online banking credentials.</p>
+        <label htmlFor="linked-name">Institution or account name</label>
+        <input id="linked-name" value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} maxLength={60} required placeholder="e.g. Community Credit Union" />
+        <label htmlFor="linked-type">Account type</label>
+        <select id="linked-type" value={institutionType} onChange={(e) => setInstitutionType(e.target.value as ExternalInstitution["type"])}>
+          {(["bank", "credit", "loan", "investment", "card"] as const).map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}
+        </select>
+        <label htmlFor="linked-account-number">Full account number</label>
+        <input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={17} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 17))} required placeholder="Enter account number" />
+        <label htmlFor="linked-routing-number">9-digit routing number</label>
+        <input id="linked-routing-number" inputMode="numeric" autoComplete="off" pattern="[0-9]{9}" maxLength={9} value={routingNumber} onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, "").slice(0, 9))} required placeholder="Enter routing number" />
+        <label htmlFor="linked-balance">Reported balance</label>
+        <input id="linked-balance" type="number" min="0" step="0.01" value={reportedBalance} onChange={(e) => setReportedBalance(e.target.value)} required placeholder="0.00" />
+        {formError && <p role="alert" className="bank-error">{formError}</p>}
+        <button className="bank-primary-button" type="submit">Add to net worth</button>
+      </form>}
+      <BankNotice>Manually entered balances only; this is not a live account connection or balance refresh.</BankNotice>
     </div>
   );
 }
@@ -1160,7 +1198,7 @@ export function ScheduledSheet({
   const upcoming = [...items].sort((a, b) => nextOccurrence(a.frequency, a.startDate).localeCompare(nextOccurrence(b.frequency, b.startDate)));
   return (
     <div className="bank-scheduled">
-      <p className="bank-form-intro">Recurring transfers and payments run on their schedule. Cancel anytime before the next occurrence.</p>
+      <p className="bank-form-intro">Recurring transfers and payments are saved as scheduled instructions. Run an occurrence now or cancel the series; automatic date-based execution is not connected.</p>
       {!upcoming.length && (
         <div className="bank-empty-state">
           <CalendarClock size={30} />

@@ -25,6 +25,7 @@ export type Account = {
   balanceLabel: string;
   description: string;
   canSpend?: boolean;
+  isLocked?: boolean;
   apy?: string;
   apr?: string;
   creditLimit?: number;
@@ -1324,6 +1325,7 @@ export type ExternalInstitution = {
   name: string;
   type: "bank" | "credit" | "loan" | "investment" | "card";
   maskedAccount: string;
+  maskedRoutingNumber?: string;
   balance: number;
   asOf: string;
   logoColor: string;

@@ -134,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -589,9 +589,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   ].includes(requestedView)
     ? (requestedView as View)
     : "home";
-  const accountIds = ACCOUNT_GROUPS[type];
-  const account =
-    ACCOUNT_BY_ID[params.get("account") || ""] || ACCOUNT_BY_ID[accountIds[0]];
+  const [remoteAccounts, setRemoteAccounts] = useState<Account[] | null>(null);
+  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled && result?.accounts?.length) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); }); return () => { cancelled = true; }; }, []);
+  useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
+  const accountMap = useMemo(() => remoteAccounts ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts]);
+  const accountIds = remoteAccounts ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const visibleAccountIds = accountIds.length ? accountIds : remoteAccounts ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
   const [ledger, setLedger] = useLocalStore(
     "bravera-mobile-ledger",
     EMPTY_LEDGER,
@@ -642,7 +646,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     { id: "goal-1", name: "Emergency fund", accountId: "savings", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
   ]);
   const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
-  const [depositSwitch, setDepositSwitch] = useLocalStore<BillSwitchItem | null>("bravera-mobile-switch-deposit", null);
+  const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
   const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", DEFAULT_TAX_DOCS);
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
@@ -690,13 +694,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activityFilter, setActivityFilter] = useState("all");
-  const [activeAccount, setActiveAccount] = useState(accountIds[0]);
+  const [activeAccount, setActiveAccount] = useState(visibleAccountIds[0]);
   const [prefersDark, setPrefersDark] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
   const [nameDraft, setNameDraft] = useState(firstName);
   const [showFullAcct, setShowFullAcct] = useState(false);
-  const [statementAcctId, setStatementAcctId] = useState(accountIds[0]);
+  const [statementAcctId, setStatementAcctId] = useState(visibleAccountIds[0]);
   const [statementPeriod, setStatementPeriod] = useState("2024-11");
   const [txLoading, setTxLoading] = useState(false);
   const [txGen, setTxGen] = useState(0);
@@ -743,7 +747,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     Math.max(
       0,
       Math.round(
-        (ACCOUNT_BY_ID[id].balance + (ledger.adjustments[id] || 0)) * 100,
+        (accountMap[id].balance + (ledger.adjustments[id] || 0)) * 100,
       ) / 100,
     );
 
@@ -758,9 +762,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   useEffect(() => {
     document.title = `${ACCOUNT_LABELS[type]} | Bravera Mobile Banking`;
-    setActiveAccount(ACCOUNT_GROUPS[type][0]);
-    setStatementAcctId(ACCOUNT_GROUPS[type][0]);
-  }, [type]);
+    const firstAccountId = remoteAccounts?.find((item) => item.type === type)?.id || ACCOUNT_GROUPS[type][0];
+    setActiveAccount(firstAccountId);
+    setStatementAcctId(firstAccountId);
+  }, [type, remoteAccounts]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -848,13 +853,16 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
   };
 
-  // Real double-entry accounting:
+  // Simulated ledger adjustments:
   // - deposit -> deposit: -source, +destination
   // - deposit -> credit/loan (Pay or Transfer): -source, -destination (reduces liability balance!), posts on BOTH accounts
   // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
   // - deposit -> external payee: -source
   // - deposit mobile check: +source
   const recordOperation = (operation: BankingOperation) => {
+    const previousLedger = ledger;
+    const previousScheduled = scheduled;
+    const previousRecentTxIds = recentTxIds;
     const {
       kind,
       sourceId,
@@ -867,8 +875,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     } = operation;
     const now = new Date().toISOString().slice(0, 10);
     const id = `txn-${crypto.randomUUID()}`;
-    const src = ACCOUNT_BY_ID[sourceId];
-    const dest = destinationId ? ACCOUNT_BY_ID[destinationId] : undefined;
+    const src = accountMap[sourceId];
+    const dest = destinationId ? accountMap[destinationId] : undefined;
     const freqSuffix = frequency === "Monthly" ? " (MONTHLY)" : frequency === "Weekly" ? " (WEEKLY)" : "";
     const memoNote = memo ? ` • ${memo}` : "";
 
@@ -1009,7 +1017,14 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
     setTxGen((g) => g + 1);
     void apiPostOperation(operation).then((remote) => {
-      if (remote) setLedger(remote);
+      setLedger(remote.ledger);
+      if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
+    }).catch((error: unknown) => {
+      setLedger(previousLedger);
+      setScheduled(previousScheduled);
+      setRecentTxIds(previousRecentTxIds);
+      setTxGen((value) => value + 1);
+      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
     });
   };
 
@@ -1188,7 +1203,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       if (t.date < window) continue;
       if (appSettings.depositAlerts && t.amount > 0 && (t.category === "Deposit" || t.name.includes("DEPOSIT")))
         push(`dep-${t.id}`, "deposit", "Deposit received",
-          `${money(t.amount)} credited to ${ACCOUNT_BY_ID[t.accountId]?.name ?? "your account"} — ${t.name}.`, t.date);
+          `${money(t.amount)} credited to ${accountMap[t.accountId]?.name ?? "your account"} — ${t.name}.`, t.date);
       if (appSettings.largePurchaseAlert && t.amount <= -appSettings.largePurchaseThreshold)
         push(`buy-${t.id}`, "purchase", "Large purchase alert",
           `${money(Math.abs(t.amount))} at ${t.name} exceeded your ${money(appSettings.largePurchaseThreshold)} threshold.`, t.date);
@@ -1258,13 +1273,21 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       frequency: item.frequency,
     });
     setScheduled((cur) =>
-      cur.map((s) => (s.id === item.id ? { ...s, startDate: nextOccurrence(s.frequency, s.startDate) } : s)),
+      cur.map((s) => (s.reference === item.reference ? { ...s, startDate: nextOccurrence(item.frequency, item.startDate) } : s)),
     );
     setToast(`${money(item.amount)} ${item.kind} completed. Next: ${nextOccurrence(item.frequency, item.startDate)}.`);
   };
-  const cancelScheduled = (id: string) => {
-    setScheduled((cur) => cur.filter((s) => s.id !== id));
-    setToast("Recurring series cancelled.");
+  const cancelScheduled = async (id: string) => {
+    try {
+      await apiCancelScheduled(id);
+      setScheduled((cur) => cur.filter((s) => s.id !== id));
+      setToast("Recurring instruction cancelled.");
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("not found")) {
+        setScheduled((cur) => cur.filter((s) => s.id !== id));
+        setToast("Recurring instruction cancelled.");
+      } else setToast(error instanceof Error ? error.message : "Unable to cancel this recurring instruction.");
+    }
   };
 
   const verifyPin = async (pin: string) => {
@@ -1368,7 +1391,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     {},
   );
   const overview = transactions
-    .filter((item) => accountIds.includes(item.accountId))
+    .filter((item) => visibleAccountIds.includes(item.accountId))
     .slice(0, 6);
 
   const activeInspectedId =
@@ -1382,7 +1405,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     <TransactionRow
       key={`${txGen}-${item.id}`}
       transaction={item}
-      account={ACCOUNT_BY_ID[item.accountId]}
+      account={accountMap[item.accountId]}
       note={notes[item.id]}
       attached={Boolean(attachments[item.id])}
       flagged={Boolean(flags[item.id])}
@@ -1395,7 +1418,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   );
 
   // Statement summary calculation
-  const statementAccount = ACCOUNT_BY_ID[statementAcctId] || account;
+  const statementAccount = accountMap[statementAcctId] || account;
   const statementTxs = transactions.filter(
     (t) =>
       t.accountId === statementAccount.id &&
@@ -1494,8 +1517,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
   };
 
-  const activeAccountObj = ACCOUNT_BY_ID[activeAccount] || account;
-  const focusedOverviewAccount = ACCOUNT_BY_ID[activeAccount] || account;
+  const activeAccountObj = accountMap[activeAccount] || account;
+  const focusedOverviewAccount = accountMap[activeAccount] || account;
   const infoAccount = view === "home" ? activeAccountObj : account;
   const activeCardId =
     view === "transactions" ? account.cardId : activeAccountObj.cardId;
@@ -1507,7 +1530,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     <TransactionDetails
       key={tx.id}
       transaction={tx}
-      account={ACCOUNT_BY_ID[tx.accountId]}
+      account={accountMap[tx.accountId]}
       allTransactions={transactions}
       embedded={embedded}
       onBack={() =>
@@ -1562,7 +1585,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
         <DesktopDashboard
           type={type}
           view={view}
-          accountIds={accountIds}
+          accountIds={visibleAccountIds}
           activeAccount={activeAccount}
           onSelectActiveAccount={setActiveAccount}
           account={account}
@@ -1673,7 +1696,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   />
                   <AccountCarousel
                     key={type}
-                    accounts={accountIds.map((id) => ACCOUNT_BY_ID[id])}
+                    accounts={visibleAccountIds.map((id) => accountMap[id]).filter(Boolean)}
                     balance={balance}
                     hidden={hideBalances}
                     onOpen={openAccount}
@@ -2308,6 +2331,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   {hideBalances ? "Hidden" : money(balance(infoAccount.id))}
                 </dd>
               </div>
+              {infoAccount.isLocked && <div><dt>Account status</dt><dd>Locked · Contact your account team</dd></div>}
               {infoAccount.pendingHold ? (
                 <div>
                   <dt>Current balance</dt>
@@ -2630,19 +2654,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               accounts={ACCOUNTS}
               balance={balance}
               onRemove={(id) => setInstitutions((cur) => cur.filter((i) => i.id !== id))}
-              onAdd={() => {
-                setInstitutions((cur) => [
-                  ...cur,
-                  {
-                    id: `ext-${crypto.randomUUID()}`,
-                    name: "Linked Institution", type: "bank" as const,
-                    maskedAccount: "\u2022\u2022" + String(1000 + Math.floor(Math.random() * 8999)),
-                    balance: Math.round(Math.random() * 800000) / 100,
-                    asOf: todayIso, logoColor: "#4a5d7a",
-                  },
-                ]);
-                setToast("Sample institution linked.");
-              }}
+              onAdd={(institution) => setInstitutions((cur) => [institution, ...cur])}
               onNotify={setToast}
             />
           </NativeSheet>
