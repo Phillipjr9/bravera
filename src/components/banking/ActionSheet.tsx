@@ -51,7 +51,7 @@ function SupportMessages() {
     [
       {
         id: "welcome",
-        text: "Welcome to Bravera support. How can we help you today?",
+        text: "Welcome to Bravera’s automated banking guide. Choose a topic or ask a question for step-by-step help.",
         from: "support",
       },
     ],
@@ -61,15 +61,28 @@ function SupportMessages() {
   const pushMessage = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
+    const query = trimmed.toLowerCase();
+    let reply = "I can help with common banking tasks. Tell me whether you need help with a card, payment, account access, travel, or checks. This automated guide does not send messages to a live support agent.";
+    if (/travel|trip|abroad|international/.test(query)) {
+      reply = "For a travel notice, open Cards, choose your card, then select Travel notice. Add your destination and travel dates before you leave. This automated guide can’t update the notice for you.";
+    } else if (/dispute|charge|transaction|fraud|unauthori[sz]ed/.test(query)) {
+      reply = "To report a charge, open Transactions and choose the transaction to start a dispute. If your card may be compromised, freeze it from Cards while you review the activity. This guide can’t file the dispute for you.";
+    } else if (/check|checks/.test(query)) {
+      reply = "To order checks, open Services and choose Order checks. Review the delivery address and account before confirming your order. This automated guide can’t submit an order.";
+    } else if (/login|log in|password|sign in|pin|access/.test(query)) {
+      reply = "For sign-in trouble, use Forgot password on the login screen. If you’re signed in but the session is locked, follow the on-screen PIN prompt. Never share your password or PIN in a message.";
+    } else if (/card|lost|stolen|freeze/.test(query)) {
+      reply = "For card controls, open Cards to freeze or unfreeze a card and review its status. If you suspect unauthorized use, freeze the card first and start a dispute for the charge.";
+    } else if (/transfer|payment|deposit|withdraw/.test(query)) {
+      reply = "For a payment or transfer, open the matching activity in Transactions to check its status. Pending items may take time to post; don’t submit the same payment again until you’ve checked its status.";
+    } else if (/balance|account/.test(query)) {
+      reply = "Your current balances and account details are available from Accounts after you sign in and complete PIN verification. For an account-specific issue, use the secure account-team chat.";
+    }
     const id = crypto.randomUUID();
     setMessages((items) => [
       ...items,
       { id, text: trimmed, from: "you" },
-      {
-        id: `${id}-reply`,
-        text: "Message received. For account support, call 1-877-483-6811 or use secure.bravera.bank.",
-        from: "support",
-      },
+      { id: `${id}-reply`, text: reply, from: "support" },
     ]);
   };
 
@@ -104,7 +117,7 @@ function SupportMessages() {
             className={`bank-message bank-message-${item.from}`}
             key={item.id}
           >
-            <small>{item.from === "you" ? "You" : "Bravera support"}</small>
+            <small>{item.from === "you" ? "You" : "Bravera automated guide"}</small>
             <p>{item.text}</p>
           </div>
         ))}
@@ -132,7 +145,7 @@ function SupportMessages() {
         </button>
       </form>
       <BankNotice>
-        Messages are sent to Bravera support.
+        Automated guidance only. Messages in this demo aren’t delivered to a support agent.
       </BankNotice>
     </>
   );
