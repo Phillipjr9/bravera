@@ -1068,9 +1068,11 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${'Amount cents: ' + cents + '; date: ' + date})`;
     return { id };
   });
-  if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
-  if (result.error === "before_open_date") return res.status(400).json({ error: "Transaction date cannot be before the account opening date." });
-  if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
+  if ("error" in result) {
+    if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
+    if (result.error === "before_open_date") return res.status(400).json({ error: "Transaction date cannot be before the account opening date." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
+  }
   return res.status(201).json({ ok: true, id: result.id });
 });
 
