@@ -1,2 +1,2 @@
-// Explicit Vercel function route for the staff API; delegates to the shared Express app.
+// Explicit Vercel function route; delegates to the shared Express API router.
 export { dispatchApi as default } from "../[...path].js";
