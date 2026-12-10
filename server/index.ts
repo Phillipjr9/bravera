@@ -30,7 +30,6 @@ import {
   type StaffRole,
 } from "./store.js";
 
-const PORT = Number(process.env.API_PORT || 3001);
 const app = express();
 const staffSql = process.env.DATABASE_URL
   ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5 })
