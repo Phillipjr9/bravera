@@ -5,3 +5,5 @@ playwright-report/
 artifacts/
 .DS_Store
 server/data/
+.vite/
+
