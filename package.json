@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173",
+    "dev": "vite --host 0.0.0.0 --port 5173",
     "dev:api": "tsx server/dev.ts",
     "dev:all": "concurrently -k -n api,web -c cyan,magenta \"npm run dev:api\" \"npm run dev\"",
     "build": "vite build",
-    "preview": "vite preview --host 127.0.0.1 --port 5173",
+    "preview": "vite preview --host 0.0.0.0 --port 5173",
     "db:migrate": "tsx server/database/migrate.ts"
   },
   "dependencies": {

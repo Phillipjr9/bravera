@@ -336,7 +336,7 @@ export function ZelleSheet({
             {ACCOUNT_BY_ID[enrollment.receiveAccountId]?.name}.
           </p>
           <BankNotice>
-            You can mark this demo payment as received from the Activity tab.
+            You can mark this payment as received from the Activity tab.
           </BankNotice>
           <button
             type="button"
@@ -541,7 +541,7 @@ export function ZelleSheet({
                         className="bank-chip"
                         onClick={() => onMarkRequestPaid(req.id)}
                       >
-                        Mark paid (demo)
+                        Mark as received
                       </button>
                       <button
                         type="button"

@@ -42,6 +42,8 @@ try {
       )
     `;
 
+    await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false`;
+
     await tx`
       CREATE TABLE IF NOT EXISTS accounts (
         id text PRIMARY KEY,
@@ -108,6 +110,21 @@ try {
     `;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS product_controls (
+        product_id text PRIMARY KEY,
+        daily_limit_cents bigint NOT NULL DEFAULT 0,
+        transfer_fee_cents bigint NOT NULL DEFAULT 0,
+        updated_by text,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`
+      INSERT INTO product_controls (product_id, daily_limit_cents, transfer_fee_cents)
+      VALUES ('checking', 500000, 0), ('savings', 250000, 0), ('business', 5000000, 0)
+      ON CONFLICT (product_id) DO NOTHING
+    `;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS staff_members (
         id text PRIMARY KEY,
         name text NOT NULL,
@@ -119,6 +136,19 @@ try {
         created_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+
+    await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by_staff_id text`;
+    await tx`
+      CREATE TABLE IF NOT EXISTS customer_staff_messages (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        staff_id text NOT NULL REFERENCES staff_members(id) ON DELETE CASCADE,
+        sender text NOT NULL CHECK (sender IN ('staff', 'customer')),
+        body text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`CREATE INDEX IF NOT EXISTS customer_staff_messages_thread_idx ON customer_staff_messages (user_id, created_at)`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS staff_sessions (

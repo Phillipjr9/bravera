@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { CustomerSupportChat } from "../components/CustomerSupportChat";
 import { apiSession, type ApiUser } from "../utils/api";
 import { DashboardPage, type DashboardType } from "./Dashboards";
 import "../styles/customer-dashboard.css";
 
 type Session = { signedIn: boolean; pinVerified: boolean; user: ApiUser | null };
 
-/** The banking interface below is a simulator and does not connect to a bank. */
+/** Customer banking experience backed by Bravera's account and transaction records. */
 export function CustomerDashboard({ type }: { type: DashboardType }) {
   const navigate = useNavigate();
   const [session, setSession] = useState<Session | null>(null);
@@ -44,5 +45,5 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
   }
   if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><div className="simulator-banner"><span><strong>Demo banking</strong> · Sample accounts and transactions. No real money moves.</span><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /></>;
+  return <><div className="simulator-banner"><span><strong>Bravera online banking</strong> · Account activity is managed by Bravera staff.</span><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
 }

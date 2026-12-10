@@ -134,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetLedger, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -589,9 +589,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   ].includes(requestedView)
     ? (requestedView as View)
     : "home";
-  const accountIds = ACCOUNT_GROUPS[type];
-  const account =
-    ACCOUNT_BY_ID[params.get("account") || ""] || ACCOUNT_BY_ID[accountIds[0]];
+  const [remoteAccounts, setRemoteAccounts] = useState<Account[] | null>(null);
+  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled && result?.accounts?.length) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); }); return () => { cancelled = true; }; }, []);
+  const accountMap = useMemo(() => remoteAccounts ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts]);
+  const accountIds = remoteAccounts ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const visibleAccountIds = accountIds.length ? accountIds : remoteAccounts ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
   const [ledger, setLedger] = useLocalStore(
     "bravera-mobile-ledger",
     EMPTY_LEDGER,
@@ -690,13 +693,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activityFilter, setActivityFilter] = useState("all");
-  const [activeAccount, setActiveAccount] = useState(accountIds[0]);
+  const [activeAccount, setActiveAccount] = useState(visibleAccountIds[0]);
   const [prefersDark, setPrefersDark] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
   const [nameDraft, setNameDraft] = useState(firstName);
   const [showFullAcct, setShowFullAcct] = useState(false);
-  const [statementAcctId, setStatementAcctId] = useState(accountIds[0]);
+  const [statementAcctId, setStatementAcctId] = useState(visibleAccountIds[0]);
   const [statementPeriod, setStatementPeriod] = useState("2024-11");
   const [txLoading, setTxLoading] = useState(false);
   const [txGen, setTxGen] = useState(0);
@@ -743,7 +746,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     Math.max(
       0,
       Math.round(
-        (ACCOUNT_BY_ID[id].balance + (ledger.adjustments[id] || 0)) * 100,
+        (accountMap[id].balance + (ledger.adjustments[id] || 0)) * 100,
       ) / 100,
     );
 
@@ -758,9 +761,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   useEffect(() => {
     document.title = `${ACCOUNT_LABELS[type]} | Bravera Mobile Banking`;
-    setActiveAccount(ACCOUNT_GROUPS[type][0]);
-    setStatementAcctId(ACCOUNT_GROUPS[type][0]);
-  }, [type]);
+    const firstAccountId = remoteAccounts?.find((item) => item.type === type)?.id || ACCOUNT_GROUPS[type][0];
+    setActiveAccount(firstAccountId);
+    setStatementAcctId(firstAccountId);
+  }, [type, remoteAccounts]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -867,8 +871,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     } = operation;
     const now = new Date().toISOString().slice(0, 10);
     const id = `txn-${crypto.randomUUID()}`;
-    const src = ACCOUNT_BY_ID[sourceId];
-    const dest = destinationId ? ACCOUNT_BY_ID[destinationId] : undefined;
+    const src = accountMap[sourceId];
+    const dest = destinationId ? accountMap[destinationId] : undefined;
     const freqSuffix = frequency === "Monthly" ? " (MONTHLY)" : frequency === "Weekly" ? " (WEEKLY)" : "";
     const memoNote = memo ? ` • ${memo}` : "";
 
@@ -1189,7 +1193,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       if (t.date < window) continue;
       if (appSettings.depositAlerts && t.amount > 0 && (t.category === "Deposit" || t.name.includes("DEPOSIT")))
         push(`dep-${t.id}`, "deposit", "Deposit received",
-          `${money(t.amount)} credited to ${ACCOUNT_BY_ID[t.accountId]?.name ?? "your account"} — ${t.name}.`, t.date);
+          `${money(t.amount)} credited to ${accountMap[t.accountId]?.name ?? "your account"} — ${t.name}.`, t.date);
       if (appSettings.largePurchaseAlert && t.amount <= -appSettings.largePurchaseThreshold)
         push(`buy-${t.id}`, "purchase", "Large purchase alert",
           `${money(Math.abs(t.amount))} at ${t.name} exceeded your ${money(appSettings.largePurchaseThreshold)} threshold.`, t.date);
@@ -1369,7 +1373,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     {},
   );
   const overview = transactions
-    .filter((item) => accountIds.includes(item.accountId))
+    .filter((item) => visibleAccountIds.includes(item.accountId))
     .slice(0, 6);
 
   const activeInspectedId =
@@ -1383,7 +1387,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     <TransactionRow
       key={`${txGen}-${item.id}`}
       transaction={item}
-      account={ACCOUNT_BY_ID[item.accountId]}
+      account={accountMap[item.accountId]}
       note={notes[item.id]}
       attached={Boolean(attachments[item.id])}
       flagged={Boolean(flags[item.id])}
@@ -1396,7 +1400,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   );
 
   // Statement summary calculation
-  const statementAccount = ACCOUNT_BY_ID[statementAcctId] || account;
+  const statementAccount = accountMap[statementAcctId] || account;
   const statementTxs = transactions.filter(
     (t) =>
       t.accountId === statementAccount.id &&
@@ -1495,8 +1499,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
   };
 
-  const activeAccountObj = ACCOUNT_BY_ID[activeAccount] || account;
-  const focusedOverviewAccount = ACCOUNT_BY_ID[activeAccount] || account;
+  const activeAccountObj = accountMap[activeAccount] || account;
+  const focusedOverviewAccount = accountMap[activeAccount] || account;
   const infoAccount = view === "home" ? activeAccountObj : account;
   const activeCardId =
     view === "transactions" ? account.cardId : activeAccountObj.cardId;
@@ -1508,7 +1512,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     <TransactionDetails
       key={tx.id}
       transaction={tx}
-      account={ACCOUNT_BY_ID[tx.accountId]}
+      account={accountMap[tx.accountId]}
       allTransactions={transactions}
       embedded={embedded}
       onBack={() =>
@@ -1563,7 +1567,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
         <DesktopDashboard
           type={type}
           view={view}
-          accountIds={accountIds}
+          accountIds={visibleAccountIds}
           activeAccount={activeAccount}
           onSelectActiveAccount={setActiveAccount}
           account={account}
@@ -1674,7 +1678,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   />
                   <AccountCarousel
                     key={type}
-                    accounts={accountIds.map((id) => ACCOUNT_BY_ID[id])}
+                    accounts={visibleAccountIds.map((id) => accountMap[id]).filter(Boolean)}
                     balance={balance}
                     hidden={hideBalances}
                     onOpen={openAccount}
