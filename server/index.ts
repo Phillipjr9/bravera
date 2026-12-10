@@ -32,7 +32,7 @@ import {
 
 const app = express();
 const staffSql = process.env.DATABASE_URL
-  ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5 })
+  ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5, prepare: false })
   : null;
 
 app.disable("x-powered-by");
