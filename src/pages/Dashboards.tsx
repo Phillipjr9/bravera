@@ -72,7 +72,6 @@ import {
   CARDS,
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
-  SAMPLE_TRANSACTIONS,
   addDays,
   nextOccurrence,
   type BankNotification,
@@ -589,12 +588,15 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   ].includes(requestedView)
     ? (requestedView as View)
     : "home";
-  const [remoteAccounts, setRemoteAccounts] = useState<Account[] | null>(null);
-  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) setRemoteAccounts(result ? result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" })) : []); }); return () => { cancelled = true; }; }, []);
+  const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
+  const [accountsLoaded, setAccountsLoaded] = useState(false);
+  const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
+  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) { if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); else setAccountsLoadFailed(true); setAccountsLoaded(true); } }); return () => { cancelled = true; }; }, []);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
-  const accountMap = useMemo(() => remoteAccounts ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts]);
-  const accountIds = remoteAccounts ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
-  const visibleAccountIds = accountIds.length ? accountIds : remoteAccounts ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
+  const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
+  const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
+  const visibleAccountIds = accountIds.length ? accountIds : accountsLoaded ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
   const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
   const [ledger, setLedger] = useLocalStore(
     "bravera-mobile-ledger",
@@ -1478,16 +1480,16 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   };
 
   /* ---- Rewards: 1.5 pts per $1 on credit card purchases (Signature) ---- */
-  const creditCardAccounts = ACCOUNTS.filter((a) => a.kind === "credit");
+  const creditCardAccounts = displayAccounts.filter((a) => a.kind === "credit");
   const cardSpendByCard = useMemo(() => {
     const map = new Map<string, number>();
     for (const a of creditCardAccounts) map.set(a.id, 0);
-    for (const t of SAMPLE_TRANSACTIONS) {
+    for (const t of transactions) {
       if (t.amount < 0 && creditCardAccounts.some((a) => a.id === t.accountId))
         map.set(t.accountId, (map.get(t.accountId) ?? 0) + Math.abs(t.amount));
     }
     return map;
-  }, []);
+  }, [transactions, creditCardAccounts]);
   const redeemReward = (item: RewardItem) => {
     const pts = REWARD_CATALOG.find((r) => r.id === item.id)?.points ?? item.points;
     setRewardsPoints((cur) => cur - pts);
@@ -1569,8 +1571,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     />
   );
 
-  if (remoteAccounts && remoteAccounts.length === 0) {
-    return <main className="customer-loading" role="status"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
+  if (!accountsLoaded) return <main className="customer-loading" role="status">Loading your accounts…</main>;
+  if (accountsLoadFailed) return <main className="customer-loading"><p role="alert">We couldn’t load your accounts. Check your connection and try again.</p><button onClick={() => window.location.reload()}>Try again</button></main>;
+  if (remoteAccounts.length === 0) {
+    return <main className="customer-loading"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
   }
 
   return (
@@ -1910,12 +1914,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 <NativeHeader title="Accounts" onBack={() => go("home")} />
                 <div className="bank-accounts-content">
                   <p className="bank-accounts-intro">
-                    All your sample accounts, in one place.
+                    Your accounts, in one place.
                   </p>
                   {DASHBOARD_TYPES.map((group) => (
                     <section key={group}>
                       <h2>{ACCOUNT_LABELS[group]}</h2>
-                      {ACCOUNTS.filter((item) => item.type === group).map(
+                      {displayAccounts.filter((item) => item.type === group).map(
                         (item) => (
                           <AccountSummary
                             key={item.id}
@@ -1953,6 +1957,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <ActionSheet
             key={sheet}
             kind={sheet as ActionKind}
+            accounts={displayAccounts}
             initialAccount={
               view === "transactions" ? account.id : activeAccount
             }
@@ -2406,7 +2411,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               </div>
               <div>
                 <dt>Account owner</dt>
-                <dd>{firstName} (sample profile)</dd>
+                <dd>{firstName}</dd>
               </div>
             </dl>
             <div className="bank-info-cta-row">
@@ -2457,6 +2462,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               settings={appSettings}
               onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
               firstName={firstName}
+              accounts={displayAccounts}
               onRename={setFirstName}
               hideBalances={hideBalances}
               onToggleHideBalances={() => setHideBalances((v) => !v)}

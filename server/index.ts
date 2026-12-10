@@ -63,10 +63,8 @@ async function currentUser(req: Request): Promise<CustomerSessionUser | null> {
       FROM sessions s JOIN users u ON u.user_id = s.user_id
       WHERE s.token = ${staffTokenHash(token)} AND s.expires_at > now() LIMIT 1`;
     const record = rows[0];
-    if (record) {
-      if (record.is_restricted) return null;
-      return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
-    }
+    if (!record || record.is_restricted) return null;
+    return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
   }
   const local = userFromToken(token);
   return local ? { ...local, sessionPinVerified: Boolean(sessionFromToken(token)?.pinVerified), databaseBacked: false } : null;
@@ -188,7 +186,7 @@ app.put("/api/staff/settings/support", async (req, res) => {
   if (!staff) return;
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
-  if ((email && (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))) || phone.length > 32 || (phone && !/^\\+?[0-9().\\-\\s]{7,32}$/.test(phone))) return res.status(400).json({ error: "Enter a valid support email and/or phone number." });
+  if ((email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) || phone.length > 32 || (phone && !/^\+?[0-9().\-\s]{7,32}$/.test(phone))) return res.status(400).json({ error: "Enter a valid support email and/or phone number." });
   await staffSql!.begin(async (tx) => {
     await tx`INSERT INTO platform_settings (setting_key, setting_value, updated_by, updated_at) VALUES ('support_email', ${email}, ${String(staff.email)}, now()) ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     await tx`INSERT INTO platform_settings (setting_key, setting_value, updated_by, updated_at) VALUES ('support_phone', ${phone}, ${String(staff.email)}, now()) ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
@@ -205,7 +203,7 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
   if (staffSql) {
-    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, first_name, last_name, member_since, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
+    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, pin_hash, pin_salt, first_name, last_name, member_since, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
     const record = rows[0];
     if (record) {
       const actual = Buffer.from(scryptSync(password, String(record.password_salt), 64).toString("hex"), "hex");
@@ -218,6 +216,7 @@ app.post("/api/auth/login", async (req, res) => {
       setSessionCookie(res, token);
       return res.json({ ok: true, pinVerified: false, user: publicUser(dbUser) });
     }
+    return res.status(401).json({ error: "Those credentials do not match." });
   }
   const user = findUserByLogin(userId);
   if (!user || !verifyPassword(user, password)) return res.status(401).json({ error: "Those credentials do not match." });
@@ -226,7 +225,7 @@ app.post("/api/auth/login", async (req, res) => {
   return res.json({ ok: true, pinVerified: false, user: publicUser(user) });
 });
 
-app.post("/api/auth/signup", (req, res) => {
+app.post("/api/auth/signup", async (req, res) => {
   const first = String(req.body?.first || "").trim();
   const last = String(req.body?.last || "").trim();
   const email = String(req.body?.email || "").trim();
@@ -238,7 +237,33 @@ app.post("/api/auth/signup", (req, res) => {
   if (password.length < 8) {
     return res.status(400).json({ error: "Password must be at least 8 characters." });
   }
-  const userId = String(req.body?.userId || email.split("@")[0] || email).trim().toLowerCase();
+  const requestedUserId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
+  const userId = (requestedUserId || email.split("@")[0] || email).toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 40);
+  if (!/^[a-z0-9._-]{3,40}$/.test(userId)) return res.status(400).json({ error: "Choose a user ID with 3–40 letters, numbers, dots, underscores, or hyphens." });
+  if (staffSql) {
+    const normalizedEmail = email.toLowerCase();
+    const duplicate = await staffSql`SELECT id FROM users WHERE lower(user_id) = ${userId} OR lower(email) = ${normalizedEmail} LIMIT 1`;
+    if (duplicate.length) return res.status(409).json({ error: "That user ID or email is already in use." });
+    const id = `user-${randomUUID()}`;
+    const salt = randomBytes(16).toString("hex");
+    const passwordHash = scryptSync(password, salt, 64).toString("hex");
+    const token = randomBytes(32).toString("hex");
+    try {
+      await staffSql.begin(async (tx) => {
+        await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since) VALUES (${id}, ${userId}, ${normalizedEmail}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())})`;
+        const accountId = `acct-${randomUUID()}`;
+        const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
+        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+        await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, 0)`;
+        await tx`INSERT INTO sessions (token, user_id, expires_at, pin_verified) VALUES (${staffTokenHash(token)}, ${userId}, ${new Date(Date.now() + SESSION_MS)}, false)`;
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") return res.status(409).json({ error: "That user ID or email is already in use." });
+      throw error;
+    }
+    setSessionCookie(res, token);
+    return res.status(201).json({ ok: true, pinVerified: false, user: { first, last, email: normalizedEmail, memberSince: String(new Date().getFullYear()), userId, hasPin: false } });
+  }
   const created = createUser({ userId, password, first, last, email });
   if ("error" in created) return res.status(409).json({ error: created.error });
   const session = createSession(created.user.userId);
@@ -407,7 +432,7 @@ app.get("/api/staff/transactions", async (req, res) => {
   const to = String(req.query.to || "").trim();
   const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit || "50"), 10) || 50));
   const offset = Math.max(0, Number.parseInt(String(req.query.offset || "0"), 10) || 0);
-  const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+  const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid date range." });
   if (status && !["Posted", "Pending", "Cancelled"].includes(status)) return res.status(400).json({ error: "Choose a valid transaction status." });
   // Bind absent date filters as SQL NULL. Casting an empty string to date can
@@ -431,7 +456,7 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
   const amountCents = Number(req.body?.amountCents);
   const date = String(req.body?.date || "");
-  const parsedDate = /^\\d{4}-\\d{2}-\\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
   const today = new Date().toISOString().slice(0, 10);
   if (!id || !name || name.length > 120 || description.length > 500 || !Number.isSafeInteger(amountCents) || Math.abs(amountCents) > 100000000 || !parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || date > today)
     return res.status(400).json({ error: "Provide a valid name, signed amount, description, and non-future date." });
@@ -477,7 +502,7 @@ app.get("/api/staff/audit", async (req, res) => {
   const query = String(req.query.q || "").trim().slice(0, 120);
   const from = String(req.query.from || "").trim();
   const to = String(req.query.to || "").trim();
-  const validDate = (value: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+  const validDate = (value: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
   if (!validDate(from) || !validDate(to) || (from && to && from > to)) return res.status(400).json({ error: "Choose a valid audit date range." });
   // Do not cast empty strings to dates: PostgreSQL may evaluate a guarded
   // cast even when the other side of an OR predicate is true.
@@ -784,7 +809,7 @@ app.patch("/api/staff/users/:userId/profile", async (req, res) => {
   const first = typeof req.body?.first === "string" ? req.body.first.trim() : "";
   const last = typeof req.body?.last === "string" ? req.body.last.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-  if (!first || first.length > 80 || !last || last.length > 80 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254)
+  if (!first || first.length > 80 || !last || last.length > 80 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
     return res.status(400).json({ error: "Enter a valid customer name and email address." });
   const result = await staffSql.begin(async (tx) => {
     const rows = await tx`SELECT user_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
@@ -883,7 +908,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
   const account = accountRows[0];
   const from = String(req.query.from || String(account.opened_date).slice(0, 10)).trim();
   const to = String(req.query.to || new Date().toISOString().slice(0, 10)).trim();
-  const validDate = (value: string) => /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!validDate(from) || !validDate(to) || from > to) return res.status(400).json({ error: "Choose a valid statement date range." });
   const [openingRows, transactionRows] = await Promise.all([
     staffSql!`SELECT COALESCE(sum(amount_cents), 0) AS prior_cents FROM transactions WHERE account_id = ${accountId} AND transaction_date < ${from}::date`,

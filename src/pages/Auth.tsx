@@ -113,7 +113,7 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
               value={userId}
               onChange={(e) => { setUserId(e.target.value); setError(""); }}
               autoComplete="username"
-              placeholder="michael.anderson"
+              placeholder="Your user ID or email"
               maxLength={40}
             />
           </div>
@@ -266,8 +266,9 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
           userId: data.user.userId,
         },
       });
-    } catch {
-      setSession({ signedIn: true, pinVerified: false, hasPin: false, user: localUser });
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "We couldn't submit your application. Please try again.");
+      return;
     }
     setDone(true);
   };

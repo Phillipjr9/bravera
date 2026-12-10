@@ -11,10 +11,10 @@ import {
 } from "lucide-react";
 import {
   ACCOUNTS,
-  ACCOUNT_BY_ID,
   DAILY_MOBILE_DEPOSIT_LIMIT,
   EXTERNAL_PAYEES,
   money,
+  type Account,
 } from "../../data/mobileBanking";
 import { useLocalStore } from "../../utils/useLocalStore";
 import { BankNotice, NativeSheet } from "./NativeUi";
@@ -141,6 +141,7 @@ function SupportMessages() {
 export function ActionSheet({
   kind,
   initialAccount,
+  accounts = ACCOUNTS,
   balance,
   depositedToday = 0,
   onRecord,
@@ -149,34 +150,30 @@ export function ActionSheet({
 }: {
   kind: ActionKind;
   initialAccount: string;
+  accounts?: Account[];
   balance: (id: string) => number;
   depositedToday?: number;
   onRecord: (operation: BankingOperation) => void;
   onOpenZelle?: () => void;
   onClose: () => void;
 }) {
+  const accountMap = useMemo(() => Object.fromEntries(accounts.map((account) => [account.id, account])), [accounts]);
   const depositAccounts = useMemo(
-    () => ACCOUNTS.filter((account) => account.kind === "deposit"),
-    [],
+    () => accounts.filter((account) => account.kind === "deposit"),
+    [accounts],
   );
   const creditLines = useMemo(
-    () =>
-      ACCOUNTS.filter(
-        (account) => account.kind === "credit" && account.creditLimit && account.creditLimit >= 50000,
-      ),
-    [],
+    () => accounts.filter((account) => account.kind === "credit" && account.creditLimit && account.creditLimit >= 50000),
+    [accounts],
   );
   const internalPayableAccounts = useMemo(
-    () =>
-      ACCOUNTS.filter(
-        (account) => account.kind === "credit" || account.kind === "loan",
-      ),
-    [],
+    () => accounts.filter((account) => account.kind === "credit" || account.kind === "loan"),
+    [accounts],
   );
 
-  const focusedAccount = ACCOUNT_BY_ID[initialAccount];
+  const focusedAccount = accountMap[initialAccount];
   const initialDepositSource =
-    focusedAccount?.kind === "deposit" ? initialAccount : "checking";
+    focusedAccount?.kind === "deposit" ? initialAccount : (depositAccounts[0]?.id || "");
 
   // For Pay: if focused account is a loan/card, pre-select it as the destination!
   const focusedIsPayable =
@@ -198,7 +195,7 @@ export function ActionSheet({
   );
   const [destination, setDestination] = useState(() => {
     if (kind === "transfer") {
-      if (ACCOUNT_BY_ID[initialTransferSource]?.kind === "credit") {
+      if (accountMap[initialTransferSource]?.kind === "credit") {
         return initialTransferSource === "business-credit"
           ? "business"
           : "checking";
@@ -226,8 +223,8 @@ export function ActionSheet({
 
   useEffect(() => () => window.clearTimeout(submitTimer.current), []);
 
-  const sourceAcc = ACCOUNT_BY_ID[source];
-  const destAcc = ACCOUNT_BY_ID[destination];
+  const sourceAcc = accountMap[source];
+  const destAcc = accountMap[destination];
 
   const sourceAvailable = useMemo(() => {
     if (!sourceAcc) return 0;
@@ -247,7 +244,7 @@ export function ActionSheet({
   }, [sourceAcc, depositAccounts, internalPayableAccounts, source]);
 
   const payTargetAccount = payTarget.startsWith("acct:")
-    ? ACCOUNT_BY_ID[payTarget.slice(5)]
+    ? accountMap[payTarget.slice(5)]
     : undefined;
 
   const remainingDepositLimit = Math.max(
@@ -384,10 +381,10 @@ export function ActionSheet({
           <p className="bank-success-amount">{money(recorded.amount)}</p>
           <p>
             {recorded.kind === "deposit"
-              ? `Added to ${ACCOUNT_BY_ID[recorded.sourceId].name}.`
+              ? `Added to ${accountMap[recorded.sourceId].name}.`
               : recorded.kind === "transfer" && recorded.destinationId
-                ? `From ${ACCOUNT_BY_ID[recorded.sourceId].name} to ${ACCOUNT_BY_ID[recorded.destinationId].name}.`
-                : `From ${ACCOUNT_BY_ID[recorded.sourceId].name} to ${recorded.payee}.`}
+                ? `From ${accountMap[recorded.sourceId].name} to ${accountMap[recorded.destinationId].name}.`
+                : `From ${accountMap[recorded.sourceId].name} to ${recorded.payee}.`}
           </p>
           <p className="bank-ref-code">
             Confirmation #{recorded.reference}
@@ -424,7 +421,7 @@ export function ActionSheet({
             onChange={(event) => {
               const next = event.target.value;
               setSource(next);
-              const nextSrc = ACCOUNT_BY_ID[next];
+              const nextSrc = accountMap[next];
               if (kind === "transfer") {
                 if (nextSrc?.kind === "credit") {
                   setDestination(
