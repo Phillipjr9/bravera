@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@theme {
+  --color-charcoal: #3b3836;
+  --color-charcoal-dark: #201f1e;
+  --color-gold: #f1b53d;
+  --color-gold-dark: #eea719;
+  --color-gold-light: #e0a458;
+  --color-navy: #00497a;
+  --color-navy-dark: #002a47;
+  --color-cream: #fafafa;
+  --color-mist: #f3f2f3;
+  --color-sand: #b6aeae;
+  --font-heading: "arponasans", "Arpona Sans", "proxima-nova", "Source Sans 3", sans-serif;
+  --font-body: "proxima-nova", "Proxima Nova", "Source Sans 3", "Helvetica Neue", sans-serif;
+  --font-fdic: "Source Sans 3", "Source Sans Pro", sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-body);
+  color: #212529;
+  background: #fff;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* Bravera buttons: .btn in the original stylesheet is uppercase via CMS intent */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  padding: 0.9375rem 1.5625rem;
+  border-radius: 0.375rem;
+  border: 1px solid transparent;
+  transition: all 0.25s ease-in-out;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { transform: translateY(-1px); text-decoration: none; }
+.btn:active { transform: translateY(0); }
+
+.btn-gold { background: #f1b53d; border-color: #f1b53d; color: #212529; }
+.btn-gold:hover { background: #eea719; border-color: #eaa211; color: #212529; box-shadow: 0 8px 20px rgba(241,181,61,.35); }
+
+.btn-dark { background: #3b3836; border-color: #3b3836; color: #fff; }
+.btn-dark:hover { background: #201f1e; border-color: #201f1e; color: #fff; box-shadow: 0 8px 20px rgba(0,0,0,.25); }
+
+.btn-navy { background: #00497a; border-color: #00497a; color: #fff; }
+.btn-navy:hover { background: #002a47; border-color: #002a47; color: #fff; }
+
+.btn-white { background: #fff; border-color: #fff; color: #212529; }
+.btn-white:hover { background: #f1b53d; border-color: #f1b53d; color: #212529; }
+
+.btn-sm { padding: 0.5625rem 0.9375rem; font-size: 0.6875rem; }
+
+/* Scroll-reveal (subtle, keeps the original layout intact) */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .7s ease; }
+.reveal.is-visible { opacity: 1; transform: translateY(0); }
+.reveal-delay-1 { transition-delay: .12s; }
+.reveal-delay-2 { transition-delay: .24s; }
+.reveal-delay-3 { transition-delay: .36s; }
+
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-slide { animation: fadeSlideIn .55s ease both; }
+
+@keyframes testimonialIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-testimonial { animation: testimonialIn .5s ease both; }
+
+@keyframes flyoutIn {
+  from { opacity: 0; transform: translateX(48px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.flyout-panel { animation: flyoutIn .32s ease both; }
+
+/* Hide scrollbars for flyout inner areas where needed */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+::selection { background: #f1b53d; color: #3b3836; }

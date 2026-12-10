@@ -1,0 +1,3786 @@
+@font-face {
+  font-family: "Bravera Mobile";
+  src: url("/fonts/mobile-regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bravera Mobile";
+  src: url("/fonts/mobile-medium.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 500 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Bravera Mobile";
+  src: url("/fonts/mobile-bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700 900;
+  font-display: swap;
+}
+
+.bank-native {
+  --bank-ink: #0b1921;
+  --bank-charcoal: #3b3836;
+  --bank-gold: #c59306;
+  --bank-secondary: #686c70;
+  --bank-canvas: #e6e7ee;
+  --bank-green: #42851d;
+  --bank-height: min(900px, calc(100dvh - 112px));
+  color: var(--bank-ink);
+  font-family: "Bravera Mobile", Roboto, Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+.bank-native h1,
+.bank-native h2,
+.bank-native h3,
+.bank-native p,
+.bank-native figure,
+.bank-native dl,
+.bank-native dd {
+  margin: 0;
+}
+.bank-native h1,
+.bank-native h2,
+.bank-native h3,
+.bank-native button,
+.bank-native input,
+.bank-native select,
+.bank-native textarea {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+.bank-native button {
+  cursor: pointer;
+}
+.bank-native button:disabled {
+  cursor: default;
+}
+.bank-native button,
+.bank-native a {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bank-native :is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid #d7a21e;
+  outline-offset: 3px;
+}
+.bank-stage {
+  --bank-height: 100dvh;
+  min-height: 100dvh;
+  padding: 0;
+  background: var(--bank-canvas);
+}
+.bank-phone {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--bank-canvas);
+  box-shadow: none;
+}
+.bank-phone-scroll {
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.bank-phone-scroll::-webkit-scrollbar {
+  display: none;
+}
+.bank-desktop-caption {
+  margin-top: 14px !important;
+  color: #8f9298;
+  font-size: 11px;
+}
+.bank-view-enter {
+  min-height: 100%;
+  animation: bank-view-in 230ms ease both;
+}
+.bank-icon-button {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 6px;
+  transition: background 150ms;
+}
+.bank-icon-button:hover {
+  background: #ffffff17;
+}
+
+/* The native app's blue-gray overlay uses the public Bravera theme values. */
+.bank-dashboard-hero {
+  padding: 62px 16px 60px;
+  color: #fff;
+  background-image:
+    linear-gradient(
+      rgba(71, 83, 100, 0.9),
+      rgba(71, 84, 101, 0.9),
+      rgba(76, 90, 108, 0.9)
+    ),
+    url("/images/mobile/hiker.jpg");
+  background-position: center top;
+  background-size:
+    cover,
+    auto var(--bank-height);
+  background-repeat: no-repeat;
+}
+.bank-dashboard-topbar {
+  display: flex;
+  height: 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+.bank-dashboard-topbar .bank-icon-button {
+  margin-left: -3px;
+}
+.bank-status-label {
+  color: #ffffffb5;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+.bank-greeting {
+  display: flex;
+  min-height: 43px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  margin-bottom: 10px;
+}
+.bank-native .bank-greeting h1 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bank-greeting button {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid #ffffff75;
+  border-radius: 50%;
+}
+.bank-greeting img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bank-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bank-section-heading h2 {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.bank-dashboard-hero > .bank-section-heading {
+  height: 24px;
+  margin-bottom: 8px;
+}
+.bank-dashboard-hero > .bank-section-heading h2 {
+  font-size: 14px;
+  font-weight: 400;
+}
+.bank-account-carousel {
+  position: relative;
+  display: flex;
+  width: calc(100% + 16px);
+  gap: 9px;
+  overflow-x: auto;
+  padding: 0 0 1px;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+.bank-account-carousel::-webkit-scrollbar {
+  display: none;
+}
+.bank-account-card {
+  display: grid;
+  width: 100%;
+  min-height: 64px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 12px;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bank-charcoal);
+  color: #fff;
+  text-align: left;
+  box-shadow: 0 4px 11px #0000000e;
+}
+.bank-account-carousel .bank-account-card {
+  flex: 0 0 calc(100% - 16px);
+  scroll-snap-align: start;
+}
+.bank-account-name,
+.bank-account-balance {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+.bank-account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bank-account-balance {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.bank-account-number,
+.bank-account-available {
+  font-size: 13px;
+  line-height: 1.3;
+}
+.bank-account-available {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  text-align: right;
+}
+.bank-account-info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.bank-carousel-controls {
+  position: relative;
+  display: flex;
+  height: 42px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.bank-carousel-pagination {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  height: 30px;
+  align-items: center;
+  gap: 13px;
+  transform: translateX(-50%);
+}
+.bank-carousel-pagination > button {
+  display: grid;
+  width: 22px;
+  height: 30px;
+  place-items: center;
+}
+.bank-carousel-pagination > button:disabled {
+  opacity: 0.35;
+}
+.bank-carousel-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bank-carousel-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+}
+.bank-carousel-dot::before {
+  position: absolute;
+  inset: -8px -3px;
+  content: "";
+}
+.bank-carousel-dot.is-active {
+  background: #fff;
+}
+.bank-view-all {
+  font-size: 14px;
+}
+.bank-view-all:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bank-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.bank-quick-actions > button {
+  display: flex;
+  height: 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  background: var(--bank-charcoal);
+  color: white;
+  box-shadow: 0 6px 13px #0000000c;
+  transition:
+    background 150ms,
+    transform 150ms;
+}
+.bank-quick-actions > button:hover {
+  transform: translateY(-2px);
+  background: #292725;
+}
+.bank-quick-actions > button:active {
+  transform: scale(0.97);
+}
+.bank-quick-actions span {
+  font-size: 13px;
+}
+.bank-overview-content {
+  position: relative;
+  margin-top: -45px;
+  padding: 0 16px 12px;
+}
+.bank-transactions-panel {
+  padding: 13px 16px 15px;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 5px 14px #00000013;
+}
+.bank-transactions-panel > .bank-section-heading {
+  margin-bottom: 13px;
+}
+.bank-transactions-panel .bank-icon-button {
+  margin-right: -6px;
+  color: #717781;
+}
+.bank-transaction-list,
+.bank-history-list {
+  display: flex;
+  flex-direction: column;
+}
+.bank-transaction {
+  display: flex;
+  width: 100%;
+  min-height: 58px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #dedfe1;
+  color: var(--bank-ink);
+  text-align: left;
+  transition: background 150ms;
+}
+.bank-transaction:last-child {
+  border-bottom: 0;
+}
+.bank-transaction:hover {
+  background: #f6f7f9;
+}
+.bank-transaction-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bank-transaction-name {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.bank-transaction-amount {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.bank-transaction-meta {
+  color: #777a7c;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.bank-credit {
+  color: var(--bank-green) !important;
+}
+.bank-transaction-overview {
+  min-height: 57px;
+  padding: 11px 0;
+}
+.bank-transaction-overview:hover {
+  margin: 0 -7px;
+  width: calc(100% + 14px);
+  padding-right: 7px;
+  padding-left: 7px;
+}
+.bank-transaction-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--bank-green);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.bank-transaction-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.bank-see-more {
+  width: 100%;
+  height: 43px;
+  margin-top: 10px;
+  border-radius: 9px;
+  background: #f5f5f5;
+  color: #656567;
+  font-size: 17px;
+  font-weight: 500;
+  transition: background 150ms;
+}
+.bank-see-more:hover {
+  background: #ebedf0;
+}
+.bank-native .bank-notice {
+  margin: 18px auto 5px;
+  color: #7b7f84;
+  font-size: 10px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.bank-native-header {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  display: grid;
+  height: 88px;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  padding: 30px 12px 14px;
+  background: var(--bank-charcoal);
+  color: white;
+}
+.bank-native-header h1 {
+  align-self: end;
+  padding-bottom: 3px;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+.bank-back {
+  display: flex;
+  width: max-content;
+  height: 30px;
+  align-items: center;
+  gap: 0;
+  font-size: 16px;
+}
+.bank-back svg {
+  margin-left: -6px;
+}
+.bank-header-right {
+  display: flex;
+  justify-content: flex-end;
+}
+.bank-history-content {
+  padding: 16px 16px 18px;
+}
+.bank-date-group {
+  margin-top: 11px;
+}
+.bank-date-group h2 {
+  margin-bottom: 10px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.bank-history-list {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 5px 12px #00000012;
+}
+.bank-history-list .bank-transaction {
+  min-height: 58px;
+  padding: 14px 16px;
+}
+.bank-search-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 14px;
+}
+.bank-search-tools > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px 3px 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: #777d84;
+}
+.bank-search-tools input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: none;
+  color: var(--bank-ink);
+  font-size: 14px;
+  outline: none;
+}
+.bank-search-tools label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-end;
+  color: #646a73;
+}
+.bank-search-tools select {
+  max-width: 180px;
+  padding: 5px;
+  color: #646a73;
+  font-size: 12px;
+}
+.bank-empty-state {
+  display: flex;
+  min-height: 230px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.bank-empty-state > svg {
+  margin-bottom: 6px;
+  color: #9a9fa7;
+}
+.bank-empty-state h2 {
+  font-size: 19px;
+  font-weight: 500;
+}
+.bank-empty-state p {
+  color: var(--bank-secondary);
+  font-size: 13px;
+}
+.bank-accounts-content {
+  padding: 18px 16px;
+}
+.bank-accounts-intro {
+  margin-bottom: 20px !important;
+  color: #747981;
+  font-size: 13px;
+}
+.bank-accounts-content section {
+  margin-bottom: 23px;
+}
+.bank-accounts-content h2 {
+  margin-bottom: 9px;
+  color: #656a71;
+  font-size: 14px;
+  font-weight: 400;
+}
+.bank-accounts-content .bank-account-card {
+  margin-bottom: 8px;
+}
+
+.bank-details-view {
+  min-height: var(--bank-height);
+  background: #ecf1f5;
+}
+.bank-detail-hero {
+  position: relative;
+  height: 110px;
+  background: var(--bank-charcoal);
+}
+.bank-detail-coins {
+  position: absolute;
+  top: -14px;
+  left: 17px;
+  width: 215px;
+  height: 120px;
+  overflow: hidden;
+  color: #ffffff26;
+  pointer-events: none;
+}
+.bank-detail-coins > svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.bank-detail-coins > svg:last-child {
+  top: -5px;
+  left: 113px;
+}
+.bank-detail-summary {
+  position: absolute;
+  right: 10px;
+  bottom: -5px;
+  left: 10px;
+  display: flex;
+  min-height: 58px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 10px;
+  border-radius: 9px;
+  background: #42494fef;
+  color: #fff;
+}
+.bank-detail-summary h2 {
+  padding-top: 1px;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+.bank-detail-summary > div {
+  flex-shrink: 0;
+  text-align: right;
+}
+.bank-detail-summary strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 500;
+}
+.bank-detail-summary > div > span {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.bank-detail-actions {
+  padding: 17px 18px 10px;
+  background: #fff;
+}
+.bank-detail-action {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  gap: 20px;
+  padding: 15px 5px;
+  border-bottom: 1px solid #e8e8e8;
+  text-align: left;
+}
+.bank-detail-action > svg:first-child {
+  flex-shrink: 0;
+  color: #6c7073;
+}
+.bank-detail-action > span {
+  flex: 1;
+  font-size: 17px;
+}
+.bank-detail-action > svg:last-child {
+  color: #acafb3;
+}
+.bank-detail-action:last-of-type {
+  border-bottom: 0;
+}
+.bank-native .bank-saved-note {
+  margin-left: 48px;
+  padding: 0 0 13px;
+  color: #578731;
+  font-size: 13px;
+}
+.bank-note-editor {
+  margin: 0 4px 12px;
+  padding-top: 5px;
+}
+.bank-note-editor > label {
+  display: block;
+  margin-bottom: 6px;
+  color: #7b8085;
+  font-size: 12px;
+}
+.bank-note-editor textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 10px;
+  border: 1px solid #ccd0d6;
+  border-radius: 6px;
+  color: var(--bank-ink);
+  font-size: 14px;
+}
+.bank-note-editor > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 7px;
+}
+.bank-note-editor .bank-primary-button,
+.bank-note-editor .bank-secondary-button {
+  width: auto;
+  min-height: 36px;
+  margin-top: 0;
+  padding: 7px 15px;
+  font-size: 13px;
+}
+.bank-similar-transactions {
+  padding: 14px 18px 30px;
+  border-top: 1px solid #dce1e7;
+  color: #7b8187;
+}
+.bank-similar-transactions > h2 {
+  margin-bottom: 11px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #dfe5eb;
+  font-size: 17px;
+  font-weight: 400;
+}
+.bank-similar-list {
+  padding: 0 0 12px;
+}
+.bank-similar-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 14px;
+}
+.bank-detail-description {
+  margin-top: 6px;
+  padding-top: 13px;
+  border-top: 1px solid #dfe5eb;
+  font-size: 14px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.bank-no-similar {
+  padding: 12px 0;
+  font-size: 13px;
+}
+.bank-attachment-preview {
+  padding: 8px 0;
+}
+.bank-attachment-preview > img {
+  width: 100%;
+  max-height: 180px;
+  border-radius: 7px;
+  object-fit: contain;
+  background: #f0f2f5;
+}
+.bank-attachment-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 5px;
+  color: #777d84;
+  font-size: 12px;
+}
+.bank-attachment-preview figcaption > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bank-overlay {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+}
+.bank-scrim {
+  position: absolute;
+  inset: 0;
+  background: #0007;
+  animation: bank-scrim-in 180ms ease both;
+}
+.bank-sheet {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-height: 92%;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: env(safe-area-inset-bottom, 12px);
+  border-radius: 20px 20px 0 0;
+  background: #fff;
+  box-shadow: 0 -12px 40px #0002;
+  animation: bank-sheet-in 260ms cubic-bezier(0.2, 0.75, 0.3, 1) both;
+}
+.bank-sheet-handle {
+  width: 34px;
+  height: 4px;
+  flex-shrink: 0;
+  margin: 10px auto 2px;
+  border-radius: 4px;
+  background: #d2d4d8;
+}
+.bank-sheet-heading {
+  display: flex;
+  min-height: 55px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  flex-shrink: 0;
+  padding: 8px 21px 12px;
+}
+.bank-sheet-heading h2 {
+  font-size: 20px;
+  font-weight: 500;
+}
+.bank-sheet-heading .bank-icon-button {
+  color: #85898f;
+}
+.bank-sheet-heading .bank-icon-button:hover {
+  background: #f2f3f5;
+}
+.bank-sheet-body {
+  overflow: auto;
+  padding: 0 23px 23px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.bank-option-list > button {
+  display: flex;
+  width: 100%;
+  min-height: 59px;
+  align-items: center;
+  gap: 15px;
+  border-bottom: 1px solid #eee;
+  font-size: 15px;
+  text-align: left;
+}
+.bank-option-list > button > svg:first-child {
+  color: #7c8086;
+}
+.bank-option-list > button > svg:last-child {
+  margin-left: auto;
+  color: #a4a8af;
+}
+.bank-account-information > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-bottom: 1px solid #eee;
+  font-size: 14px;
+}
+.bank-account-information dt {
+  flex-shrink: 0;
+  color: #83878c;
+}
+.bank-account-information dd {
+  text-align: right;
+}
+.bank-profile-large {
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.bank-overlay-drawer {
+  align-items: stretch;
+}
+.bank-drawer {
+  width: 86%;
+  max-height: 100%;
+  padding-bottom: 0;
+  border-radius: 0;
+  background: var(--bank-charcoal);
+  color: #fff;
+  animation: bank-drawer-in 240ms cubic-bezier(0.2, 0.75, 0.3, 1) both;
+}
+.bank-drawer .bank-sheet-heading {
+  min-height: 62px;
+  padding-top: 24px;
+}
+.bank-drawer .bank-sheet-heading h2 {
+  color: #ffffff80;
+  font-size: 13px;
+  font-weight: 400;
+}
+.bank-drawer .bank-sheet-body {
+  padding: 0 15px 18px;
+}
+.bank-drawer .bank-icon-button {
+  color: #fff;
+}
+.bank-drawer .bank-icon-button:hover {
+  background: #ffffff17;
+}
+.bank-menu-profile > img {
+  width: 100%;
+  height: 80px;
+  object-fit: contain;
+}
+.bank-menu-profile > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 3px 21px;
+}
+.bank-menu-profile > div > img {
+  width: 39px;
+  height: 39px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.bank-menu-profile > div > span {
+  font-size: 15px;
+  font-weight: 500;
+}
+.bank-menu-profile small {
+  display: block;
+  margin-top: 2px;
+  color: #ffffff8a;
+  font-size: 11px;
+  font-weight: 400;
+}
+.bank-menu-home,
+.bank-drawer nav > a,
+.bank-menu-bottom > :is(button, a) {
+  display: flex;
+  width: 100%;
+  min-height: 43px;
+  align-items: center;
+  gap: 13px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  color: #f0eeee;
+  font-size: 14px;
+  text-align: left;
+  transition: background 150ms;
+}
+.bank-menu-home:hover,
+.bank-drawer nav > a:hover,
+.bank-menu-bottom > :is(button, a):hover {
+  background: #ffffff10;
+}
+.bank-drawer nav > a.is-active {
+  background: #f1b53d1f;
+  color: #f1bc52;
+}
+.bank-drawer nav > a > span {
+  flex: 1;
+}
+.bank-native .bank-menu-label {
+  margin: 19px 12px 9px;
+  color: #ffffff65;
+  font-size: 10px;
+  letter-spacing: 1.3px;
+}
+.bank-menu-bottom {
+  margin-top: 19px;
+  padding-top: 13px;
+  border-top: 1px solid #ffffff18;
+}
+.bank-menu-bottom .bank-notice {
+  padding: 0 10px;
+  color: #ffffff65;
+}
+.bank-action-intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 18px;
+}
+.bank-action-intro > span {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: #f1f2f5;
+  color: #5d6268;
+}
+.bank-action-intro p,
+.bank-form-intro {
+  color: #747980;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.bank-action-form > label {
+  display: block;
+  margin: 16px 0 6px;
+  color: #6b7077;
+  font-size: 13px;
+}
+.bank-action-form > :is(select, input),
+.bank-amount-field {
+  width: 100%;
+  height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #d7dbe0;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--bank-ink);
+  font-size: 14px;
+}
+.bank-action-form select {
+  padding-right: 8px;
+}
+.bank-native .bank-field-help {
+  margin-top: 5px;
+  color: #8b8f94;
+  font-size: 11px;
+}
+.bank-amount-field {
+  display: flex;
+  height: 54px;
+  align-items: center;
+  gap: 8px;
+}
+.bank-amount-field > span {
+  color: #898d93;
+  font-size: 22px;
+}
+.bank-amount-field input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+}
+.bank-primary-button,
+.bank-secondary-button {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 21px;
+  padding: 10px 15px;
+  border-radius: 8px;
+  background: var(--bank-charcoal);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 150ms;
+}
+.bank-primary-button:hover {
+  background: #252321;
+}
+.bank-secondary-button {
+  margin-top: 10px;
+  background: #f0f1f4;
+  color: #656b73;
+}
+.bank-secondary-button:hover {
+  background: #e5e7ed;
+}
+.bank-text-button {
+  color: #827044;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bank-native .bank-form-error {
+  margin-top: 13px;
+  color: #bc422e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.bank-action-success {
+  padding: 14px 0 4px;
+  text-align: center;
+}
+.bank-action-success > svg {
+  display: block;
+  margin: 0 auto 17px;
+  color: #6c954e;
+}
+.bank-action-success h3 {
+  font-size: 21px;
+  font-weight: 500;
+}
+.bank-action-success > p:not(.bank-success-amount, .bank-notice) {
+  margin-top: 8px;
+  color: #777e84;
+  font-size: 13px;
+}
+.bank-native .bank-success-amount {
+  margin-top: 13px;
+  font-size: 32px;
+  font-weight: 500;
+}
+.bank-check-upload {
+  margin-top: 18px;
+}
+.bank-check-upload > p {
+  margin-bottom: 8px;
+  color: #737980;
+  font-size: 13px;
+}
+.bank-check-upload > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bank-check-upload label {
+  position: relative;
+  display: flex;
+  min-height: 77px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  border: 1px dashed #c1c6cd;
+  border-radius: 8px;
+  color: #7c8289;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bank-check-upload label.has-file {
+  border-color: #91ad7a;
+  background: #f3f7ef;
+  color: #62864a;
+}
+.bank-check-upload input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.bank-check-upload .bank-text-button {
+  margin-top: 9px;
+  font-size: 12px;
+}
+.bank-message-thread {
+  display: flex;
+  max-height: 330px;
+  flex-direction: column;
+  gap: 13px;
+  overflow: auto;
+  margin-top: 17px;
+  padding: 0 2px 12px;
+}
+.bank-message {
+  max-width: 90%;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: #f0f1f4;
+  color: #50565c;
+}
+.bank-message-you {
+  align-self: flex-end;
+  background: #e8dfcd;
+  color: #514637;
+}
+.bank-message-support {
+  align-self: flex-start;
+}
+.bank-message small {
+  display: block;
+  margin-bottom: 3px;
+  color: #7f8489;
+  font-size: 10px;
+}
+.bank-message p {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bank-message-compose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.bank-message-compose textarea {
+  width: 100%;
+  min-height: 62px;
+  resize: none;
+  padding: 10px;
+  border: 1px solid #d5d9df;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.bank-send-button {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bank-charcoal);
+  color: #fff;
+}
+.bank-send-button:disabled {
+  opacity: 0.4;
+}
+
+.bank-passcode-screen {
+  position: relative;
+  display: flex;
+  min-height: var(--bank-height);
+  align-items: center;
+  justify-content: center;
+  padding: 80px 0 60px;
+  background: url("/images/mobile/hiker.jpg") center / cover;
+}
+.bank-passcode-top {
+  position: absolute;
+  top: 20px;
+  right: 19px;
+  left: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: white;
+}
+.bank-passcode-top > span {
+  font-size: 10px;
+  letter-spacing: 1.2px;
+}
+.bank-passcode-panel {
+  width: 74%;
+  max-width: 315px;
+  min-width: 265px;
+  padding: 12px 24px 20px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 20px #00000015;
+  text-align: center;
+}
+.bank-stacked-logo {
+  display: flex;
+  height: 89px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.bank-stacked-logo > img {
+  width: 310px;
+  max-width: none;
+  height: auto;
+  flex-shrink: 0;
+}
+.bank-passcode-panel h1 {
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 500;
+}
+.bank-passcode-entry {
+  position: relative;
+  display: flex;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 9px;
+}
+.bank-passcode-dots {
+  display: flex;
+  gap: 7px;
+}
+.bank-passcode-dots > span {
+  width: 15px;
+  height: 15px;
+  border: 1px solid #8d8d8d;
+  border-radius: 50%;
+  transition: background 100ms;
+}
+.bank-passcode-dots > span.is-filled {
+  border-color: #c39200;
+  background: #c39200;
+}
+.bank-passcode-entry > button {
+  position: absolute;
+  right: 0;
+  color: #717171;
+  font-size: 13px;
+  transform: translateX(10px);
+}
+.bank-passcode-entry .bank-passcode-dots {
+  transform: translateX(-14px);
+}
+.bank-native .bank-passcode-help {
+  min-height: 20px;
+  margin-top: 4px;
+  color: #8e8470;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.bank-passcode-error {
+  animation: bank-passcode-shake 250ms linear;
+}
+.bank-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 23px;
+  margin-top: 3px;
+}
+.bank-keypad > button {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid #e5e5e5;
+  color: #102027;
+  font-size: 29px;
+  font-weight: 400;
+  transition: background 100ms;
+}
+.bank-keypad > button:hover {
+  background: #faf8f2;
+}
+.bank-keypad > button:active {
+  color: #c39200;
+}
+.bank-keypad > button:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+.bank-keypad > button:last-child {
+  color: #747c83;
+}
+.bank-native .bank-passcode-disclaimer {
+  position: absolute;
+  right: 10%;
+  bottom: 23px;
+  left: 10%;
+  color: #ffffffdf;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+  text-shadow: 0 1px 4px #0009;
+}
+.bank-toast {
+  position: absolute;
+  z-index: 60;
+  right: 16px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid #ffffff17;
+  border-radius: 10px;
+  background: #272b30f5;
+  color: #fff;
+  box-shadow: 0 6px 22px #0003;
+  animation: bank-sheet-in 180ms ease both;
+}
+.bank-toast > svg {
+  flex-shrink: 0;
+  color: #e8bd64;
+}
+.bank-toast > span {
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.bank-toast > button {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #b3b6ba;
+}
+
+.bank-pending-pill {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f2e8cf;
+  color: #7a5c14;
+  font-size: 10px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.bank-transaction-flag {
+  display: block;
+  margin-top: 2px;
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 500;
+}
+.bank-detail-meta {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid #dfe5eb;
+  font-size: 13px;
+}
+.bank-detail-meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bank-detail-meta dt {
+  color: #7b8187;
+}
+.bank-detail-meta dd {
+  color: var(--bank-ink);
+  text-align: right;
+}
+.bank-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+.bank-chip {
+  padding: 6px 11px;
+  border: 1px solid #d7dbe0;
+  border-radius: 999px;
+  background: #f8f9fb;
+  color: var(--bank-ink);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 150ms, border-color 150ms;
+}
+.bank-chip:hover {
+  border-color: #c59306;
+  background: #fdf7e6;
+}
+.bank-native .bank-ref-code {
+  margin-top: 6px !important;
+  color: #6b7077;
+  font-size: 12px;
+}
+.bank-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bank-mini-btn {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #f1f2f5;
+  color: var(--bank-ink);
+}
+.bank-mini-btn:hover {
+  background: #e3e6eb;
+}
+.bank-info-cta-row {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.bank-info-cta-row > button {
+  margin-top: 0;
+}
+.bank-menu-tools {
+  display: flex;
+  flex-direction: column;
+}
+.bank-menu-tools > button {
+  display: flex;
+  width: 100%;
+  min-height: 43px;
+  align-items: center;
+  gap: 13px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  color: #f0eeee;
+  font-size: 14px;
+  text-align: left;
+}
+.bank-menu-tools > button:hover {
+  background: #ffffff10;
+}
+.bank-cards-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+}
+.bank-card-control-box {
+  padding: 14px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-card-control-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #ebedf2;
+}
+.bank-card-control-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bank-card-control-head span {
+  display: block;
+  color: #71767d;
+  font-size: 12px;
+}
+.bank-card-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e6f4ea;
+  color: #2b7a3d;
+  font-size: 11px;
+  font-weight: 500;
+}
+.bank-card-status.is-frozen {
+  background: #fde8e4;
+  color: #b93822;
+}
+.bank-card-toggles {
+  display: grid;
+  gap: 8px;
+}
+.bank-switch-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  font-size: 13.5px;
+  text-align: left;
+}
+.bank-switch-pill {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: #cfd4dc;
+  transition: background 150ms;
+}
+.bank-switch-pill.is-on {
+  background: #c59306;
+}
+.bank-switch-pill > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0003;
+  transition: transform 150ms;
+}
+.bank-switch-pill.is-on > span {
+  transform: translateX(16px);
+}
+.bank-stmt-summary {
+  margin-top: 14px;
+}
+.bank-section-actions,
+.bank-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.bank-icon-button.is-spinning svg {
+  animation: bank-spin 650ms linear infinite;
+}
+.bank-spin {
+  animation: bank-spin 700ms linear infinite;
+}
+
+/* Shimmer skeletons matching native banking rows */
+.bank-shimmer {
+  display: block;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #eaedf2 0%,
+    #f6f8fb 42%,
+    #eaedf2 84%
+  );
+  background-size: 220% 100%;
+  animation: bank-shimmer 1.15s ease-in-out infinite;
+}
+.bank-skeleton-list,
+.bank-skeleton-groups {
+  display: flex;
+  flex-direction: column;
+}
+.bank-skeleton-row {
+  display: flex;
+  min-height: 58px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #dedfe1;
+}
+.bank-skeleton-row:last-child {
+  border-bottom: 0;
+}
+.bank-skeleton-row-overview {
+  min-height: 57px;
+  padding: 11px 0;
+}
+.bank-skeleton-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.bank-skeleton-name {
+  height: 13px;
+}
+.bank-skeleton-amount {
+  width: 54px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.bank-skeleton-meta {
+  width: 34%;
+  height: 10px;
+}
+.bank-skeleton-date {
+  width: 102px;
+  height: 15px;
+  margin-bottom: 11px;
+}
+
+/* Staggered transaction entrance + newly-posted highlight */
+.bank-tx-enter {
+  animation: bank-tx-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(min(var(--tx-i, 0), 8) * 35ms);
+}
+.bank-tx-new {
+  box-shadow: inset 3px 0 0 #c59306;
+  animation:
+    bank-tx-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    bank-tx-highlight 1.8s ease-out both;
+}
+
+/* Animated receipt checkmark on submit success */
+.bank-action-success > svg {
+  animation: bank-check-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Zelle P2P controls & activity */
+.bank-zelle-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #f0f2f6;
+}
+.bank-zelle-tab {
+  padding: 7px 6px;
+  border-radius: 7px;
+  color: #5b6169;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms, color 150ms;
+}
+.bank-zelle-tab.is-active {
+  background: var(--bank-charcoal);
+  color: #fff;
+}
+.bank-zelle-trust {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: #fdf6e2;
+  color: #6b5212;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.bank-zelle-trust svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #c59306;
+}
+.bank-zelle-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: #fde8e4;
+  color: #8f2d1b;
+  font-size: 12.5px;
+}
+.bank-zelle-warn strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.bank-checkbox-row {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px !important;
+  color: var(--bank-ink) !important;
+  font-size: 13px !important;
+  cursor: pointer;
+}
+.bank-checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: #c59306;
+}
+.bank-mt-sm {
+  margin-top: 10px !important;
+}
+.bank-zelle-activity {
+  display: grid;
+  gap: 16px;
+}
+.bank-zelle-section-title {
+  margin-bottom: 8px !important;
+  color: #6b7077;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+.bank-zelle-item {
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid #e6e8ed;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-zelle-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.bank-zelle-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.bank-zelle-item-meta {
+  margin-top: 4px !important;
+  color: #6f757d;
+  font-size: 12px;
+}
+.bank-zelle-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #fde8e4;
+  color: #b93822;
+  font-size: 12px;
+  font-weight: 500;
+}
+.bank-zelle-cancel-btn:hover {
+  background: #fad5ce;
+}
+.bank-cancelled-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eceef2;
+  color: #656a73;
+  font-size: 10px;
+  font-weight: 500;
+}
+.bank-detail-action-danger {
+  color: #b93822;
+}
+.bank-detail-action-danger > svg:first-child {
+  color: #b93822;
+}
+
+@keyframes bank-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+@keyframes bank-tx-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes bank-tx-highlight {
+  0% {
+    background: #fdf6e2;
+  }
+  100% {
+    background: transparent;
+  }
+}
+@keyframes bank-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes bank-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bank-view-in {
+  from {
+    opacity: 0.5;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes bank-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(25px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes bank-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes bank-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes bank-passcode-shake {
+  25%,
+  75% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+
+@media (max-width: 767px) {
+  .bank-dashboard-hero {
+    padding-top: max(54px, env(safe-area-inset-top));
+  }
+  .bank-native-header {
+    padding-top: max(30px, env(safe-area-inset-top));
+  }
+  .bank-passcode-screen {
+    padding-bottom: max(60px, env(safe-area-inset-bottom));
+  }
+}
+
+/* ========================================================================== */
+/*  Windows / Desktop Online Banking View (Banno Web @ >= 768px)              */
+/* ========================================================================== */
+
+.bank-is-desktop {
+  min-height: 100dvh;
+  background: #e3e7ed;
+}
+.bank-web-layout {
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: 252px minmax(0, 1fr);
+  background: #e3e7ed;
+}
+.bank-web-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100dvh;
+  flex-direction: column;
+  border-right: 1px solid #dfe3ea;
+  background: #fff;
+  color: #071523;
+}
+.bank-web-fdic {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 16px 8px;
+  border-bottom: 1px solid #eef0f4;
+  background: #fff;
+  color: #3d4854;
+  font-size: 10px;
+  font-style: italic;
+  line-height: 1.3;
+}
+.bank-web-fdic-logo {
+  width: 28px;
+  height: auto;
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #003256;
+}
+.bank-web-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 20px 14px;
+}
+.bank-web-brand img {
+  height: 62px;
+  width: auto;
+  object-fit: contain;
+}
+.bank-web-sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 12px 16px;
+  scrollbar-width: thin;
+}
+.bank-web-primary-nav,
+.bank-web-type-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bank-web-primary-nav > button,
+.bank-web-type-nav > a {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #071523;
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: left;
+  transition: background 140ms, color 140ms;
+}
+.bank-web-primary-nav > button > svg,
+.bank-web-type-nav > a > svg:first-child {
+  flex-shrink: 0;
+  color: #6f6965;
+}
+.bank-web-primary-nav > button:hover,
+.bank-web-type-nav > a:hover {
+  background: rgba(111, 105, 101, 0.08);
+}
+.bank-web-primary-nav > button.is-active,
+.bank-web-type-nav > a.is-active {
+  background: rgba(111, 105, 101, 0.12);
+  font-weight: 500;
+  box-shadow: inset 3px 0 0 #c59306;
+}
+.bank-web-type-nav > a > span {
+  flex: 1;
+}
+.bank-web-type-nav > a > svg:last-child {
+  color: #c59306;
+}
+.bank-native .bank-web-nav-heading {
+  margin: 18px 12px 6px;
+  color: #626e7a;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+}
+.bank-web-sidebar-footer {
+  padding: 12px 14px 14px;
+  border-top: 1px solid #e6e9ef;
+  background: #fafbfc;
+}
+.bank-web-user-btn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  text-align: left;
+  transition: background 140ms;
+}
+.bank-web-user-btn:hover {
+  background: #eef1f5;
+}
+.bank-web-user-btn img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.bank-web-user-btn strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #071523;
+}
+.bank-web-user-btn span {
+  display: block;
+  color: #626e7a;
+  font-size: 11px;
+}
+.bank-web-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 6px 0;
+  border-top: 1px solid #ebedf2;
+}
+.bank-web-footer-links > :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #5b6470;
+  font-size: 11.5px;
+}
+.bank-web-footer-links > :is(button, a):hover {
+  color: #c59306;
+}
+
+/* Main Windows workspace */
+.bank-web-main {
+  display: flex;
+  min-width: 0;
+  min-height: 100dvh;
+  flex-direction: column;
+}
+.bank-web-hero {
+  padding: 22px 32px 70px;
+  color: #fff;
+  background-image:
+    linear-gradient(
+      rgba(71, 83, 100, 0.9),
+      rgba(71, 84, 101, 0.9),
+      rgba(76, 90, 108, 0.9)
+    ),
+    url("/images/mobile/hiker-landscape.jpg");
+  background-position: center 34%;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+.bank-web-hero-inner {
+  width: 100%;
+  max-width: 1220px;
+  margin: 0 auto;
+}
+.bank-web-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bank-web-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12.5px;
+}
+.bank-web-breadcrumb strong {
+  color: #fff;
+  font-weight: 500;
+}
+.bank-web-frozen-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fde8e4;
+  color: #b93822;
+  font-size: 11px;
+  font-weight: 500;
+}
+.bank-web-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.bank-web-routing-pill {
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11.5px;
+}
+.bank-web-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  color: #fff;
+  font-size: 12.5px;
+  transition: background 150ms;
+}
+.bank-web-ghost-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.bank-web-ghost-btn.is-dark {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.bank-web-greeting-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 18px 0 18px;
+}
+.bank-native .bank-web-greeting-row h1 {
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.bank-web-accounts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.bank-web-accounts-header h2 {
+  font-size: 15px;
+  font-weight: 500;
+}
+.bank-web-accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1120px) {
+  .bank-web-accounts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.bank-web-account-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: var(--bank-charcoal);
+  color: #fff;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16);
+  transition: transform 150ms, border-color 150ms, box-shadow 150ms;
+}
+.bank-web-account-tile:hover {
+  transform: translateY(-2px);
+}
+.bank-web-account-tile.is-selected {
+  border-color: #f1b53d;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+.bank-web-account-select {
+  display: block;
+  width: 100%;
+  padding: 14px 16px 10px;
+  color: inherit;
+  text-align: left;
+}
+.bank-web-account-top,
+.bank-web-account-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bank-web-account-sub {
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.bank-web-account-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11.5px;
+}
+.bank-web-account-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bank-web-open-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  color: #f1b53d;
+  font-size: 12px;
+  font-weight: 500;
+}
+.bank-web-open-history:hover {
+  text-decoration: underline;
+}
+
+.bank-web-actions-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.bank-web-actions-row > button {
+  display: flex;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 10px;
+  background: var(--bank-charcoal);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+  transition: background 150ms, transform 150ms;
+}
+.bank-web-actions-row > button:hover {
+  transform: translateY(-2px);
+  background: #2b2927;
+}
+
+.bank-web-workspace {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 1284px;
+  margin: -42px auto 0;
+  padding: 0 32px 28px;
+}
+.bank-web-workspace-flat {
+  margin-top: 24px;
+}
+.bank-web-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+@media (max-width: 1080px) {
+  .bank-web-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.bank-web-panel {
+  padding: 20px 24px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+}
+.bank-web-side-stack {
+  display: grid;
+  gap: 18px;
+}
+.bank-web-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bank-web-kicker {
+  display: block;
+  color: #626e7a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+.bank-native .bank-web-panel-head h3 {
+  margin-top: 2px;
+  font-size: 19px;
+  font-weight: 500;
+}
+.bank-web-acct-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.bank-chip.is-selected {
+  border-color: var(--bank-charcoal);
+  background: var(--bank-charcoal);
+  color: #fff;
+}
+.bank-web-meter {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f4f6f9;
+}
+.bank-web-meter-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: #4f5863;
+  font-size: 12px;
+}
+.bank-web-meter-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dfe4ec;
+}
+.bank-web-meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #c59306;
+  transition: width 300ms ease;
+}
+.bank-web-meter-fill.is-positive {
+  background: var(--bank-green);
+}
+.bank-web-dl {
+  margin-top: 10px;
+}
+.bank-web-dl > div {
+  padding: 10px 0;
+}
+.bank-web-snapshot-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.bank-web-snapshot-actions > button {
+  margin-top: 0;
+}
+.bank-web-widget-block {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #ebedf2;
+}
+.bank-web-zelle-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bank-web-zelle-box strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bank-native .bank-web-zelle-box p {
+  margin-top: 2px;
+  color: #626e7a;
+  font-size: 12px;
+}
+
+/* Windows Subpage Header & Split Master-Detail */
+.bank-web-subbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 32px;
+  background: var(--bank-charcoal);
+  color: #fff;
+}
+.bank-web-subbar-left,
+.bank-web-subbar-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.bank-native .bank-web-subbar h1 {
+  font-size: 19px;
+  font-weight: 500;
+}
+.bank-web-acct-select {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 13px;
+}
+.bank-web-acct-select option {
+  color: #071523;
+}
+.bank-web-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 0.95fr);
+  align-items: start;
+  gap: 24px;
+}
+@media (max-width: 1080px) {
+  .bank-web-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.bank-history-list .bank-transaction.is-selected-tx {
+  background: #fdf8eb;
+  box-shadow: inset 3px 0 0 #c59306;
+}
+.bank-web-inspector {
+  position: sticky;
+  top: 84px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+}
+.bank-details-view.is-embedded {
+  min-height: 0;
+  background: #f6f8fa;
+}
+.bank-embedded-detail-head {
+  padding: 14px 18px;
+  background: var(--bank-charcoal);
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.bank-native .bank-embedded-detail-head h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.bank-web-all-accounts {
+  display: grid;
+  gap: 24px;
+}
+.bank-web-acct-group h2 {
+  margin-bottom: 10px;
+  color: #4f5863;
+  font-size: 15px;
+  font-weight: 500;
+}
+.bank-web-passcode-wrap .bank-passcode-screen {
+  min-height: calc(100dvh - 52px);
+  background-image: url("/images/mobile/hiker-landscape.jpg");
+}
+.bank-web-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding: 14px 32px;
+  border-top: 1px solid #d8dde6;
+  background: #fff;
+  color: #626e7a;
+  font-size: 12px;
+}
+
+/* Centered Windows Modal Dialogs */
+.bank-is-desktop .bank-overlay {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.bank-is-desktop .bank-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: min(86dvh, 760px);
+  padding-bottom: 0;
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(7, 21, 35, 0.28);
+}
+.bank-is-desktop .bank-sheet-handle {
+  display: none;
+}
+.bank-is-desktop .bank-toast {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  left: auto;
+  width: auto;
+  min-width: 300px;
+  max-width: 420px;
+}
+@media (max-width: 359px) {
+  .bank-native .bank-greeting h1 {
+    font-size: 30px;
+  }
+  .bank-dashboard-hero {
+    padding-top: 40px;
+  }
+  .bank-account-card {
+    gap: 3px 8px;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .bank-account-name,
+  .bank-account-balance {
+    font-size: 14px;
+  }
+  .bank-account-number,
+  .bank-account-available {
+    font-size: 12px;
+  }
+  .bank-transaction-name,
+  .bank-transaction-amount {
+    font-size: 12px;
+  }
+  .bank-transaction-top {
+    gap: 8px;
+  }
+  .bank-quick-actions > button {
+    height: 70px;
+  }
+  .bank-quick-actions span {
+    font-size: 11px;
+  }
+  .bank-passcode-panel {
+    min-width: 250px;
+    padding-right: 21px;
+    padding-left: 21px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bank-native *,
+  .bank-native *::before {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ===== Card Management (Bravera card management tab) + Settings ===== */
+.bank-card-mgmt-side,
+.bank-settings-side {
+  display: contents;
+}
+.bank-card-selector {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin: 0 0 14px;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.bank-card-selector::-webkit-scrollbar {
+  display: none;
+}
+.bank-card-selector .bank-chip {
+  flex-shrink: 0;
+}
+.bank-card-visual {
+  position: relative;
+  aspect-ratio: 1.586;
+  overflow: hidden;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #4a4644 0%, #3b3836 35%, #201f1e 100%);
+  color: #fff;
+  box-shadow: 0 12px 28px rgba(32, 31, 30, 0.35);
+}
+.bank-card-visual::after {
+  position: absolute;
+  top: -70px;
+  right: -50px;
+  width: 230px;
+  height: 230px;
+  border: 30px solid rgba(241, 181, 61, 0.09);
+  border-radius: 50%;
+  content: "";
+}
+.bank-card-visual-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.bank-card-visual-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  line-height: 1;
+}
+.bank-card-visual-brand small {
+  display: block;
+  margin-top: 3px;
+  color: #f1b53d;
+  font-size: 8px;
+  font-weight: 500;
+  letter-spacing: 0.32em;
+}
+.bank-card-visual-crest {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.bank-card-visual-network {
+  color: #f1b53d;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.bank-card-visual-chip {
+  position: relative;
+  z-index: 1;
+  width: 38px;
+  height: 28px;
+  margin: 16px 0 10px;
+  border: 1px solid #d8b45a;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #efd27c, #b88d2a);
+}
+.bank-card-visual-number {
+  position: relative;
+  z-index: 1;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+.bank-card-visual-bottom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 22px;
+  margin-top: 12px;
+}
+.bank-card-visual-bottom > div {
+  display: flex;
+  flex-direction: column;
+}
+.bank-card-visual-bottom > div > span {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.bank-card-visual-bottom > div > strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.bank-card-visual-bottom > .bank-card-status {
+  margin-left: auto;
+}
+.bank-card-visual-overlay {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: rgba(32, 31, 30, 0.74);
+  text-align: center;
+}
+.bank-card-visual-overlay strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.bank-card-visual-overlay span {
+  padding: 0 24px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+}
+.bank-native .bank-card-visual-meta {
+  margin: 10px 0 4px;
+  text-align: center;
+}
+.bank-control-group {
+  padding: 14px 0;
+  border-top: 1px solid #ebedf2;
+}
+.bank-native .bank-control-group > h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.bank-native .bank-control-group > h3 > svg {
+  color: #6f6965;
+}
+.bank-native .bank-control-group > .bank-form-intro {
+  margin-bottom: 10px;
+}
+.bank-native .bank-control-group > .bank-form-intro a {
+  color: #5b5040;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bank-control-group > label {
+  display: block;
+  margin: 10px 0 5px;
+  color: #6b7077;
+  font-size: 12px;
+}
+.bank-control-group > input,
+.bank-inline-field > input,
+.bank-form-grid input[type="date"] {
+  width: 100%;
+  height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #d7dbe0;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--bank-ink);
+  font-size: 14px;
+}
+.bank-control-group > .bank-secondary-button,
+.bank-control-group > .bank-primary-button,
+.bank-inline-field > .bank-secondary-button {
+  margin-top: 10px;
+}
+.bank-control-group-lost {
+  padding-bottom: 10px;
+}
+.bank-control-row {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 13.5px;
+}
+.bank-control-row:disabled {
+  opacity: 0.5;
+}
+.bank-control-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+.bank-control-icon {
+  flex-shrink: 0;
+  color: #6f6965;
+}
+.bank-control-text strong {
+  display: block;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.bank-control-text small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+.bank-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 6px;
+}
+.bank-form-grid > div > label {
+  display: block;
+  margin: 6px 0 5px;
+  color: #6b7077;
+  font-size: 12px;
+}
+.bank-form-grid .bank-amount-field,
+.bank-inline-field .bank-amount-field {
+  height: 44px;
+}
+.bank-form-grid .bank-amount-field input,
+.bank-inline-field .bank-amount-field input {
+  font-size: 18px;
+}
+.bank-form-grid .bank-amount-field > span,
+.bank-inline-field .bank-amount-field > span {
+  font-size: 17px;
+}
+.bank-form-grid > .bank-secondary-button,
+.bank-form-grid > .bank-mt-sm {
+  grid-column: 1 / -1;
+}
+.bank-form-grid > .bank-secondary-button {
+  margin-top: 8px;
+}
+.bank-travel-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #e3e5ea;
+  border-radius: 8px;
+  background: #fafbfc;
+}
+.bank-travel-item > svg {
+  flex-shrink: 0;
+  color: #c59306;
+}
+.bank-travel-item > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  font-size: 13px;
+}
+.bank-travel-item strong {
+  font-weight: 500;
+}
+.bank-travel-item small {
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-native .bank-wallet-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--bank-green);
+  font-size: 13px;
+}
+.bank-inline-field {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.bank-inline-field > label {
+  color: #6b7077;
+  font-size: 12px;
+}
+
+/* Settings */
+.bank-settings-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-settings-profile img {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.bank-settings-profile strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+}
+.bank-settings-profile span {
+  display: block;
+  color: #71767d;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.bank-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 0;
+  color: #5b5040;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bank-segment-block {
+  margin: 10px 0 6px;
+}
+.bank-segment-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #6b7077;
+  font-size: 12px;
+}
+.bank-segment {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f0f2f6;
+}
+.bank-segment > button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: #5b6169;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.bank-segment > button.is-active {
+  background: var(--bank-charcoal);
+  color: #fff;
+}
+.bank-segment > button:disabled {
+  opacity: 0.5;
+}
+.bank-select-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  color: #071523;
+  font-size: 13px;
+}
+.bank-select-block > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bank-select-block > select {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #d7dbe0;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--bank-ink);
+  font-size: 13px;
+}
+
+/* Wide Windows modals: card on the left, controls on the right */
+@media (min-width: 768px) {
+  .bank-is-desktop .bank-sheet-wide {
+    max-width: 880px;
+  }
+  .bank-is-desktop .bank-card-mgmt,
+  .bank-is-desktop .bank-settings {
+    display: grid;
+    grid-template-columns: 320px minmax(0, 1fr);
+    align-items: start;
+    column-gap: 32px;
+  }
+  .bank-is-desktop .bank-card-mgmt-side,
+  .bank-is-desktop .bank-settings-side {
+    position: sticky;
+    top: 0;
+    display: block;
+  }
+  .bank-is-desktop .bank-card-mgmt-main > .bank-control-group:first-child,
+  .bank-is-desktop .bank-settings-main > .bank-control-group:first-child,
+  .bank-is-desktop .bank-settings-side > .bank-control-group:first-child {
+    border-top: 0;
+  }
+  .bank-is-desktop .bank-card-selector {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+/* ===== Notification center ===== */
+.bank-topbar-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.bank-bell {
+  position: relative;
+}
+.bank-bell-badge {
+  position: absolute;
+  top: -1px;
+  right: -3px;
+  min-width: 16px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: #d7522a;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+.bank-notif-clear {
+  margin: 0 0 10px;
+}
+.bank-notif-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 12px 12px 14px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #fafbfc;
+  border: 1px solid #e6e8ed;
+  box-shadow: inset 3px 0 0 var(--bank-charcoal);
+}
+.bank-notif-item.is-security {
+  box-shadow: inset 3px 0 0 #4b7a34;
+}
+.bank-notif-item.is-payment {
+  box-shadow: inset 3px 0 0 #c59306;
+}
+.bank-notif-item.is-balance,
+.bank-notif-item.is-purchase {
+  box-shadow: inset 3px 0 0 #c25a2e;
+}
+.bank-notif-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: #eef1f5;
+  color: #5b6169;
+}
+.bank-notif-body {
+  flex: 1;
+  min-width: 0;
+}
+.bank-notif-body strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.bank-notif-body p {
+  margin-top: 2px;
+  color: #5f6469;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.bank-notif-body small {
+  display: block;
+  margin-top: 4px;
+  color: #8b9098;
+  font-size: 11px;
+}
+.bank-notif-links {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #ebedf2;
+}
+.bank-notif-links > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 4px;
+  border-radius: 7px;
+  color: var(--bank-ink);
+  font-size: 13.5px;
+  text-align: left;
+}
+.bank-notif-links > button:hover {
+  background: #f2f4f8;
+}
+.bank-notif-links > button > svg {
+  color: #6f6965;
+}
+
+/* ===== Scheduled & recurring ===== */
+.bank-sched-item {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-sched-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bank-sched-top strong {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.bank-sched-top strong > span {
+  font-weight: 400;
+  color: #3f464e;
+  font-size: 13px;
+}
+.bank-sched-meta,
+.bank-sched-available,
+.bank-sched-memo {
+  margin-top: 4px !important;
+  color: #6b7077;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.bank-sched-available {
+  color: #4f5863;
+  font-weight: 500;
+}
+.bank-sched-memo {
+  font-style: italic;
+}
+.bank-sched-item .bank-chip-row {
+  margin: 10px 0 4px;
+}
+.bank-sched-item > .bank-ref-code {
+  display: block;
+}
+
+/* ===== Reports ===== */
+.bank-reports-summary {
+  margin-top: 14px;
+  border-top: 0;
+}
+.bank-reports-heading {
+  margin: 16px 0 8px;
+  color: #4f5863;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.bank-report-row {
+  margin-bottom: 11px;
+}
+.bank-report-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+  font-size: 13.5px;
+}
+.bank-report-row-top > span:last-child {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.bank-report-row-top small {
+  color: #8b9098;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.bank-seg-wrap {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+/* ===== Branch & ATM locator ===== */
+.bank-locator-search {
+  margin: 0 0 6px;
+}
+.bank-locator-count {
+  color: #6b7077;
+  font-size: 12px;
+}
+.bank-locator-group {
+  margin-top: 12px;
+}
+.bank-locator-group h3 {
+  margin-bottom: 7px;
+  color: #4f5863;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+}
+.bank-locator-group ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bank-locator-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e3e5ea;
+  border-radius: 8px;
+  background: #fafbfc;
+  color: var(--bank-ink);
+  font-size: 13.5px;
+  transition: border-color 140ms, background 140ms;
+}
+.bank-locator-item:hover {
+  border-color: #c59306;
+  background: #fdf7e6;
+}
+.bank-locator-item > svg:first-child {
+  flex-shrink: 0;
+  color: #c59306;
+}
+.bank-locator-item > span {
+  flex: 1;
+  min-width: 0;
+}
+.bank-locator-item strong {
+  display: block;
+  font-weight: 500;
+}
+.bank-locator-item small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-locator-help {
+  margin-top: 14px;
+}
+.bank-menu-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #d7522a;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.bank-drawer .bank-menu-count,
+.bank-drawer .bank-menu-tools .bank-menu-count {
+  background: #f1b53d;
+  color: #3b3836;
+}
+.bank-web-primary-nav .bank-menu-count {
+  margin-left: auto;
+}
+
+/* ===== Callouts (overdraft, tax, giving, ID Theft Smart) ===== */
+.bank-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.bank-callout svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.bank-callout strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.bank-callout p {
+  margin: 0 !important;
+}
+.bank-callout-warn {
+  background: #fdf6e2;
+  color: #6b5212;
+}
+.bank-callout-warn svg { color: #c59306; }
+.bank-callout-danger {
+  background: #fde8e4;
+  color: #8f2d1b;
+}
+.bank-callout-danger svg { color: #b93822; }
+.bank-callout-ok {
+  background: #e6f4ea;
+  color: #26522f;
+}
+.bank-callout-ok svg { color: #2b7a3d; }
+.bank-callout-info {
+  background: #eaf0f8;
+  color: #22405e;
+}
+.bank-callout-info svg { color: #26427c; }
+
+/* ===== Overdraft panel ===== */
+.bank-odp-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-odp-status > div > span {
+  display: block;
+  color: #626e7a;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.bank-odp-status strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.bank-odp-status small {
+  display: block;
+  margin-top: 2px;
+  color: #8b9098;
+  font-size: 11.5px;
+}
+.bank-odp-confirm {
+  padding: 12px;
+  margin-top: 10px;
+  border: 1px dashed #c59306;
+  border-radius: 8px;
+  background: #fffdf6;
+}
+.bank-odp-confirm p {
+  color: #4a3c1a;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* ===== Giving & Savings Center ===== */
+.bank-goal {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-goal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.bank-goal-head strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+}
+.bank-goal-head small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-goal .bank-report-row {
+  margin-bottom: 8px;
+}
+.bank-charity-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.bank-charity {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e3e5ea;
+  border-radius: 8px;
+  background: #fafbfc;
+  color: var(--bank-ink);
+  font-size: 13px;
+  text-align: left;
+}
+.bank-charity.is-selected {
+  border-color: #c59306;
+  background: #fdf7e6;
+}
+.bank-charity strong {
+  display: block;
+  font-weight: 500;
+}
+.bank-charity small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-give-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.bank-give-stats > div {
+  padding: 12px;
+  border-radius: 10px;
+  background: #f4f6f9;
+  text-align: center;
+}
+.bank-give-stats strong {
+  display: block;
+  font-size: 19px;
+  font-weight: 600;
+}
+.bank-give-stats span {
+  display: block;
+  margin-top: 2px;
+  color: #6b7077;
+  font-size: 11.5px;
+}
+.bank-give-faq {
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 8px;
+  background: #f4f6f9;
+}
+.bank-give-faq h3 {
+  margin-bottom: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.bank-give-faq p {
+  color: #5f6469;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.bank-give-history h3 {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+input[type="range"] {
+  width: 100%;
+  margin-top: 6px;
+  accent-color: #c59306;
+}
+
+/* ===== Switch Kit ===== */
+.bank-switch .bank-account-information {
+  margin-bottom: 8px;
+}
+
+/* ===== Tax documents ===== */
+.bank-tax-item {
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-tax-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.bank-tax-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bank-tax-head small {
+  display: block;
+  color: #71767d;
+  font-size: 12px;
+}
+
+/* ===== Rewards ===== */
+.bank-rewards-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #4a4644, #3b3836 60%, #201f1e);
+  color: #fff;
+}
+.bank-rewards-hero strong {
+  display: block;
+  font-size: 25px;
+  font-weight: 600;
+}
+.bank-rewards-hero small {
+  display: block;
+  margin-top: 3px;
+  color: #f1b53d;
+  font-size: 12.5px;
+}
+.bank-rewards-spark {
+  flex-shrink: 0;
+  color: #f1b53d;
+}
+.bank-reward-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-bottom: 1px solid #eef0f4;
+}
+.bank-reward-row:last-of-type {
+  border-bottom: 0;
+}
+.bank-reward-info strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.bank-reward-info small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-chip-disabled {
+  opacity: 0.55;
+}
+
+/* ===== Check images ===== */
+.bank-checkimg-figure {
+  margin: 0 0 14px;
+}
+.bank-checkimg-figure figcaption {
+  margin-bottom: 6px;
+  color: #6b7077;
+  font-size: 12px;
+  font-weight: 500;
+}
+.bank-checkimg-figure img {
+  width: 100%;
+  border: 1px solid #e3e5ea;
+  border-radius: 6px;
+}
+
+/* ===== Linked institutions ===== */
+.bank-nw strong {
+  font-size: 26px;
+}
+.bank-ext-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+.bank-ext-logo {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  color: #fff;
+  font-weight: 600;
+}
+.bank-ext-info {
+  flex: 1;
+  min-width: 0;
+}
+.bank-ext-info strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.bank-ext-info small {
+  display: block;
+  color: #71767d;
+  font-size: 11.5px;
+}
+.bank-ext-bal {
+  flex-shrink: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+/* ===== ID Theft Smart tiers ===== */
+.bank-tier {
+  margin-bottom: 8px;
+  border: 1px solid #e3e5ea;
+  border-radius: 10px;
+  background: #fafbfc;
+  overflow: hidden;
+}
+.bank-tier.is-active {
+  border-color: #c59306;
+  background: #fdf7e6;
+}
+.bank-tier-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--bank-ink);
+}
+.bank-tier-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.bank-tier-head small {
+  display: block;
+  color: #71767d;
+  font-size: 12px;
+}
+.bank-tier-head svg {
+  flex-shrink: 0;
+  transition: transform 200ms;
+  color: #6f6965;
+}
+.bank-tier-head svg.rotate-180 {
+  transform: rotate(180deg);
+}
+.bank-tier-body {
+  padding: 0 14px 13px;
+}
+.bank-tier-body ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+.bank-tier-body li {
+  color: #5f6469;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+}
+.bank-tier-body .bank-primary-button,
+.bank-tier-body .bank-secondary-button {
+  margin-top: 0;
+}
+
+/* ===== Dark mode (System / Dark in Settings) ===== */
+.bank-native.bank-dark {
+  --bank-ink: #e8eaf0;
+  --bank-charcoal: #1a1d22;
+  --bank-secondary: #9aa3b0;
+  --bank-canvas: #0e1116;
+  --bank-green: #7fae63;
+}
+.bank-dark .bank-account-card,
+.bank-dark .bank-quick-actions > button,
+.bank-native-header,
+.bank-detail-hero,
+.bank-menu-profile,
+.bank-web-actions-row > button,
+.bank-web-account-tile {
+  background: #1a1d22;
+}
+.bank-dark .bank-transactions-panel,
+.bank-dark .bank-history-list,
+.bank-dark .bank-sheet,
+.bank-dark .bank-web-panel,
+.bank-dark .bank-card-visual,
+.bank-dark .bank-search-tools > div {
+  background: #1a1d22;
+  color: #e8eaf0;
+}
+.bank-dark .bank-sheet-heading h2,
+.bank-dark .bank-transaction-name,
+.bank-dark .bank-account-name,
+.bank-dark .bank-greeting h1,
+.bank-dark .bank-detail-action > span,
+.bank-dark .bank-empty-state h2,
+.bank-dark .bank-section-heading h2,
+.bank-dark .bank-control-group > h3 {
+  color: #f0f2f6;
+}
+.bank-dark .bank-transaction,
+.bank-dark .bank-date-group h2,
+.bank-native .bank-dark .bank-web-zelle-box p {
+  color: #c3cbd6;
+}
+.bank-dark .bank-transaction:hover { background: #22262d; }
+.bank-dark .bank-transaction { border-bottom-color: #262b33; }
+.bank-dark .bank-see-more { background: #22262d; color: #c3cbd6; }
+.bank-dark .bank-phone,
+.bank-dark .bank-web-layout,
+.bank-dark .bank-stage { background: #0e1116; }
+.bank-dark .bank-sheet-heading .bank-icon-button,
+.bank-dark .bank-icon-button { color: #c3cbd6; }
+.bank-dark .bank-sheet-heading .bank-icon-button:hover,
+.bank-dark .bank-icon-button:hover { background: #262b33; }
+.bank-dark .bank-native-header { background: #14181e; }
+.bank-dark .bank-cards-list .bank-card-control-box,
+.bank-dark .bank-zelle-item,
+.bank-dark .bank-goal,
+.bank-dark .bank-travel-item,
+.bank-dark .bank-ext-item,
+.bank-dark .bank-notif-item,
+.bank-dark .bank-sched-item,
+.bank-dark .bank-charity,
+.bank-dark .bank-tax-item { background: #171b21; border-color: #262b33; color: #e8eaf0; }
+.bank-dark .bank-switch-pill { background: #333a44; }
+.bank-dark .bank-switch-pill.is-on { background: #f1b53d; }
+.bank-dark .bank-switch-pill > span { background: #e8eaf0; }
+.bank-dark .bank-web-meter-track { background: #262b33; }
+.bank-dark .bank-search-tools input,
+.bank-dark .bank-action-form input,
+.bank-dark .bank-action-form select,
+.bank-dark .bank-action-form textarea,
+.bank-dark .bank-control-group input,
+.bank-dark .bank-inline-field input { background: #14181e; border-color: #333a44; color: #e8eaf0; }
+.bank-dark .bank-action-form select option { background: #14181e; color: #e8eaf0; }
+.bank-dark .bank-detail-summary { background: #262b33; color: #fff; }
+.bank-dark .bank-details-view { background: #14181e; }
+.bank-dark .bank-similar-transactions,
+.bank-dark .bank-detail-meta { color: #9aa3b0; }
+.bank-dark .bank-similar-transactions > h2 { color: #c3cbd6; border-color: #262b33; }
+.bank-dark .bank-shimmer { background: linear-gradient(90deg, #1c2027 0%, #262b33 42%, #1c2027 84%); }
+.bank-dark .bank-web-sidebar { background: #14181e; border-color: #22262d; }
+.bank-dark .bank-web-sidebar-footer,
+.bank-dark .bank-web-fdic { background: #171b21; color: #c3cbd6; border-color: #22262d; }
+.bank-dark .bank-web-sidebar .bank-web-user-btn strong,
+.bank-dark .bank-web-primary-nav > button,
+.bank-dark .bank-web-type-nav > a,
+.bank-dark .bank-web-fdic span { color: #dfe4ea; }
+.bank-dark .bank-web-primary-nav > button > svg,
+.bank-dark .bank-web-type-nav > a > svg:first-child { color: #8b95a2; }
+.bank-dark .bank-web-primary-nav > button:hover,
+.bank-dark .bank-web-type-nav > a:hover { background: #1e242c; }
+.bank-dark .bank-web-main { background: #0e1116; }
+.bank-dark .bank-web-workspace .bank-web-panel { box-shadow: 0 3px 12px rgba(0,0,0,.4); }
+.bank-dark .bank-web-footer,
+.bank-dark .bank-web-topbar-actions .bank-web-ghost-btn,
+.bank-dark .bank-web-routing-pill { border-color: #262b33; color: #c3cbd6; }
+.bank-dark .bank-web-footer { background: #14181e; }
+.bank-dark .bank-dashboard-hero,
+.bank-dark .bank-passcode-screen { color: #f0f2f6; }
+.bank-dark .bank-detail-action { border-bottom-color: #262b33; }
+.bank-dark .bank-credit { color: #8fca6d !important; }

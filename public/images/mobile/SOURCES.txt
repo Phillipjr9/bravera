@@ -1,0 +1,15 @@
+Bravera mobile banking assets
+
+The hiking background, stacked bank logos and Roboto webfonts were downloaded
+from publicly available theme assets referenced by https://secure.bravera.bank/.
+They are used here only for a clearly identified, non-production UI.
+
+Portrait background: /images/fi-assets/american-bank-center/american-bank-center-background-portrait-a73ba036.png
+Landscape background: /images/fi-assets/american-bank-center/american-bank-center-background-landscape-9a74a3ce.png
+Light logo: /images/fi-assets/american-bank-center/american-bank-center-logo-eb785e17.png
+Dark logo: /images/fi-assets/american-bank-center/american-bank-center-logo-3ed82255.png
+Menu logo: /images/fi-assets/american-bank-center/american-bank-center-menu-logo-f1d77fdd.png
+Trimmed sidebar logo: /images/fi-assets/american-bank-center/american-bank-center-trimmed-menu-logo-213775a4.png
+
+Sample profile photo: https://images.unsplash.com/photo-1500648767791-00dcc994a43e
+The photo represents a fictional customer profile, not an actual Bravera customer.
