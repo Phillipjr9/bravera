@@ -834,7 +834,7 @@ app.get("/api/staff/users/:userId/accounts", async (req, res) => {
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
-  const accounts = await staffSql!`SELECT id, name, account_kind AS kind, dashboard_type AS "dashboardType", masked_number AS "maskedNumber", balance_cents AS "balanceCents", is_locked AS "isLocked" FROM accounts WHERE user_id = ${userId} ORDER BY created_at, name`;
+  const accounts = await staffSql!`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS "dashboardType", a.masked_number AS "maskedNumber", a.balance_cents + COALESCE(la.adjustment_cents, 0) AS "balanceCents", a.is_locked AS "isLocked" FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} ORDER BY a.created_at, a.name`;
   return res.json({ accounts });
 });
 
