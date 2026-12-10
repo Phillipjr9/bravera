@@ -36,6 +36,14 @@ const staffSql = process.env.DATABASE_URL
   ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5, prepare: false })
   : null;
 
+function dateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const text = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+}
+
 app.disable("x-powered-by");
 app.use(
   cors({
@@ -921,7 +929,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
   const accountRows = await staffSql!`SELECT id, name, account_kind, masked_number, balance_cents, created_at::date AS opened_date FROM accounts WHERE id = ${accountId} AND user_id = ${userId} LIMIT 1`;
   if (!accountRows.length) return res.status(404).json({ error: "Account not found for this customer." });
   const account = accountRows[0];
-  const from = String(req.query.from || String(account.opened_date).slice(0, 10)).trim();
+  const from = String(req.query.from || dateOnly(account.opened_date)).trim();
   const to = String(req.query.to || new Date().toISOString().slice(0, 10)).trim();
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!validDate(from) || !validDate(to) || from > to) return res.status(400).json({ error: "Choose a valid statement date range." });
@@ -1047,7 +1055,7 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
       : await tx`SELECT id, created_at::date AS opened_date FROM accounts WHERE user_id = ${userId} AND account_kind = 'deposit' AND dashboard_type = 'checking' ORDER BY created_at LIMIT 1 FOR UPDATE`;
     if (!accounts.length) return { error: "no_account" as const };
     const accountId = String(accounts[0].id);
-    const openedDate = String(accounts[0].opened_date).slice(0, 10);
+    const openedDate = dateOnly(accounts[0].opened_date);
     if (date < openedDate) return { error: "before_open_date" as const };
     if (cents < 0) {
       const current = await tx`SELECT COALESCE(la.adjustment_cents, 0) AS adjustment, a.balance_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId}`;
