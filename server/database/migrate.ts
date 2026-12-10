@@ -41,6 +41,8 @@ try {
         created_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+    await tx`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_attempts integer NOT NULL DEFAULT 0`;
+    await tx`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_locked_until timestamptz`;
 
     await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false`;
 

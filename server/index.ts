@@ -284,23 +284,38 @@ app.post("/api/auth/pin", async (req, res) => {
   if (!user) return;
   const pin = String(req.body?.pin || "").trim();
   if (!isValidPin(pin)) return res.status(400).json({ error: "Enter the 4-digit PIN assigned by your bank." });
-  let validPin = false;
-  let databaseUserExists = false;
-  if (staffSql) {
-    const rows = await staffSql`SELECT pin_hash, pin_salt, is_restricted FROM users WHERE lower(user_id) = ${user.userId.toLowerCase()} LIMIT 1`;
-    const record = rows[0];
-    databaseUserExists = Boolean(record);
-    if (record?.is_restricted) return res.status(403).json({ error: "Customer access is restricted. Contact the bank for assistance." });
-    if (record?.pin_hash && record?.pin_salt) {
+  if (user.databaseBacked && staffSql) {
+    const tokenHash = staffTokenHash(String(req.cookies?.[SESSION_COOKIE] || ""));
+    const result = await staffSql.begin(async (tx) => {
+      const sessions = await tx`SELECT pin_attempts, pin_locked_until FROM sessions WHERE token = ${tokenHash} AND user_id = ${user.userId} AND expires_at > now() FOR UPDATE`;
+      if (!sessions.length) return "session_missing" as const;
+      const session = sessions[0];
+      if (session.pin_locked_until && new Date(String(session.pin_locked_until)).getTime() > Date.now()) return "locked" as const;
+      const rows = await tx`SELECT pin_hash, pin_salt, is_restricted FROM users WHERE user_id = ${user.userId} LIMIT 1`;
+      const record = rows[0];
+      if (!record || record.is_restricted) return "restricted" as const;
+      if (!record.pin_hash || !record.pin_salt) return "unassigned" as const;
       const actual = Buffer.from(scryptSync(pin, String(record.pin_salt), 64).toString("hex"), "hex");
       const expected = Buffer.from(String(record.pin_hash), "hex");
-      validPin = actual.length === expected.length && timingSafeEqual(actual, expected);
-    }
+      if (actual.length === expected.length && timingSafeEqual(actual, expected)) {
+        await tx`UPDATE sessions SET pin_verified = true, pin_attempts = 0, pin_locked_until = NULL WHERE token = ${tokenHash}`;
+        return "verified" as const;
+      }
+      const previousAttempts = session.pin_locked_until ? 0 : Number(session.pin_attempts || 0);
+      const attempts = previousAttempts + 1;
+      const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+      await tx`UPDATE sessions SET pin_verified = false, pin_attempts = ${attempts >= 5 ? 0 : attempts}, pin_locked_until = ${lockUntil} WHERE token = ${tokenHash}`;
+      return lockUntil ? "locked" as const : "invalid" as const;
+    });
+    if (result === "locked") return res.status(429).json({ error: "Too many incorrect PIN attempts. Try again in 15 minutes." });
+    if (result === "restricted") return res.status(403).json({ error: "Customer access is restricted. Contact the bank for assistance." });
+    if (result === "unassigned") return res.status(401).json({ error: "That PIN has not been assigned. Contact the bank for assistance." });
+    if (result !== "verified") return res.status(result === "session_missing" ? 401 : 401).json({ error: "That PIN is incorrect or your session has ended." });
+    return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
   }
-  if (!validPin && !databaseUserExists) validPin = userHasPin(user) && verifyPin(user, pin);
+  const validPin = userHasPin(user) && verifyPin(user, pin);
   if (!validPin) return res.status(401).json({ error: "That PIN is incorrect or has not been assigned." });
-  if (user.databaseBacked && staffSql) await staffSql`UPDATE sessions SET pin_verified = true WHERE token = ${staffTokenHash(String(req.cookies?.[SESSION_COOKIE] || ""))}`;
-  else setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
+  setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
   return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
 });
 
