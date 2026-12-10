@@ -34,3 +34,19 @@ Sign-in, signup, transfers, deposits, and bill pay are stored in `server/data/ba
 - **Login fails:** confirm the API is up at `/api/health`, then use the credentials above.
 - **Transfers not persisted after refresh:** the API must be running so `/api/operations` can save the ledger.
 - **Playwright:** `npx playwright test` starts Vite on `127.0.0.1:5173`.
+
+### Staff console
+
+The staff console is available at `/#/admin`. For local development, run the API alongside the web app and configure `DATABASE_URL` for staff authentication. On Vercel, `api/[...path].ts` exposes the Express API as a serverless function at `/api/*`, which uses the project's configured `DATABASE_URL`; redeploy after changing this routing. The local customer demo store uses temporary function storage on Vercel and is not durable. Run `npm run db:migrate` first; migration creates staff records but does **not** set staff passwords. To initialize the password for an existing active staff record, provide `DATABASE_URL`, `BOOTSTRAP_STAFF_EMAIL` and a unique `BOOTSTRAP_STAFF_PASSWORD` (at least 12 characters) in the process environment, then run `npx tsx server/database/bootstrap-staff.ts`. The command refuses to overwrite an existing password. Use a secure secret manager rather than committing credentials or placing them in shell history.
+
+Staff session token hashes are stored in Postgres, so sessions survive API restarts and work across instances sharing the database. Re-run `npm run db:migrate` when upgrading to create the session table. Roles are checked server-side against the staff record. The customer directory and PIN assignment use the existing banking store; that store currently includes development seed data and is not a production customer system. The audit log records successful staff sign-ins and password changes and allows authorized staff to export the most recent 500 entries; it is not yet a complete banking audit trail (including PIN changes). Card management, customer restriction, limits, and staff management are deliberately shown as unavailable: they have no connected backend and do not perform simulated changes. The console must not be used for production banking operations until real systems, durable auditing, and appropriate security controls are implemented.
+
+### Customer banking simulator
+
+The customer dashboard is a simulation. Its account catalog and starting balances are sample data; no real funds move and no payments or card requests are sent to banking providers. The dashboard verifies the API session before mounting and scopes browser-local simulator data to the signed-in user. Previously saved unscoped browser data is not imported and remains in the browser until cleared.
+
+The API maintains a file-backed simulated ledger per user, and the customer UI also includes browser-local simulations such as Zelle and card controls. If a ledger operation cannot be saved by the API, the dashboard warns that the change is browser-local. These are prototype systems, not an authoritative or production banking ledger. File-backed auth, development credentials, browser-local simulations, and the seeded Postgres data are not suitable for real banking use.
+
+### Monitoring case queue
+
+After running `npm run db:migrate`, the Monitoring tab supports a Postgres-backed manual case queue. Super Admin and Compliance staff can create or dismiss cases; Limited Admin staff can investigate and escalate; all authenticated staff can view cases and add notes. Case creation, status changes and notes are recorded in `audit_entries` in the same database transaction. This is not automated transaction monitoring, case assignment, or a SAR filing integration. It does not submit reports to any external authority. The audit log is still incomplete for other actions such as PIN changes.

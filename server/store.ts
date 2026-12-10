@@ -1,10 +1,13 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "data");
+// Vercel's deployed function bundle is read-only; this store is only a demo fallback.
+// Use temporary storage there so importing the API does not fail on a write to the bundle.
+const DATA_DIR = process.env.VERCEL ? path.join(tmpdir(), "bravera-demo-data") : path.join(__dirname, "data");
 const STORE_PATH = path.join(DATA_DIR, "bank-store.json");
 
 export const DEFAULT_USER_ID = "michael.anderson";

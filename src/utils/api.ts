@@ -131,11 +131,13 @@ export async function apiStaffLogout() {
   }
 }
 
-export async function apiStaffSession(role: "super_admin" | "limited_admin" | "compliance" | "teller") {
-  return request<{ ok: true; role: string }>("/api/staff/session", {
-    method: "POST",
-    body: JSON.stringify({ role }),
-  });
+export async function apiStaffSession() {
+  return request<{ ok: true; role: "super_admin" | "limited_admin" | "compliance" | "teller"; name: string; email: string }>("/api/staff/session");
+}
+
+export type StaffAuditEntry = { id: string; actor: string; role: string; action: string; target: string | null; detail: string | null; occurred_at: string };
+export async function apiStaffAudit() {
+  return request<{ entries: StaffAuditEntry[] }>("/api/staff/audit");
 }
 
 export async function apiStaffUsers() {

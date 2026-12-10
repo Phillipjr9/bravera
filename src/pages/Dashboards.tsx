@@ -642,7 +642,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     { id: "goal-1", name: "Emergency fund", accountId: "savings", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
   ]);
   const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
-  const [depositSwitch, setDepositSwitch] = useLocalStore<BillSwitchItem | null>("bravera-mobile-switch-deposit", null);
+  const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
   const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", DEFAULT_TAX_DOCS);
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
@@ -848,7 +848,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
   };
 
-  // Real double-entry accounting:
+  // Simulated ledger adjustments:
   // - deposit -> deposit: -source, +destination
   // - deposit -> credit/loan (Pay or Transfer): -source, -destination (reduces liability balance!), posts on BOTH accounts
   // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
@@ -1010,6 +1010,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setTxGen((g) => g + 1);
     void apiPostOperation(operation).then((remote) => {
       if (remote) setLedger(remote);
+      else setToast("The service is unavailable or rejected the operation. This change is only stored in this browser.");
     });
   };
 

@@ -121,6 +121,16 @@ try {
     `;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS staff_sessions (
+        token_hash text PRIMARY KEY,
+        staff_id text NOT NULL REFERENCES staff_members(id) ON DELETE CASCADE,
+        expires_at timestamptz NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`CREATE INDEX IF NOT EXISTS staff_sessions_expiry_idx ON staff_sessions (expires_at)`;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS audit_entries (
         id text PRIMARY KEY,
         actor text NOT NULL,
@@ -131,6 +141,31 @@ try {
         occurred_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+
+    await tx`
+      CREATE TABLE IF NOT EXISTS monitoring_cases (
+        id text PRIMARY KEY,
+        subject text NOT NULL,
+        description text NOT NULL,
+        severity text NOT NULL CHECK (severity IN ('low', 'medium', 'high')),
+        status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'investigating', 'escalated', 'dismissed')),
+        assignee text,
+        created_by text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`
+      CREATE TABLE IF NOT EXISTS monitoring_case_notes (
+        id text PRIMARY KEY,
+        case_id text NOT NULL REFERENCES monitoring_cases(id),
+        author text NOT NULL,
+        body text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`CREATE INDEX IF NOT EXISTS monitoring_cases_updated_idx ON monitoring_cases (updated_at DESC)`;
+    await tx`CREATE INDEX IF NOT EXISTS monitoring_case_notes_case_idx ON monitoring_case_notes (case_id, created_at)`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS migration_runs (

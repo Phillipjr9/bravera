@@ -2,7 +2,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { type Request, type Response } from "express";
 import postgres from "postgres";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
@@ -88,14 +88,32 @@ function setSessionCookie(res: Response, token: string) {
 
 const STAFF_ROLES: StaffRole[] = ["super_admin", "limited_admin", "compliance", "teller"];
 
-function staffRoleFromCookie(req: Request): StaffRole | null {
-  const role = String(req.cookies?.[STAFF_COOKIE] || "");
-  return STAFF_ROLES.includes(role as StaffRole) ? (role as StaffRole) : null;
+// Store only hashes of opaque staff tokens, allowing sessions across API instances.
+function staffTokenHash(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+async function currentStaff(req: Request) {
+  const token = String(req.cookies?.[STAFF_COOKIE] || "");
+  if (!token || !staffSql) return null;
+  const hash = staffTokenHash(token);
+  const rows = await staffSql`
+    SELECT s.id, s.name, s.email, s.role, s.active
+    FROM staff_sessions sess JOIN staff_members s ON s.id = sess.staff_id
+    WHERE sess.token_hash = ${hash} AND sess.expires_at > now() AND s.active = true
+    LIMIT 1`;
+  const staff = rows[0];
+  if (!staff || !STAFF_ROLES.includes(staff.role as StaffRole)) return null;
+  return staff;
 }
 
-function requireSuperAdmin(req: Request, res: Response) {
-  if (staffRoleFromCookie(req) !== "super_admin") {
-    res.status(403).json({ error: "Only a Super Admin can set a customer PIN." });
+async function requireSuperAdmin(req: Request, res: Response) {
+  const staff = await currentStaff(req);
+  if (!staff) {
+    res.status(401).json({ error: "Sign in to the staff console first." });
+    return false;
+  }
+  if (staff.role !== "super_admin") {
+    res.status(403).json({ error: "Only a Super Admin can perform this action." });
     return false;
   }
   return true;
@@ -190,28 +208,100 @@ app.post("/api/auth/lock", (req, res) => {
   return res.json({ ok: true, pinVerified: false });
 });
 
-app.post("/api/staff/session", (req, res) => {
-  const role = String(req.body?.role || "") as StaffRole;
-  if (!STAFF_ROLES.includes(role)) {
-    return res.status(400).json({ error: "Choose a valid staff role." });
-  }
-  res.cookie(STAFF_COOKIE, role, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: false,
-    path: "/",
-    maxAge: SESSION_MS,
-  });
-  return res.json({ ok: true, role });
+app.get("/api/staff/session", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
+  return res.json({ ok: true, name: staff.name, email: staff.email, role: staff.role });
 });
 
-app.get("/api/staff/users", (req, res) => {
-  if (!requireSuperAdmin(req, res)) return;
+// Only staff with audit access can read the log. Entries never include secrets.
+app.get("/api/staff/audit", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
+  if (!staffSql || !["super_admin", "limited_admin", "compliance"].includes(String(staff.role)))
+    return res.status(403).json({ error: "Your role cannot view the audit log." });
+  const entries = await staffSql`
+    SELECT id, actor, role, action, target, detail, occurred_at
+    FROM audit_entries ORDER BY occurred_at DESC, id DESC LIMIT 500`;
+  return res.json({ entries });
+});
+
+// Case management is an internal investigation queue, not an external SAR filing service.
+app.get("/api/staff/cases", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !staffSql) return res.status(401).json({ error: "Sign in to the staff console first." });
+  const cases = await staffSql`SELECT id, subject, description, severity, status, assignee, created_by, created_at, updated_at FROM monitoring_cases ORDER BY updated_at DESC LIMIT 200`;
+  return res.json({ cases });
+});
+
+app.post("/api/staff/cases", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !staffSql) return res.status(401).json({ error: "Sign in to the staff console first." });
+  if (!["super_admin", "compliance"].includes(String(staff.role))) return res.status(403).json({ error: "Your role cannot create cases." });
+  const subject = typeof req.body?.subject === "string" ? req.body.subject.trim() : "";
+  const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
+  const severity = req.body?.severity;
+  if (!subject || subject.length > 160 || !description || description.length > 4000 || !["low", "medium", "high"].includes(severity)) return res.status(400).json({ error: "Provide a subject, description, and valid severity." });
+  const id = randomUUID();
+  await staffSql.begin(async (tx) => {
+    await tx`INSERT INTO monitoring_cases (id, subject, description, severity, created_by) VALUES (${id}, ${subject}, ${description}, ${severity}, ${String(staff.id)})`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Case created', ${id}, ${'Severity: ' + severity})`;
+  });
+  return res.status(201).json({ id });
+});
+
+app.patch("/api/staff/cases/:id", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !staffSql) return res.status(401).json({ error: "Sign in to the staff console first." });
+  if (!["super_admin", "compliance", "limited_admin"].includes(String(staff.role))) return res.status(403).json({ error: "Your role cannot update cases." });
+  const status = req.body?.status;
+  if (!["open", "investigating", "escalated", "dismissed"].includes(status)) return res.status(400).json({ error: "Choose a valid status." });
+  if (status === "dismissed" && !["super_admin", "compliance"].includes(String(staff.role))) return res.status(403).json({ error: "Your role cannot dismiss cases." });
+  const id = String(req.params.id);
+  const updated = await staffSql.begin(async (tx) => {
+    const rows = await tx`UPDATE monitoring_cases SET status = ${status}, updated_at = now() WHERE id = ${id} RETURNING id`;
+    if (!rows.length) return false;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Case status changed', ${id}, ${'New status: ' + status})`;
+    return true;
+  });
+  if (!updated) return res.status(404).json({ error: "Case not found." });
+  return res.json({ ok: true });
+});
+
+app.get("/api/staff/cases/:id/notes", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !staffSql) return res.status(401).json({ error: "Sign in to the staff console first." });
+  const id = String(req.params.id);
+  const rows = await staffSql`SELECT id FROM monitoring_cases WHERE id = ${id}`;
+  if (!rows.length) return res.status(404).json({ error: "Case not found." });
+  const notes = await staffSql`SELECT id, author, body, created_at FROM monitoring_case_notes WHERE case_id = ${id} ORDER BY created_at ASC LIMIT 500`;
+  return res.json({ notes });
+});
+
+app.post("/api/staff/cases/:id/notes", async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !staffSql) return res.status(401).json({ error: "Sign in to the staff console first." });
+  const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+  if (!body || body.length > 4000) return res.status(400).json({ error: "Enter a note of up to 4000 characters." });
+  const caseId = String(req.params.id);
+  const added = await staffSql.begin(async (tx) => {
+    const rows = await tx`UPDATE monitoring_cases SET updated_at = now() WHERE id = ${caseId} RETURNING id`;
+    if (!rows.length) return false;
+    await tx`INSERT INTO monitoring_case_notes (id, case_id, author, body) VALUES (${randomUUID()}, ${caseId}, ${String(staff.email)}, ${body})`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Case note added', ${caseId}, 'Note added')`;
+    return true;
+  });
+  if (!added) return res.status(404).json({ error: "Case not found." });
+  return res.status(201).json({ ok: true });
+});
+
+app.get("/api/staff/users", async (req, res) => {
+  if (!await requireSuperAdmin(req, res)) return;
   return res.json({ users: listBankingUsers() });
 });
 
-app.post("/api/staff/users/:userId/pin", (req, res) => {
-  if (!requireSuperAdmin(req, res)) return;
+app.post("/api/staff/users/:userId/pin", async (req, res) => {
+  if (!await requireSuperAdmin(req, res)) return;
   const userId = String(req.params.userId || "").trim();
   const pin = String(req.body?.pin || "").trim();
   const result = setUserPin(userId, pin);
@@ -229,12 +319,15 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/staff/logout", (_req, res) => {
+app.post("/api/staff/logout", async (req, res) => {
+  const token = String(req.cookies?.[STAFF_COOKIE] || "");
+  if (staffSql && token) await staffSql`DELETE FROM staff_sessions WHERE token_hash = ${staffTokenHash(token)}`;
   res.clearCookie(STAFF_COOKIE, { path: "/" });
   res.clearCookie(STAFF_EMAIL_COOKIE, { path: "/" });
   res.json({ ok: true });
 });
 
+// Simulator only: account catalog and ledger operations do not move real money.
 app.get("/api/accounts", (req, res) => {
   const user = requireUnlockedUser(req, res);
   if (!user) return;
@@ -320,19 +413,14 @@ app.post("/api/staff/login", async (req, res) => {
   if (!STAFF_ROLES.includes(role)) {
     return res.status(403).json({ error: "This staff role cannot sign in." });
   }
-  res.cookie(STAFF_COOKIE, role, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: false,
-    path: "/",
-    maxAge: SESSION_MS,
+  const token = randomBytes(32).toString("hex");
+  await staffSql`DELETE FROM staff_sessions WHERE expires_at <= now()`;
+  await staffSql.begin(async (tx) => {
+    await tx`INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (${staffTokenHash(token)}, ${String(staff.id)}, ${new Date(Date.now() + SESSION_MS)})`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${role}, 'Staff sign in', ${String(staff.id)}, 'Authenticated staff session created')`;
   });
-  res.cookie(STAFF_EMAIL_COOKIE, email, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: false,
-    path: "/",
-    maxAge: SESSION_MS,
+  res.cookie(STAFF_COOKIE, token, {
+    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSION_MS,
   });
   return res.json({ ok: true, role, name: staff.name, email: staff.email });
 });
@@ -356,8 +444,9 @@ app.post("/api/staff/password", async (req, res) => {
   if (!staffSql) {
     return res.status(503).json({ error: "Staff authentication is unavailable." });
   }
-  const email = String(req.cookies?.[STAFF_EMAIL_COOKIE] || "").trim().toLowerCase();
-  if (!email) return res.status(401).json({ error: "Sign in to change your password." });
+  const signedInStaff = await currentStaff(req);
+  if (!signedInStaff) return res.status(401).json({ error: "Sign in to change your password." });
+  const email = String(signedInStaff.email).toLowerCase();
   const currentPassword = String(req.body?.currentPassword || "");
   const newPassword = String(req.body?.newPassword || "");
   if (newPassword.length < 8) {
@@ -380,15 +469,12 @@ app.post("/api/staff/password", async (req, res) => {
   }
   const salt = randomBytes(16).toString("hex");
   const hash = scryptSync(newPassword, salt, 64).toString("hex");
-  await staffSql`
-    UPDATE staff_members
-    SET password_hash = ${hash}, password_salt = ${salt}
-    WHERE id = ${staff.id}
-  `;
+  await staffSql.begin(async (tx) => {
+    await tx`UPDATE staff_members SET password_hash = ${hash}, password_salt = ${salt} WHERE id = ${staff.id}`;
+    await tx`DELETE FROM staff_sessions WHERE staff_id = ${String(staff.id)} AND token_hash <> ${staffTokenHash(String(req.cookies?.[STAFF_COOKIE] || ""))}`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${email}, ${String(signedInStaff.role)}, 'Staff password changed', ${String(staff.id)}, 'Other staff sessions revoked')`;
+  });
   return res.json({ ok: true });
 });
 
-app.listen(PORT, "127.0.0.1", () => {
-  console.log(`Bravera API on http://127.0.0.1:${PORT}`);
-  console.log("Bravera API ready");
-});
+export { app };

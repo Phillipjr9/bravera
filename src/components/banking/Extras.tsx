@@ -391,10 +391,10 @@ export function GivingSavingsSheet({
                 anonymous: true,
                 recurring: false,
               });
-              onNotify(`Simulated a purchase round-up: ${money(saved)} to savings, ${money(Math.max(GIVING_MIN_DONATION, donated))} to ${charity.name}.`);
+              onNotify(`Demo purchase round-up: ${money(saved)} to savings, ${money(Math.max(GIVING_MIN_DONATION, donated))} to ${charity.name}.`);
             }}
           >
-            <Sparkles size={16} /> Simulate a round-up purchase
+            <Sparkles size={16} /> Try a demo round-up purchase
           </button>
           {donations.length > 0 && (
             <div className="bank-give-history">

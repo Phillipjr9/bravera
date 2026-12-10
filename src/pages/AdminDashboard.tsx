@@ -1,891 +1,98 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import {
-  Activity, AlertTriangle, ArrowUpRight, Ban, CheckCircle2, ChevronDown, Download,
-  FileClock, Eye, Landmark, LayoutDashboard, Lock, LockOpen, Search, ShieldAlert, TrendingUp,
-  Users, Wallet, X, XCircle,
-} from "lucide-react";
-import {
-  ACCOUNT_BY_ID, DAILY_MOBILE_DEPOSIT_LIMIT, STOP_PAYMENT_FEE, dateLabel, money,
-  type Transaction,
-} from "../data/mobileBanking";
-import {
-  AML_FLAGS, ALL_ADMIN_TXNS, CUSTOMERS, CUSTOMER_ACCOUNT_IDS, CUSTOMER_BY_ID,
-  DEFAULT_LIMITS, FLAG_TYPE_LABELS, LIMIT_LABELS, ROLE_LABELS,
-  SAR_FILING_DAYS, SEED_AUDIT, STAFF_MEMBERS, caseDaysRemaining, portfolioSummary,
-  roleCan, sarDeadline,
-  type AmlFlag, type AdminRole, type AuditEntry, type Customer, type LimitConfig,
-  type LimitKey,
-} from "../data/admin";
-import { apiChangeStaffPassword, apiSetCustomerPin, apiStaffLogin, apiStaffLogout, apiStaffSession, apiStaffUsers, type StaffBankingUser } from "../utils/api";
-import "../styles/admin.css";
+import { useEffect, useState, type FormEvent } from "react";
+import { Activity, ArrowRight, CreditCard, FileClock, LayoutDashboard, LockKeyhole, LogOut, Search, Settings2, ShieldCheck, ShieldAlert, Users, Wallet } from "lucide-react";
+import { apiChangeStaffPassword, apiSetCustomerPin, apiStaffAudit, apiStaffLogin, apiStaffLogout, apiStaffSession, apiStaffUsers, type StaffBankingUser, type StaffAuditEntry } from "../utils/api";
+import { AdminMonitoring } from "../components/AdminMonitoring";
+import "../styles/admin-console.css";
 
-type AdminTab = "overview" | "customers" | "monitoring" | "limits" | "audit";
-
-const TABS: { id: AdminTab; label: string; icon: (p: { size?: number }) => ReactNode }[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "customers", label: "Customers", icon: Users },
-  { id: "monitoring", label: "Transaction monitoring", icon: ShieldAlert },
-  { id: "limits", label: "Limits & fees", icon: SlidersIcon },
-  { id: "audit", label: "Audit log", icon: FileClock },
+type Staff = Awaited<ReturnType<typeof apiStaffSession>>;
+type Tab = "Overview" | "Customers" | "Monitoring" | "Cards" | "Limits & fees" | "Audit log" | "Settings";
+const navigation: { label: Tab; icon: typeof Users }[] = [
+  { label: "Overview", icon: LayoutDashboard }, { label: "Customers", icon: Users },
+  { label: "Monitoring", icon: Activity }, { label: "Cards", icon: CreditCard },
+  { label: "Limits & fees", icon: Wallet }, { label: "Audit log", icon: FileClock },
+  { label: "Settings", icon: Settings2 },
 ];
-
-function SlidersIcon({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden="true">
-      <path d="M4 6h16M4 12h10M4 18h6" />
-      <circle cx="18" cy="12" r="2" />
-      <circle cx="12" cy="18" r="2" />
-    </svg>
-  );
-}
-
-const SEVERITY_CLASS: Record<string, string> = {
-  high: "adm-badge-high", medium: "adm-badge-med", low: "adm-badge-low",
-};
-const KYC_CLASS: Record<Customer["kyc"], string> = {
-  verified: "adm-badge-ok", pending: "adm-badge-med", expired: "adm-badge-high",
+const roles: Record<Staff["role"], string> = { super_admin: "Super Admin", limited_admin: "Limited Admin", compliance: "Compliance Officer", teller: "Teller" };
+const unavailable: Record<Exclude<Tab, "Overview" | "Customers" | "Settings">, { description: string; actions: string[] }> = {
+  Monitoring: { description: "Review alerts and investigate suspicious activity in one place.", actions: ["Assign case", "Add case note", "Mark investigating", "Dismiss case", "File SAR"] },
+  Cards: { description: "Manage card security and replacement requests.", actions: ["Freeze card", "Unfreeze card", "Reissue card"] },
+  "Limits & fees": { description: "Review and manage product limits and fee schedules.", actions: ["Edit limits", "Update fee schedule"] },
+  "Audit log": { description: "Review staff activity and export an audit trail.", actions: ["View audit entries", "Export CSV"] },
 };
 
 export function AdminDashboard() {
-  const [role, setRole] = useState<AdminRole>("super_admin");
-  const [tab, setTab] = useState<AdminTab>("overview");
-  const [flags, setFlags] = useState<AmlFlag[]>(AML_FLAGS);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [sarNarrative, setSarNarrative] = useState("");
-  const [showSarForm, setShowSarForm] = useState(false);
-  const [limits, setLimits] = useState<LimitConfig>(DEFAULT_LIMITS);
-  const [audit, setAudit] = useState<AuditEntry[]>(SEED_AUDIT);
-  const [customerStatus, setCustomerStatus] = useState<Record<string, Customer["status"]>>(
-    Object.fromEntries(CUSTOMERS.map((c) => [c.id, c.status])),
-  );
+  const [staff, setStaff] = useState<Staff | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [users, setUsers] = useState<StaffBankingUser[] | null>(null);
+  const [usersError, setUsersError] = useState("");
+  const [audit, setAudit] = useState<StaffAuditEntry[] | null>(null);
+  const [auditError, setAuditError] = useState("");
   const [query, setQuery] = useState("");
-  const [severity, setSeverity] = useState<"all" | "high" | "medium" | "low">("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "investigating" | "escalated" | "dismissed">("all");
-  const [expandedFlag, setExpandedFlag] = useState<string | null>("f-1");
-  const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
-  const [toast, setToast] = useState("");
-  const [bankingUsers, setBankingUsers] = useState<StaffBankingUser[]>([]);
+  const [selected, setSelected] = useState("");
+  const [pin, setPin] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [message, setMessage] = useState("");
 
-  const [staffAuthenticated, setStaffAuthenticated] = useState(false);
-  const [staffName, setStaffName] = useState("");
-  const [staffEmail, setStaffEmail] = useState("");
-  const [staffPassword, setStaffPassword] = useState("");
-  const [staffLoginError, setStaffLoginError] = useState("");
-  const [staffSubmitting, setStaffSubmitting] = useState(false);
-  const [staffCurrentPassword, setStaffCurrentPassword] = useState("");
-  const [staffNewPassword, setStaffNewPassword] = useState("");
-
-  const balance = (id: string) => ACCOUNT_BY_ID[id]?.balance ?? 0;
-  const summary = useMemo(() => portfolioSummary(Object.values(ACCOUNT_BY_ID), balance), []);
-
-  const log = (action: string, target: string, detail: string) => {
-    setAudit((cur) => [
-      { id: `a-${crypto.randomUUID()}`, actor: "You", role, action, target, detail, at: new Date().toISOString().slice(0, 16).replace("T", " ") },
-      ...cur,
-    ]);
-    setToast(`${action} — ${target}`);
-  };
-
+  useEffect(() => { apiStaffSession().then(setStaff).catch(() => {}).finally(() => setChecking(false)); }, []);
   useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(""), 2800);
-    return () => window.clearTimeout(t);
-  }, [toast]);
-
+    if (!staff || staff.role !== "super_admin") { setUsers(null); return; }
+    setUsersError("");
+    apiStaffUsers().then((result) => setUsers(result.users)).catch((err) => setUsersError(err instanceof Error ? err.message : "Unable to load customers."));
+  }, [staff]);
   useEffect(() => {
-    void apiStaffSession(role).catch(() => {});
-  }, [role]);
-
-  useEffect(() => {
-    if (role !== "super_admin") return;
-    void apiStaffUsers()
-      .then((data) => setBankingUsers(data.users))
-      .catch(() => {});
-  }, [role]);
-
-  const can = (cap: string) => roleCan(role, cap);
-  const deny = (cap: string) => {
-    setToast(`Blocked: ${ROLE_LABELS[role]} lacks "${cap}".`);
-  };
-
-  const filteredFlags = flags.filter(
-    (f) =>
-      (severity === "all" || f.severity === severity) &&
-      (statusFilter === "all" || f.status === statusFilter),
-  );
-
-  const customers = CUSTOMERS.filter((c) =>
-    !query || `${c.name} ${c.city} ${c.email}`.toLowerCase().includes(query.toLowerCase()),
-  );
-
-  const txById = useMemo(
-    () => Object.fromEntries(ALL_ADMIN_TXNS.map((t) => [t.id, t])) as Record<string, Transaction>,
-    [],
-  );
-
-  const downloadAudit = () => {
-    const rows = [
-      ["Timestamp", "Actor", "Role", "Action", "Target", "Detail"],
-      ...audit.map((a) => [a.at, a.actor, ROLE_LABELS[a.role], a.action, a.target, a.detail]),
-    ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "bravera-audit-log.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-    log("Audit log exported", `${audit.length} entries`, "CSV download generated.");
-  };
-
-  const addNote = (id: string) => {
-    const text = noteDraft.trim();
-    if (!text) return;
-    if (!can("Investigate and escalate AML flags") && !can("File and dismiss review cases"))
-      return deny("Add case notes");
-    const author = ROLE_LABELS[role];
-    setFlags((cur) =>
-      cur.map((f) =>
-        f.id === id
-          ? { ...f, notes: [...f.notes, { id: `n-${crypto.randomUUID()}`, author, at: new Date().toISOString().slice(0, 16).replace("T", " "), text }] }
-          : f,
-      ),
-    );
-    setNoteDraft("");
-    const f = flags.find((x) => x.id === id)!;
-    log("Case note added", f.customerName, text.slice(0, 120));
-  };
-
-  const reassign = (id: string, assignee: string) => {
-    if (!can("Investigate and escalate AML flags")) return deny("Reassign cases");
-    setFlags((cur) => cur.map((f) => (f.id === id ? { ...f, assignee } : f)));
-    const f = flags.find((x) => x.id === id)!;
-    log("Case reassigned", f.customerName, `Assigned to ${assignee}.`);
-  };
-
-  const fileSar = (id: string) => {
-    if (!can("Investigate and escalate AML flags")) return deny("File a SAR");
-    const narrative = sarNarrative.trim();
-    if (narrative.length < 40)
-      return setToast("SAR narrative must be at least 40 characters. Describe who, what, when and why.");
-    const f = flags.find((x) => x.id === id)!;
-    setFlags((cur) =>
-      cur.map((x) =>
-        x.id === id
-          ? {
-              ...x,
-              status: "escalated",
-              sar: {
-                filedAt: new Date().toISOString().slice(0, 10),
-                dueDate: sarDeadline(x.detectedAt),
-                narrative,
-                filedBy: ROLE_LABELS[role],
-              },
-              notes: [
-                ...x.notes,
-                {
-                  id: `n-${crypto.randomUUID()}`,
-                  author: ROLE_LABELS[role],
-                  at: new Date().toISOString().slice(0, 16).replace("T", " "),
-                  text: `SAR filed. Narrative: ${narrative.slice(0, 180)}`,
-                  action: "escalated",
-                },
-              ],
-            }
-          : x,
-      ),
-    );
-    setSarNarrative("");
-    setShowSarForm(false);
-    log("SAR filed", f.customerName, `Filing due ${sarDeadline(f.detectedAt)} (${SAR_FILING_DAYS} days from detection).`);
-  };
-
-  const setFlagStatus = (id: string, status: AmlFlag["status"], cap: string) => {
-    if (!can(cap)) return deny(cap);
-    setFlags((cur) => cur.map((f) => (f.id === id ? { ...f, status } : f)));
-    const f = flags.find((x) => x.id === id)!;
-    log(`Flag ${status}`, f.customerName, `${FLAG_TYPE_LABELS[f.type]} • ${money(f.amount)} • ${f.txIds.length} transaction(s).`);
-  };
-
-  const toggleCustomerStatus = (id: string) => {
-    if (!can("Restrict or reinstate customer access")) return deny("Restrict or reinstate customer access");
-    const next = customerStatus[id] === "restricted" ? "active" : "restricted";
-    setCustomerStatus((cur) => ({ ...cur, [id]: next }));
-    const c = CUSTOMER_BY_ID[id];
-    log(next === "restricted" ? "Access restricted" : "Access reinstated", c.name, `Customer status set to ${next}.`);
-  };
-
-  const saveLimit = (key: LimitKey, value: number) => {
-    if (!can("Change product limits and fee schedule")) return deny("Change product limits and fee schedule");
-    setLimits((cur) => ({ ...cur, [key]: value }));
-    log("Limit updated", LIMIT_LABELS[key].label, `Set to ${money(value)}. Applies to new transactions.`);
-  };
-
-  const assignCustomerPin = async (userId: string, pin: string, name: string) => {
-    if (!can("Set customer PIN")) return deny("Set customer PIN");
-    try {
-      await apiSetCustomerPin(userId, pin);
-      log("Customer PIN set", name, "A new 4-digit PIN was assigned.");
-      const data = await apiStaffUsers();
-      setBankingUsers(data.users);
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : "Unable to set PIN.");
-    }
-  };
-
-  const submitStaffLogin = async (event: FormEvent) => {
-    event.preventDefault();
-    setStaffLoginError("");
-    if (!staffEmail.trim()) {
-      setStaffLoginError("Enter your staff username or email.");
-      return;
-    }
-    if (!staffPassword) {
-      setStaffLoginError("Enter your password.");
-      return;
-    }
-    setStaffSubmitting(true);
-    try {
-      const data = await apiStaffLogin(staffEmail.trim(), staffPassword);
-      setStaffName(data.name);
-      setRole(data.role);
-      setStaffAuthenticated(true);
-      setStaffPassword("");
-      setToast(`Signed in as ${ROLE_LABELS[data.role]}.`);
-    } catch (err) {
-      setStaffLoginError(err instanceof Error ? err.message : "Unable to sign in.");
-    } finally {
-      setStaffSubmitting(false);
-    }
-  };
-
-  const signOutStaff = async () => {
-    await apiStaffLogout();
-    setStaffAuthenticated(false);
-    setStaffName("");
-    setStaffEmail("");
-    setStaffPassword("");
-  };
-
-  const changeStaffPassword = async (event: FormEvent) => {
-    event.preventDefault();
-    if (staffNewPassword.length < 8) {
-      setToast("Staff password must be at least 8 characters.");
-      return;
-    }
-    try {
-      await apiChangeStaffPassword(staffCurrentPassword, staffNewPassword);
-      setStaffCurrentPassword("");
-      setStaffNewPassword("");
-      setToast("Staff password changed successfully.");
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : "Unable to change staff password.");
-    }
-  };
-
-  if (!staffAuthenticated) {
-    return (
-      <main className="adm-login-screen">
-        <div className="adm-login-card">
-          <div className="adm-login-brand"><span className="adm-brand-symbol">B</span><strong>Bravera</strong></div>
-          <p className="adm-login-kicker">Staff Console</p>
-          <h1>Sign in to administration</h1>
-          <p className="adm-login-copy">Use your authorized staff username or email and password.</p>
-          <form className="adm-login-form" onSubmit={submitStaffLogin}>
-          <label htmlFor="staff-email">Staff username or email</label>
-          <input id="staff-email" type="text" autoComplete="username" value={staffEmail} onChange={(event) => setStaffEmail(event.target.value)} />
-          <label htmlFor="staff-password">Password</label>
-          <input id="staff-password" type="password" autoComplete="current-password" value={staffPassword} onChange={(event) => setStaffPassword(event.target.value)} />
-          {staffLoginError && <p className="adm-login-error" role="alert">{staffLoginError}</p>}
-          <button type="submit" disabled={staffSubmitting}>{staffSubmitting ? "Signing in…" : "Sign in securely"}</button>
-          </form>
-          <Link className="adm-login-back" to="/">Back to Bravera</Link>
-        </div>
-      </main>
-    );
+    if (!staff || tab !== "Audit log") return;
+    setAudit(null); setAuditError("");
+    apiStaffAudit().then((result) => setAudit(result.entries)).catch((err) => setAuditError(err instanceof Error ? err.message : "Unable to load audit log."));
+  }, [staff, tab]);
+  function exportAudit() {
+    if (!audit) return;
+    const escapeCell = (value: unknown) => {
+      const text = String(value ?? "");
+      // Prevent spreadsheet programs from evaluating untrusted cell content as formulas.
+      const safe = /^[\s]*[=+@\-\t\r]/.test(text) ? "'" + text : text;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const rows = [["Timestamp", "Actor", "Role", "Action", "Target", "Detail"], ...audit.map((e) => [e.occurred_at, e.actor, e.role, e.action, e.target, e.detail])];
+    const url = URL.createObjectURL(new Blob([rows.map((row) => row.map(escapeCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = "bravera-audit-log.csv"; link.click(); URL.revokeObjectURL(url);
   }
+  async function signIn(event: FormEvent) {
+    event.preventDefault(); setError(""); setBusy(true);
+    try { const result = await apiStaffLogin(email, password); setStaff(result); setPassword(""); }
+    catch (err) { setError(err instanceof Error ? err.message : "Unable to sign in."); }
+    finally { setBusy(false); }
+  }
+  async function signOut() { await apiStaffLogout(); setStaff(null); setUsers(null); setMessage(""); setTab("Overview"); }
+  async function savePin(event: FormEvent) {
+    event.preventDefault(); setMessage(""); setBusy(true);
+    try { await apiSetCustomerPin(selected, pin); setPin(""); setMessage("Customer PIN updated successfully."); const result = await apiStaffUsers(); setUsers(result.users); }
+    catch (err) { setMessage(err instanceof Error ? err.message : "Unable to set PIN."); }
+    finally { setBusy(false); }
+  }
+  async function changePassword(event: FormEvent) {
+    event.preventDefault(); setMessage(""); setBusy(true);
+    try { await apiChangeStaffPassword(currentPassword, newPassword); setCurrentPassword(""); setNewPassword(""); setMessage("Password updated."); }
+    catch (err) { setMessage(err instanceof Error ? err.message : "Unable to change password."); }
+    finally { setBusy(false); }
+  }
+  const superAdmin = staff?.role === "super_admin";
+  const filtered = (users ?? []).filter((user) => `${user.first} ${user.last} ${user.email} ${user.userId}`.toLowerCase().includes(query.toLowerCase()));
+  const openTab = (next: Tab) => { setMessage(""); setTab(next); };
 
-  return (
-    <div className="adm" data-admin-console>
-      <div className="adm-utility-strip">
-        <div className="adm-utility-inner">
-          <span className="adm-utility-env">Bravera Administration · Secure staff environment</span>
-          <div className="adm-utility-links">
-            <Link to="/">Bravera.com</Link>
-            <span aria-hidden="true">|</span>
-            <button type="button" onClick={() => setTab("audit")}>Security &amp; audit</button>
-          </div>
-        </div>
-      </div>
+  if (!staff) return <div className="ac-login-page"><div className="ac-login-brand"><span className="ac-mark">b.</span><strong>bravera</strong><span> / staff console</span></div><main className="ac-login-layout"><div className="ac-login-intro"><span className="ac-eyebrow">BRAVERA BANK · INTERNAL</span><h1>A clearer view of<br />your operations.</h1><p>A central workspace for your team to manage customers, monitor activity and keep your bank moving.</p><div className="ac-login-features"><div><ShieldCheck size={19} /> Secure staff access</div><div><Users size={19} /> Customer administration</div><div><Activity size={19} /> Operational oversight</div></div></div><form className="ac-login-card" onSubmit={signIn}><div className="ac-login-icon"><LockKeyhole size={22} /></div><span className="ac-eyebrow">STAFF ACCESS</span><h2>Welcome back</h2><p>Sign in with your staff credentials to access the console.</p><label>Staff email<input value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required placeholder="you@braverabank.com" /></label><label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required placeholder="Enter your password" /></label>{error && <p className="ac-error" role="alert">{error}</p>}<button className="ac-primary" disabled={busy || checking}>{checking ? "Checking session…" : busy ? "Signing in…" : "Sign in to console"} <ArrowRight size={17} /></button><div className="ac-secure"><ShieldCheck size={15} /> Authorized personnel only</div></form></main><footer>© Bravera Bank <span>Staff administration portal</span></footer></div>;
 
-      <header className="adm-header">
-        <div className="adm-header-inner">
-          <div className="adm-header-main">
-            <button type="button" className="adm-brand-button" onClick={() => setTab("overview")} aria-label="Bravera Administration home">
-              <span className="adm-brand-symbol">B</span>
-              <span className="adm-brand-name">Bravera</span>
-            </button>
-            <span className="adm-header-divider" />
-            <span className="adm-console-name">{staffName || ROLE_LABELS[role]} Console</span>
-            <nav className="adm-primary-nav" aria-label="Admin sections">
-              {TABS.map((t) => (
-                <button key={t.id} type="button" className={tab === t.id ? "is-active" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
-                  {t.label}
-                  {t.id === "monitoring" && summary.openFlags > 0 && <span className="adm-nav-count">{summary.openFlags}</span>}
-                </button>
-              ))}
-            </nav>
-          </div>
-          <div className="adm-header-actions">
-            <label className="adm-role-control" htmlFor="adm-role-select">
-              <span>Acting as</span>
-              <select id="adm-role-select" value={role} onChange={(e) => { setRole(e.target.value as AdminRole); setToast(`Now acting as ${ROLE_LABELS[e.target.value as AdminRole]}.`); }}>
-                {(role === "super_admin" ? (Object.keys(ROLE_LABELS) as AdminRole[]) : [role]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-              </select>
-            </label>
-            <Link className="adm-customer-view" to="/dashboards/checking"><Eye size={14} /> Customer view</Link>
-            <details className="adm-password-menu">
-              <summary>Change password</summary>
-              <form className="adm-password-form" onSubmit={changeStaffPassword}>
-                <label htmlFor="staff-current-password">Current password</label>
-                <input id="staff-current-password" type="password" autoComplete="current-password" value={staffCurrentPassword} onChange={(e) => setStaffCurrentPassword(e.target.value)} required />
-                <label htmlFor="staff-new-password">New password</label>
-                <input id="staff-new-password" type="password" autoComplete="new-password" minLength={8} value={staffNewPassword} onChange={(e) => setStaffNewPassword(e.target.value)} required />
-                <button type="submit">Update password</button>
-              </form>
-            </details>
-            <button type="button" className="adm-sign-out" onClick={signOutStaff}>Sign out</button>
-          </div>
-        </div>
-      </header>
-
-      <div className="adm-main">
-        <header className="adm-topbar">
-          <div>
-            <h1>{TABS.find((t) => t.id === tab)!.label}</h1>
-            <p>Internal operations • {ROLE_LABELS[role]}</p>
-          </div>
-          <span className="adm-status-pill">Staff console</span>
-        </header>
-
-        {/* ---------------- Overview ---------------- */}
-        {tab === "overview" && (
-          <div className="adm-body">
-            <div className="adm-kpis">
-              {[
-                { label: "Total deposits", value: money(summary.deposits), sub: `${CUSTOMERS.length} customers`, icon: Wallet },
-                { label: "Wealth under management", value: money(summary.wealth), sub: "Portfolio + trust", icon: TrendingUp },
-                { label: "Loans outstanding", value: money(summary.loans), sub: `+ ${money(summary.credit)} revolving`, icon: Landmark },
-                { label: "Volume today", value: money(summary.volumeToday), sub: "All rails", icon: Activity },
-              ].map((k) => (
-                <div className="adm-kpi" key={k.label}>
-                  <k.icon size={17} />
-                  <span className="adm-kpi-label">{k.label}</span>
-                  <span className="adm-kpi-value">{k.value}</span>
-                  <span className="adm-kpi-sub">{k.sub}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="adm-grid-2">
-              <section className="adm-panel">
-                <header className="adm-panel-head">
-                  <h2>Open review items</h2>
-                  <span className="adm-badge adm-badge-high">{summary.openFlags} open</span>
-                </header>
-                {flags.filter((f) => f.status !== "dismissed").slice(0, 5).map((f) => (
-                  <button type="button" key={f.id} className="adm-flag-row" onClick={() => { setTab("monitoring"); setExpandedFlag(f.id); }}>
-                    <span className={`adm-badge ${SEVERITY_CLASS[f.severity]}`}>{f.severity}</span>
-                    <span className="adm-flag-row-body">
-                      <strong>{f.customerName}</strong>
-                      <small>{FLAG_TYPE_LABELS[f.type]} • {money(f.amount)}</small>
-                    </span>
-                    <span className="adm-flag-status">{f.status}</span>
-                    <ArrowUpRight size={14} />
-                  </button>
-                ))}
-              </section>
-
-              <section className="adm-panel">
-                <header className="adm-panel-head">
-                  <h2>Compliance posture</h2>
-                </header>
-                <dl className="adm-dl">
-                  <div><dt>High-severity flags</dt><dd className="adm-neg">{summary.highFlags}</dd></div>
-                  <div><dt>KYC not verified</dt><dd className="adm-neg">{summary.kycPending}</dd></div>
-                  <div><dt>Restricted customers</dt><dd>{summary.restricted}</dd></div>
-                  <div><dt>Escrow held</dt><dd>{money(summary.escrow)}</dd></div>
-                  <div><dt>Net position</dt><dd className={summary.totalAssets - summary.totalLiabilities >= 0 ? "adm-pos" : "adm-neg"}>
-                    {money(summary.totalAssets - summary.totalLiabilities)}
-                  </dd></div>
-                </dl>
-                <p className="adm-note">
-                  Regulatory context: cash transactions over $10,000 trigger a Currency Transaction
-                  Report; structuring below that threshold is itself reportable. Sample data only.
-                </p>
-              </section>
-            </div>
-          </div>
-        )}
-
-        {/* ---------------- Customers ---------------- */}
-        {tab === "customers" && (
-          <div className="adm-body">
-            <div className="adm-search-row">
-              <Search size={16} />
-              <input aria-label="Search customers" placeholder="Search name, city or email" value={query} onChange={(e) => setQuery(e.target.value)} />
-              <span className="adm-count">{customers.length} of {CUSTOMERS.length}</span>
-            </div>
-            <div className="adm-table-wrap">
-              <table className="adm-table">
-                <thead>
-                  <tr>
-                    <th>Customer</th><th>City</th><th>KYC</th><th>Risk</th>
-                    <th>Accounts</th><th>Deposits</th><th>Status</th><th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {customers.map((c) => {
-                    const status = customerStatus[c.id];
-                    const open = expandedCustomer === c.id;
-                    return (
-                      <CustomerRow
-                        key={c.id} c={c} status={status} open={open}
-                        onToggle={() => setExpandedCustomer(open ? null : c.id)}
-                        onToggleStatus={() => toggleCustomerStatus(c.id)}
-                        canRestrict={can("Restrict or reinstate customer access")}
-                        deny={() => deny("Restrict or reinstate customer access")}
-                        canSetPin={can("Set customer PIN")}
-                        denyPin={() => deny("Set customer PIN")}
-                        bankingUser={bankingUsers.find((u) => u.email.toLowerCase() === c.email.toLowerCase())}
-                        onSetPin={(userId, pin) => assignCustomerPin(userId, pin, c.name)}
-                      />
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {!customers.length && <div className="adm-empty"><Users size={28} /><h2>No matches</h2><p>Try a different name, city or email.</p></div>}
-          </div>
-        )}
-
-        {/* ---------------- Monitoring ---------------- */}
-        {tab === "monitoring" && (
-          <div className="adm-body">
-            <div className="adm-filter-row">
-              <div className="adm-segment" role="radiogroup" aria-label="Severity">
-                {([["all", "All"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" role="radio" aria-checked={severity === v} className={severity === v ? "is-active" : ""} onClick={() => setSeverity(v)}>{l}</button>
-                ))}
-              </div>
-              <div className="adm-segment" role="radiogroup" aria-label="Case status">
-                {([["all", "Any status"], ["open", "Open"], ["investigating", "Investigating"], ["escalated", "Escalated"], ["dismissed", "Dismissed"]] as const).map(([v, l]) => (
-                  <button key={v} type="button" role="radio" aria-checked={statusFilter === v} className={statusFilter === v ? "is-active" : ""} onClick={() => setStatusFilter(v)}>{l}</button>
-                ))}
-              </div>
-              <span className="adm-count">{filteredFlags.length} case{filteredFlags.length === 1 ? "" : "s"}</span>
-            </div>
-
-            {filteredFlags.map((f) => {
-              const open = expandedFlag === f.id;
-              return (
-                <section className={`adm-panel adm-flag ${f.severity === "high" ? "is-high" : ""}`} key={f.id}>
-                  <header className="adm-panel-head adm-flag-head">
-                    <button type="button" className="adm-flag-toggle" aria-expanded={open} onClick={() => setExpandedFlag(open ? null : f.id)}>
-                      <span className={`adm-badge ${SEVERITY_CLASS[f.severity]}`}>{f.severity}</span>
-                      <span className="adm-flag-title">
-                        <strong>{FLAG_TYPE_LABELS[f.type]} — {f.customerName}</strong>
-                        <small>
-                          {money(f.amount)} • detected {dateLabel(f.detectedAt, "full")} • {f.txIds.length} txn • {f.status} • {f.assignee}
-                        </small>
-                      </span>
-                      <ChevronDown size={17} className={open ? "rotate" : ""} />
-                    </button>
-                  </header>
-
-                  {open && (
-                    <div className="adm-flag-body">
-                      <p className="adm-flag-desc">{f.description}</p>
-                      <div className="adm-callout adm-callout-info">
-                        <ShieldAlert size={16} />
-                        <div><strong>Typology</strong><p>{f.typologyNote}</p></div>
-                      </div>
-
-                      <h3>Linked transactions</h3>
-                      <div className="adm-table-wrap adm-txn-table">
-                        <table className="adm-table">
-                          <thead><tr><th>Date</th><th>Description</th><th>Account</th><th>Rail</th><th>Amount</th></tr></thead>
-                          <tbody>
-                            {f.txIds.map((id) => {
-                              const t = txById[id];
-                              if (!t) return null;
-                              return (
-                                <tr key={id}>
-                                  <td>{dateLabel(t.date)}</td>
-                                  <td>{t.name}<small>{t.description}</small></td>
-                                  <td>{ACCOUNT_BY_ID[t.accountId]?.name ?? t.accountId}</td>
-                                  <td>{t.method}</td>
-                                  <td className={t.amount > 0 ? "adm-pos" : "adm-neg"}>
-                                    {t.amount > 0 ? "+" : "\u2212"}{money(Math.abs(t.amount))}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      <div className="adm-assignee">
-                        <label htmlFor={`assignee-${f.id}`}>Assigned to</label>
-                        <select
-                          id={`assignee-${f.id}`}
-                          value={f.assignee}
-                          onChange={(e) => reassign(f.id, e.target.value)}
-                        >
-                          {STAFF_MEMBERS.map((m) => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                        {f.status === "escalated" && !f.sar && (
-                          <span className="adm-sar-due adm-sar-due-warn">
-                            SAR due {dateLabel(sarDeadline(f.detectedAt), "full")} ({caseDaysRemaining(f.detectedAt)} days left)
-                          </span>
-                        )}
-                        {f.sar && (
-                          <span className="adm-sar-due adm-sar-due-ok">
-                            SAR filed {dateLabel(f.sar.filedAt, "full")} • {f.sar.filedBy}
-                          </span>
-                        )}
-                      </div>
-
-                      <h3>Case timeline</h3>
-                      <ul className="adm-timeline">
-                        {f.notes.map((n) => (
-                          <li key={n.id}>
-                            <span className="adm-timeline-dot" />
-                            <span className="adm-timeline-body">
-                              <strong>{n.author}</strong>
-                              <small>{n.at}{n.action ? ` • ${n.action}` : ""}</small>
-                              <p>{n.text}</p>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      <form
-                        className="adm-note-form"
-                        onSubmit={(e) => { e.preventDefault(); addNote(f.id); }}
-                      >
-                        <label htmlFor={`note-${f.id}`}>Add a case note</label>
-                        <textarea
-                          id={`note-${f.id}`}
-                          value={noteDraft}
-                          onChange={(e) => setNoteDraft(e.target.value)}
-                          rows={3}
-                          maxLength={1000}
-                          placeholder="Document the facts supporting your decision — these become part of the exam record."
-                        />
-                        <button type="submit" className="adm-btn" disabled={!noteDraft.trim()}>
-                          <FileClock size={15} /> Add note
-                        </button>
-                      </form>
-
-                      {f.status === "escalated" && !f.sar && !showSarForm && (
-                        <button type="button" className="adm-btn adm-btn-danger" onClick={() => setShowSarForm(true)}>
-                          <AlertTriangle size={15} /> File a SAR
-                        </button>
-                      )}
-
-                      {f.status === "escalated" && showSarForm && !f.sar && (
-                        <form className="adm-sar-form" onSubmit={(e) => { e.preventDefault(); fileSar(f.id); }}>
-                          <h4>Suspicious Activity Report</h4>
-                          <p className="adm-note">
-                            Filing deadline is {SAR_FILING_DAYS} days from initial detection of facts
-                            constituting a basis for filing — {dateLabel(sarDeadline(f.detectedAt), "full")}.
-                          </p>
-                          <label htmlFor={`sar-${f.id}`}>Narrative</label>
-                          <textarea
-                            id={`sar-${f.id}`}
-                            value={sarNarrative}
-                            onChange={(e) => setSarNarrative(e.target.value)}
-                            rows={5}
-                            maxLength={2000}
-                            placeholder="Describe who, what, when, where, why and how. Identify the subjects and the basis for suspicion."
-                          />
-                          <div className="bank-chip-row">
-                            <button type="submit" className="adm-btn adm-btn-danger">File SAR</button>
-                            <button type="button" className="adm-btn adm-btn-ghost" onClick={() => setShowSarForm(false)}>Cancel</button>
-                          </div>
-                        </form>
-                      )}
-
-                      {f.sar && (
-                        <div className="adm-callout adm-callout-warn adm-sar-filed">
-                          <AlertTriangle size={16} />
-                          <div>
-                            <strong>SAR filed {dateLabel(f.sar.filedAt, "full")}</strong>
-                            <p>Filed by {f.sar.filedBy} • due {dateLabel(f.sar.dueDate, "full")}</p>
-                            <p className="adm-sar-narrative">{f.sar.narrative}</p>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="adm-actions">
-                        <button type="button" className="adm-btn" onClick={() => setFlagStatus(f.id, "investigating", "Investigate and escalate AML flags")}>
-                          <Eye size={15} /> Investigating
-                        </button>
-                        <button type="button" className="adm-btn adm-btn-ghost" onClick={() => setFlagStatus(f.id, "dismissed", "File and dismiss review cases")}>
-                          <XCircle size={15} /> Dismiss
-                        </button>
-                        <span className="adm-actions-note">
-                          Escalation is a Suspicious Activity Report decision — document supporting facts in a case note before filing.
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-            {!filteredFlags.length && (
-              <div className="adm-empty"><ShieldAlert size={28} /><h2>No cases match</h2><p>Adjust the severity or status filters.</p></div>
-            )}
-          </div>
-        )}
-
-        {/* ---------------- Limits & fees ---------------- */}
-        {tab === "limits" && (
-          <div className="adm-body">
-            {!can("Change product limits and fee schedule") && (
-              <div className="adm-callout adm-callout-warn">
-                <Lock size={16} />
-                <div><strong>Read-only</strong><p>{ROLE_LABELS[role]} cannot change limits. Switch to Super Admin to edit.</p></div>
-              </div>
-            )}
-            <div className="adm-grid-2">
-              <section className="adm-panel">
-                <header className="adm-panel-head"><h2>Product limits</h2></header>
-                {(Object.keys(LIMIT_LABELS) as LimitKey[]).map((k) => (
-                  <div className="adm-limit" key={k}>
-                    <div className="adm-limit-info">
-                      <strong>{LIMIT_LABELS[k].label}</strong>
-                      <small>{LIMIT_LABELS[k].hint}</small>
-                    </div>
-                    <div className="adm-limit-field">
-                      <span>$</span>
-                      <input
-                        type="number" inputMode="decimal" step="1" min="0" aria-label={LIMIT_LABELS[k].label}
-                        value={limits[k]}
-                        onChange={(e) => saveLimit(k, Math.round(Number(e.target.value) * 100) / 100)}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </section>
-
-              <section className="adm-panel">
-                <header className="adm-panel-head"><h2>Impact preview</h2></header>
-                <dl className="adm-dl">
-                  <div><dt>Zelle® vs current default</dt><dd>{limits.zelleDaily === DEFAULT_LIMITS.zelleDaily ? "unchanged" : `${money(DEFAULT_LIMITS.zelleDaily)} → ${money(limits.zelleDaily)}`}</dd></div>
-                  <div><dt>Mobile deposit limit</dt><dd>{money(limits.mobileDepositDaily)}</dd></div>
-                  <div><dt>ATM withdrawal limit</dt><dd>{money(limits.dailyAtmWithdrawal)}</dd></div>
-                  <div><dt>Overdraft fee</dt><dd>{money(limits.overdraftFee)}</dd></div>
-                  <div><dt>Stop payment fee</dt><dd>{money(limits.stopPaymentFee)}</dd></div>
-                </dl>
-                <p className="adm-note">
-                  These values match the customer-facing limits in online banking
-                  (${DAILY_MOBILE_DEPOSIT_LIMIT} mobile deposit, ${STOP_PAYMENT_FEE} stop payment).
-                  Changes here update the configuration on this device.
-                </p>
-              </section>
-            </div>
-          </div>
-        )}
-
-        {/* ---------------- Audit log ---------------- */}
-        {tab === "audit" && (
-          <div className="adm-body">
-            <div className="adm-audit-head">
-              <p className="adm-note">
-                Every staff action taken in this session is recorded below. Export for board or
-                examiner review.
-              </p>
-              <button type="button" className="adm-btn" onClick={downloadAudit}>
-                <Download size={15} /> Export CSV
-              </button>
-            </div>
-            <div className="adm-table-wrap">
-              <table className="adm-table">
-                <thead><tr><th>When</th><th>Actor</th><th>Role</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
-                <tbody>
-                  {audit.map((a) => (
-                    <tr key={a.id}>
-                      <td className="adm-mono">{a.at}</td>
-                      <td>{a.actor}</td>
-                      <td>{ROLE_LABELS[a.role]}</td>
-                      <td><strong>{a.action}</strong></td>
-                      <td>{a.target}</td>
-                      <td className="adm-detail-cell">{a.detail}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        <footer className="adm-footer">
-          <span>Bravera staff console. Customer accounts and transactions.</span>
-        </footer>
-
-        {toast && (
-          <div className="adm-toast" role="status">
-            {toast.startsWith("Blocked") ? <Ban size={16} /> : <CheckCircle2 size={16} />}
-            <span>{toast}</span>
-            <button aria-label="Dismiss notification" onClick={() => setToast("")}><X size={15} /></button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function bankingUserIdFor(c: Customer, bankingUser?: StaffBankingUser) {
-  if (bankingUser?.userId) return bankingUser.userId;
-  if (c.email.toLowerCase() === "michael.anderson@example.com") return "michael.anderson";
-  return c.email.split("@")[0] || c.id;
-}
-
-function CustomerRow({
-  c, status, open, onToggle, onToggleStatus, canRestrict, deny,
-  canSetPin, denyPin, bankingUser, onSetPin,
-}: {
-  c: Customer; status: Customer["status"]; open: boolean;
-  onToggle: () => void; onToggleStatus: () => void; canRestrict: boolean; deny: () => void;
-  canSetPin: boolean; denyPin: () => void; bankingUser?: StaffBankingUser;
-  onSetPin: (userId: string, pin: string) => Promise<void>;
-}) {
-  const acctIds = CUSTOMER_ACCOUNT_IDS[c.id] ?? [];
-  /** "Deposits" column counts held funds only — wealth/managed assets are
-   *  shown separately so a single private-banking customer cannot dwarf the
-   *  portfolio KPI. Mirrors the Overview definition. */
-  const deposits = acctIds
-    .map((id) => ACCOUNT_BY_ID[id])
-    .filter((a) => a && a.kind === "deposit")
-    .reduce((s, a) => s + a.balance, 0);
-  const [pinDraft, setPinDraft] = useState("");
-  const [pinBusy, setPinBusy] = useState(false);
-  const pinUserId = bankingUserIdFor(c, bankingUser);
-
-  const submitPin = async () => {
-    if (!canSetPin) return denyPin();
-    if (!/^\d{4}$/.test(pinDraft)) return;
-    setPinBusy(true);
-    try {
-      await onSetPin(pinUserId, pinDraft);
-      setPinDraft("");
-    } finally {
-      setPinBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <tr className={open ? "is-open" : ""}>
-        <td>
-          <button type="button" className="adm-row-toggle" aria-expanded={open} onClick={onToggle}>
-            <ChevronDown size={15} className={open ? "rotate" : ""} />
-            <span>
-              <strong>{c.name}</strong>
-              <small>{c.email}</small>
-            </span>
-          </button>
-        </td>
-        <td>{c.city}, {c.state}</td>
-        <td><span className={`adm-badge ${KYC_CLASS[c.kyc]}`}>{c.kyc}</span></td>
-        <td><span className={`adm-badge ${SEVERITY_CLASS[c.riskTier]}`}>{c.riskTier}</span></td>
-        <td>{c.accountsCount}</td>
-        <td>{money(deposits)}</td>
-        <td><span className={`adm-badge ${status === "active" ? "adm-badge-ok" : status === "restricted" ? "adm-badge-high" : "adm-badge-med"}`}>{status}</span></td>
-        <td>
-          <button
-            type="button"
-            className={`adm-btn-sm ${status === "restricted" ? "" : "adm-btn-sm-danger"}`}
-            aria-label={`${status === "restricted" ? "Reinstate" : "Restrict"} access for ${c.name}`}
-            onClick={() => (canRestrict ? onToggleStatus() : deny())}
-            disabled={!canRestrict}
-          >
-            {status === "restricted" ? <LockOpen size={13} /> : <Ban size={13} />}
-            {status === "restricted" ? "Reinstate" : "Restrict"}
-          </button>
-        </td>
-      </tr>
-      {open && (
-        <tr className="adm-subrow">
-          <td colSpan={8}>
-            <div className="adm-customer-detail">
-              <div className="adm-customer-facts">
-                <div><dt>Customer since</dt><dd>{dateLabel(c.openSince, "full")}</dd></div>
-                <div><dt>Advisor</dt><dd>{c.advisor}</dd></div>
-                <div><dt>Phone</dt><dd>{c.phone}</dd></div>
-                <div><dt>Last activity</dt><dd>{dateLabel(c.lastActivity, "full")}</dd></div>
-              </div>
-              <h4>Holdings</h4>
-              <ul className="adm-holdings">
-                {acctIds.map((id) => {
-                  const a = ACCOUNT_BY_ID[id];
-                  if (!a) return null;
-                  return (
-                    <li key={id}>
-                      <span>
-                        {a.name} x{a.number}
-                        {a.kind === "wealth" && <em className="adm-wealth-tag">managed</em>}
-                      </span>
-                      <span>{money(a.balance)}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <form
-                className="adm-pin-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitPin();
-                }}
-              >
-                <label htmlFor={`pin-${c.id}`}>Customer PIN</label>
-                <input
-                  id={`pin-${c.id}`}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={4}
-                  placeholder="4 digits"
-                  aria-label={`PIN for ${c.name}`}
-                  value={pinDraft}
-                  disabled={!canSetPin || pinBusy}
-                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                />
-                <button
-                  type="submit"
-                  className="adm-btn-sm"
-                  disabled={!canSetPin || pinBusy || !/^\d{4}$/.test(pinDraft)}
-                >
-                  <Lock size={13} />
-                  {bankingUser?.hasPin ? "Reset PIN" : "Set PIN"}
-                </button>
-                <small>
-                  {bankingUser?.hasPin
-                    ? `PIN assigned for ${pinUserId}.`
-                    : canSetPin
-                      ? `Assign a 4-digit PIN for ${pinUserId}.`
-                      : "Only a Super Admin can assign a customer PIN."}
-                </small>
-              </form>
-              <Link to="/dashboards/checking" className="adm-btn adm-btn-ghost">
-                <Eye size={15} /> View as customer
-              </Link>
-            </div>
-          </td>
-        </tr>
-      )}
-    </>
-  );
+  return <div className="ac-app"><aside className="ac-sidebar"><div className="ac-side-brand"><span className="ac-mark">b.</span><div><strong>bravera</strong><small>STAFF CONSOLE</small></div></div><div className="ac-nav-label">WORKSPACE</div><nav aria-label="Admin navigation">{navigation.map(({ label, icon: Icon }) => <button key={label} className={tab === label ? "active" : ""} onClick={() => openTab(label)}><Icon size={18} />{label}</button>)}</nav><div className="ac-sidebar-bottom"><div className="ac-side-profile"><div className="ac-avatar">{staff.name.slice(0, 1).toUpperCase()}</div><div><strong>{staff.name}</strong><small>{roles[staff.role]}</small></div></div><button onClick={signOut}><LogOut size={17} /> Sign out</button></div></aside><main className="ac-main"><header className="ac-top"><div><span>WORKSPACE</span><strong> / {tab}</strong></div><div className="ac-top-right"><span className="ac-online"><i /> Staff session</span><button className="ac-mobile-signout" onClick={signOut}>Sign out</button><span className="ac-top-avatar">{staff.name.slice(0, 1).toUpperCase()}</span></div></header><div className="ac-content"><div className="ac-heading"><div><div className="ac-eyebrow">BRAVERA ADMINISTRATION</div><h1>{tab === "Overview" ? `Welcome back, ${staff.name.split(" ")[0]}` : tab}</h1><p>{tab === "Overview" ? "Here’s your operational workspace at a glance." : tab === "Customers" ? "Find customers and manage their banking access." : tab === "Settings" ? "Manage your account security and review available administration tools." : unavailable[tab].description}</p></div><span className="ac-role"><ShieldCheck size={15} /> {roles[staff.role]}</span></div>
+  {tab === "Overview" && <><div className="ac-banner"><div><div className="ac-banner-icon"><ShieldCheck size={22} /></div><div><strong>Your administration workspace</strong><p>Review your customers and access all console tools from one place.</p></div></div><button onClick={() => openTab("Customers")}>View customers <ArrowRight size={16} /></button></div><div className="ac-stats"><div><span>REGISTERED CUSTOMERS</span><strong>{users ? users.length : "—"}</strong><small>{usersError || (superAdmin ? "From customer directory" : "Super Admin access required")}</small><Users size={20} /></div><div><span>PIN ASSIGNED</span><strong>{users ? users.filter((u) => u.hasPin).length : "—"}</strong><small>Customers with a banking PIN</small><LockKeyhole size={20} /></div><div><span>MONITORING CASES</span><strong>—</strong><small>Service not connected</small><Activity size={20} /></div><div><span>ACTIVE CARDS</span><strong>—</strong><small>Service not connected</small><CreditCard size={20} /></div></div><div className="ac-section-title"><div><h2>Workspace tools</h2><p>Quick access to your administration workflows.</p></div></div><div className="ac-tools">{navigation.slice(1).map(({ label, icon: Icon }) => <button key={label} onClick={() => openTab(label)}><span className="ac-tool-icon"><Icon size={20} /></span><span><strong>{label}</strong><small>{label === "Customers" ? "Directory & customer access" : label === "Settings" ? "Account & security" : "View available actions"}</small></span><ArrowRight size={17} /></button>)}</div><div className="ac-info"><ShieldAlert size={19} /><div><strong>Some services are not connected</strong><p>Cards and limits are not yet connected to a live administration service. Monitoring is a manual case queue, not automated monitoring or external SAR filing. Their actions are visible but unavailable until an integration is configured.</p></div></div></>}
+  {tab === "Customers" && <><div className="ac-panel"><div className="ac-panel-head"><div><h2>Customer directory</h2><p>Customers registered with online banking</p></div><div className="ac-search"><Search size={17} /><input aria-label="Search customers" placeholder="Search customers" value={query} onChange={(e) => setQuery(e.target.value)} /></div></div>{!superAdmin ? <div className="ac-empty">The customer directory requires Super Admin access.</div> : usersError ? <div className="ac-empty ac-error">{usersError}</div> : !users ? <div className="ac-empty">Loading customers…</div> : filtered.length === 0 ? <div className="ac-empty">No customers found.</div> : <div className="ac-table-wrap"><table><thead><tr><th>CUSTOMER</th><th>USER ID</th><th>MEMBER SINCE</th><th>PIN STATUS</th><th>ACTION</th></tr></thead><tbody>{filtered.map((u) => <tr key={u.userId}><td><strong>{u.first} {u.last}</strong><small>{u.email}</small></td><td>{u.userId}</td><td>{u.memberSince}</td><td><span className={u.hasPin ? "ac-badge" : "ac-badge pending"}>{u.hasPin ? "Assigned" : "Not assigned"}</span></td><td><button className="ac-link" onClick={() => { setSelected(u.userId); setPin(""); setMessage(""); }}>Set / reset PIN</button></td></tr>)}</tbody></table></div>}</div><div className="ac-two"><div className="ac-panel ac-pad"><h2>Customer access</h2><p>Assign a four-digit PIN to a registered customer. Existing sessions will be locked.</p><form onSubmit={savePin}><label>Customer<select value={selected} onChange={(e) => setSelected(e.target.value)} required><option value="">Select a customer</option>{(users ?? []).map((u) => <option key={u.userId} value={u.userId}>{u.first} {u.last} · {u.userId}</option>)}</select></label><label>New PIN<input type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="4 digits" required /></label><button className="ac-primary" disabled={!superAdmin || !users || busy}>Set customer PIN</button></form>{message && <p role="status">{message}</p>}</div><div className="ac-panel ac-pad"><h2>More customer actions</h2><p>These controls require a customer access management service.</p><div className="ac-disabled-actions"><button disabled>Restrict access</button><button disabled>Reinstate access</button><button disabled>View as customer</button></div><small>Not connected — no changes will be made.</small></div></div></>}
+  {tab !== "Overview" && tab !== "Customers" && tab !== "Settings" && tab !== "Audit log" && tab !== "Monitoring" && <div className="ac-panel ac-pad ac-service"><div className="ac-service-icon"><ShieldAlert size={24} /></div><h2>Service not connected</h2><p>There is no live {tab.toLowerCase()} integration configured for this console. The actions below are visible for planning, but cannot be used until a backend is connected.</p><div className="ac-disabled-actions">{unavailable[tab].actions.map((action) => <button key={action} disabled>{action}</button>)}</div><small>Unavailable · Backend integration required</small></div>}
+  {tab === "Monitoring" && <AdminMonitoring role={staff.role} />}
+  {tab === "Audit log" && <div className="ac-panel"><div className="ac-panel-head"><div><h2>Staff activity</h2><p>Most recent 500 recorded staff events. Customer PIN changes are not yet audited.</p></div><button className="ac-primary" disabled={!audit || audit.length === 0} onClick={exportAudit}>Export CSV</button></div>{auditError ? <div className="ac-empty ac-error">{auditError}</div> : !audit ? <div className="ac-empty">Loading audit log…</div> : !audit.length ? <div className="ac-empty">No audit entries yet.</div> : <div className="ac-table-wrap"><table><thead><tr><th>TIME</th><th>ACTOR</th><th>ROLE</th><th>ACTION</th><th>TARGET</th><th>DETAIL</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{new Date(entry.occurred_at).toLocaleString()}</td><td>{entry.actor}</td><td>{entry.role}</td><td>{entry.action}</td><td>{entry.target}</td><td>{entry.detail}</td></tr>)}</tbody></table></div>}</div>}
+  {tab === "Settings" && <div className="ac-two"><div className="ac-panel ac-pad"><h2>Change password</h2><p>Update the password used to access your staff account.</p><form onSubmit={changePassword}><label>Current password<input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required /></label><label>New password<input type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required /></label><button className="ac-primary" disabled={busy}>Update password</button></form>{message && <p role="status">{message}</p>}</div><div className="ac-panel ac-pad"><h2>Staff &amp; permissions</h2><p>Staff account changes are not available in this console. There is no staff removal, role-change, or account-deactivation action connected.</p><div className="ac-disabled-actions"><button disabled title="Staff management is not implemented">Manage staff</button><button disabled title="Permission management is not implemented">Manage permissions</button><button disabled title="System settings are not implemented">System settings</button></div><small>Unavailable · No staff-management API is connected. Limited Admins have no control to remove, deactivate, or change a Super Admin.</small></div></div>}
+  <div className="ac-footer">BRAVERA BANK <span>Internal use only · {roles[staff.role]}</span></div></div></main></div>;
 }
