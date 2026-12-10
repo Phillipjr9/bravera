@@ -96,10 +96,10 @@ export function SettingsPanel({
       <section className="bank-control-group">
         <h3><UserRound size={16} /> Profile</h3>
         <div className="bank-settings-profile">
-          <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
+          <img src={MOBILE_ASSETS.avatar} alt="Profile photo" />
           <div>
             <strong>{firstName}</strong>
-            <span>Michael Anderson • Customer since 2019</span>
+            <span>Customer profile</span>
           </div>
         </div>
         <form onSubmit={saveName} className="bank-inline-field">

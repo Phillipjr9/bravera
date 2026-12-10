@@ -278,7 +278,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
       title={done ? "Application received" : "Open your account"}
       subtitle={
         done
-          ? "Your application is on file. A Super Admin must assign your PIN before online banking opens."
+          ? "Your application is on file. A Full Administrator must assign your PIN before online banking opens."
           : "Three quick steps. You can open an account online 24/7."
       }
       onClose={onClose}
@@ -305,7 +305,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
               <p>
                 A {f.accountType} is open with an opening deposit of $
                 {Number(f.initialDeposit || 0).toLocaleString()}. Sign in, then enter the PIN
-                assigned by a Super Admin to open online banking.
+                assigned by a Full Administrator to open online banking.
               </p>
             </div>
           </div>

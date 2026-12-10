@@ -8,6 +8,7 @@ import { applyOperation, availableBalance, validateOperation, type BankingOperat
 import {
   SESSION_COOKIE,
   SESSION_MS,
+  DEFAULT_USER_ID,
   STAFF_COOKIE,
   STAFF_EMAIL_COOKIE,
   createSession,
@@ -134,7 +135,7 @@ async function requireSuperAdmin(req: Request, res: Response) {
     return null;
   }
   if (staff.role !== "super_admin") {
-    res.status(403).json({ error: "Only a Super Admin can manage staff accounts." });
+    res.status(403).json({ error: "Only a Full Administrator can manage staff accounts." });
     return null;
   }
   if (!staffSql) {
@@ -151,7 +152,7 @@ async function requireOperationalStaff(req: Request, res: Response) {
     return null;
   }
   if (!["super_admin", "limited_admin"].includes(String(staff.role))) {
-    res.status(403).json({ error: "This action requires Super Admin or Limited Admin access." });
+    res.status(403).json({ error: "This action requires Full Administrator or Limited Admin access." });
     return null;
   }
   if (!staffSql) {
@@ -319,7 +320,7 @@ app.patch("/api/staff/disputes/:id", async (req, res) => {
 app.post("/api/staff/disputes/:id/refund", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can issue a dispute refund." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can issue a dispute refund." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "");
   const result = await staffSql.begin(async (tx) => {
@@ -423,7 +424,7 @@ app.get("/api/staff/transactions", async (req, res) => {
 app.patch("/api/staff/transactions/:id", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can correct or remove ledger transactions." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
@@ -451,7 +452,7 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
 app.delete("/api/staff/transactions/:id", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can correct or remove ledger transactions." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const id = String(req.params.id || "").trim();
   const result = await staffSql.begin(async (tx) => {
@@ -622,7 +623,7 @@ app.patch("/api/staff/members/:id", async (req, res) => {
     return "updated" as const;
   });
   if (result === "not_found") return res.status(404).json({ error: "Staff account not found." });
-  if (result === "last_super_admin") return res.status(409).json({ error: "At least one active Super Admin must remain." });
+  if (result === "last_super_admin") return res.status(409).json({ error: "At least one active Full Administrator must remain." });
   return res.json({ ok: true, id, name, email, role, active });
 });
 
@@ -648,7 +649,7 @@ app.delete("/api/staff/members/:id", async (req, res) => {
     return { kind: "deleted" as const };
   });
   if (result.kind === "missing") return res.status(404).json({ error: "Staff account not found." });
-  if (result.kind === "last_super_admin") return res.status(409).json({ error: "At least one active Super Admin must remain." });
+  if (result.kind === "last_super_admin") return res.status(409).json({ error: "At least one active Full Administrator must remain." });
   return res.json({ ok: true });
 });
 
@@ -698,7 +699,7 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
   const rawIds: unknown = req.body?.userIds;
   const ids: string[] = Array.isArray(rawIds) ? Array.from(new Set((rawIds as unknown[]).filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))) : [];
   if (!ids.length || ids.length > 100 || !["restrict", "reinstate", "delete"].includes(action)) return res.status(400).json({ error: "Choose 1–100 customers and a valid access action." });
-  if (action === "delete" && staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can permanently delete customers." });
+  if (action === "delete" && staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customers." });
   const restricted = action === "restrict";
   const result = await staffSql!.begin(async (tx) => {
     const customers = staff.role === "super_admin"
@@ -731,7 +732,7 @@ async function ensureStaffOwnsCustomer(staff: any, userId: string, res: Response
 app.patch("/api/staff/users/:userId/owner", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can reassign customer ownership." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reassign customer ownership." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const ownerStaffId = req.body?.ownerStaffId === null || req.body?.ownerStaffId === "" ? null : String(req.body?.ownerStaffId || "").trim();
@@ -756,7 +757,7 @@ app.patch("/api/staff/users/:userId/owner", async (req, res) => {
 app.post("/api/staff/users/:userId/password", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can reset customer passwords." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reset customer passwords." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const password = typeof req.body?.password === "string" ? req.body.password : "";
@@ -777,7 +778,7 @@ app.post("/api/staff/users/:userId/password", async (req, res) => {
 app.patch("/api/staff/users/:userId/profile", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can edit customer profiles." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit customer profiles." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const first = typeof req.body?.first === "string" ? req.body.first.trim() : "";
@@ -896,7 +897,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
 app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can permanently delete customer accounts." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customer accounts." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
@@ -922,7 +923,7 @@ app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
 app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await currentStaff(req);
   if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Super Admin can edit account details or set balances." });
+  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit account details or set balances." });
   if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
@@ -1219,6 +1220,9 @@ app.get("/api/accounts", async (req, res) => {
     const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
     if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
   }
+  // The in-memory demo catalog belongs only to its legacy demo customer. Never
+  // expose those seeded accounts to newly registered or otherwise unprovisioned users.
+  if (user.userId !== DEFAULT_USER_ID) return res.json({ accounts: [] });
   const ledger = getLedger(user.userId);
   res.json({ accounts: SEED_ACCOUNTS.map((account) => ({ ...account, available: availableBalance(account.id, ledger) })) });
 });

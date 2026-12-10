@@ -590,7 +590,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     ? (requestedView as View)
     : "home";
   const [remoteAccounts, setRemoteAccounts] = useState<Account[] | null>(null);
-  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled && result?.accounts?.length) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); }); return () => { cancelled = true; }; }, []);
+  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) setRemoteAccounts(result ? result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" })) : []); }); return () => { cancelled = true; }; }, []);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => remoteAccounts ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts]);
   const accountIds = remoteAccounts ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
@@ -680,7 +680,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   );
   const [firstName, setFirstName] = useLocalStore(
     "bravera-mobile-name",
-    "Michael",
+    authSession.user?.first || "Customer",
   );
   const [hideBalances, setHideBalances] = useLocalStore(
     "bravera-mobile-hidden",
@@ -737,7 +737,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   }, []);
 
   const transactions = useMemo(
-    () => [...ledger.transactions, ...SAMPLE_TRANSACTIONS],
+    () => ledger.transactions,
     [ledger.transactions],
   );
   const selectedTransaction = transactions.find(
@@ -1357,7 +1357,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setReadState({ ids: [], clearedAt: null });
     setZelleEnrollment(DEFAULT_ZELLE_ENROLLMENT);
     setZelleRequests([]);
-    setFirstName("Michael");
+    setFirstName(authSession.user?.first || "Customer");
     setHideBalances(false);
     setAttachments({});
     try {
@@ -1568,6 +1568,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       notify={setToast}
     />
   );
+
+  if (remoteAccounts && remoteAccounts.length === 0) {
+    return <main className="customer-loading" role="status"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
+  }
 
   return (
     <div
@@ -2856,7 +2860,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               <img
                 className="bank-profile-large"
                 src={MOBILE_ASSETS.avatar}
-                alt="Sample profile"
+                alt="Profile photo"
               />
               <p className="bank-form-intro">
                 This profile is fictional. Try a different display name for your

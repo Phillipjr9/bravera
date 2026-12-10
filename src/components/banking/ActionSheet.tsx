@@ -51,7 +51,7 @@ function SupportMessages() {
     [
       {
         id: "welcome",
-        text: "Hi, Michael! How can we help you today?",
+        text: "Welcome to Bravera support. How can we help you today?",
         from: "support",
       },
     ],
