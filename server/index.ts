@@ -36,6 +36,14 @@ const staffSql = process.env.DATABASE_URL
   ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5, prepare: false })
   : null;
 
+function dateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  const text = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+}
+
 app.disable("x-powered-by");
 app.use(
   cors({
@@ -252,8 +260,9 @@ app.post("/api/auth/signup", async (req, res) => {
       await staffSql.begin(async (tx) => {
         await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since) VALUES (${id}, ${userId}, ${normalizedEmail}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())})`;
         const accountId = `acct-${randomUUID()}`;
-        const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
-        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+        const accountNumber = String((await tx`SELECT lpad(nextval('bravera_account_number_seq')::text, 12, '0') AS number`)[0].number);
+        const maskedNumber = accountNumber.slice(-4);
+        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number, routing_number, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, ${accountNumber}, '091310615', 0, true)`;
         await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, 0)`;
         await tx`INSERT INTO sessions (token, user_id, expires_at, pin_verified) VALUES (${staffTokenHash(token)}, ${userId}, ${new Date(Date.now() + SESSION_MS)}, false)`;
       });
@@ -273,6 +282,46 @@ app.post("/api/auth/signup", async (req, res) => {
     pinVerified: false,
     user: publicUser(created.user),
   });
+});
+
+app.get("/api/transfers/recipients", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Internal transfers require the connected account service." });
+  const identifier = String(req.query.identifier || "").trim().toLowerCase();
+  if (identifier.length < 3 || identifier.length > 254) return res.status(400).json({ error: "Enter an email, phone number, or Zelle-style handle." });
+  const phone = identifier.replace(/[\\s().-]/g, "");
+  const rows = await staffSql`SELECT u.user_id, u.first_name, u.last_name FROM users u WHERE u.user_id <> ${user.userId} AND (lower(u.email) = ${identifier} OR lower(u.user_id) = ${identifier} OR u.phone_e164 = ${phone}) LIMIT 2`;
+  if (rows.length !== 1) return res.status(404).json({ error: "No unique customer account matched that identifier." });
+  return res.json({ recipient: { userId: String(rows[0].user_id), first: String(rows[0].first_name), lastInitial: String(rows[0].last_name).slice(0, 1) } });
+});
+
+app.post("/api/transfers", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Internal transfers require the connected account service." });
+  const recipientId = String(req.body?.recipientId || "").trim();
+  const amount = Number(req.body?.amount);
+  if (!recipientId || recipientId === user.userId || !Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) return res.status(400).json({ error: "Enter a valid recipient and amount." });
+  const outcome = await staffSql.begin(async (tx) => {
+    const accounts = await tx`SELECT a.id, a.user_id, a.balance_cents, COALESCE(l.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments l ON l.account_id = a.id WHERE a.user_id IN (${user.userId}, ${recipientId}) AND a.dashboard_type = 'checking' AND a.account_kind = 'deposit' ORDER BY a.user_id FOR UPDATE OF a`;
+    const sender = accounts.find((account: any) => String(account.user_id) === user.userId);
+    const recipient = accounts.find((account: any) => String(account.user_id) === recipientId);
+    if (!sender || !recipient) return "missing" as const;
+    const amountCents = Math.round(amount * 100);
+    if (!Number.isSafeInteger(amountCents)) return "missing" as const;
+    if (Number(sender.balance_cents) + Number(sender.adjustment_cents) < amountCents) return "funds" as const;
+    const ref = `internal-${randomUUID()}`;
+    const senderId = randomUUID(), recipientTxnId = randomUUID();
+    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(sender.id)}, ${-amountCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${-amountCents}, updated_at = now()`;
+    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(recipient.id)}, ${amountCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${amountCents}, updated_at = now()`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference) VALUES (${senderId}, ${user.userId}, ${sender.id}, 'Internal transfer', ${-amountCents}, CURRENT_DATE, 'Internal app transfer — not sent to a bank or external payment network.', 'Transfer', 'Posted', 'Internal transfer', ${ref})`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference) VALUES (${recipientTxnId}, ${recipientId}, ${recipient.id}, 'Internal transfer received', ${amountCents}, CURRENT_DATE, 'Internal app transfer — not received from a bank or external payment network.', 'Transfer', 'Posted', 'Internal transfer', ${ref})`;
+    return "ok" as const;
+  });
+  if (outcome === "missing") return res.status(404).json({ error: "A customer account could not be found." });
+  if (outcome === "funds") return res.status(400).json({ error: "Insufficient available balance." });
+  return res.json({ ok: true, message: "Internal transfer completed in this app only. No external payment network was used." });
 });
 
 app.get("/api/auth/session", async (req, res) => {
@@ -713,8 +762,9 @@ app.post("/api/staff/users", async (req, res) => {
     await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since, created_by_staff_id) VALUES (${id}, ${userId}, ${email}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())}, ${String(staff.id)})`;
     const newAccountId = `acct-${randomUUID()}`;
     accountId = newAccountId;
-    const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
-    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${newAccountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+    const accountNumber = String((await tx`SELECT lpad(nextval('bravera_account_number_seq')::text, 12, '0') AS number`)[0].number);
+    const maskedNumber = accountNumber.slice(-4);
+    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number, routing_number, balance_cents, can_spend) VALUES (${newAccountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, ${accountNumber}, '091310615', 0, true)`;
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${newAccountId}, 0)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer account created', ${userId}, 'Demo account catalog opened by staff')`;
   });
@@ -861,13 +911,15 @@ app.post("/api/staff/users/:userId/accounts", async (req, res) => {
   const product = products[productType];
   if (!name || name.length > 80 || !product) return res.status(400).json({ error: "Enter an account name and valid account product." });
   const id = `acct-${randomUUID()}`;
-  const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
-  await staffSql!.begin(async (tx) => {
-    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${id}, ${userId}, ${name}, ${product.kind}, ${product.dashboardType}, ${maskedNumber}, 0, ${product.canSpend})`;
+  const openedAccount = await staffSql!.begin(async (tx) => {
+    const accountNumber = String((await tx`SELECT lpad(nextval('bravera_account_number_seq')::text, 12, '0') AS number`)[0].number);
+    const maskedNumber = accountNumber.slice(-4);
+    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number, routing_number, balance_cents, can_spend) VALUES (${id}, ${userId}, ${name}, ${product.kind}, ${product.dashboardType}, ${maskedNumber}, ${accountNumber}, '091310615', 0, ${product.canSpend})`;
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${id}, 0)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer account opened', ${userId}, ${'Account: ' + name + '; product: ' + productType})`;
+    return { accountNumber, maskedNumber };
   });
-  return res.status(201).json({ id, name, kind: product.kind, dashboardType: product.dashboardType, maskedNumber, balanceCents: 0 });
+  return res.status(201).json({ id, name, kind: product.kind, dashboardType: product.dashboardType, maskedNumber: openedAccount.maskedNumber, accountNumber: openedAccount.accountNumber, routingNumber: '091310615', balanceCents: 0 });
 });
 
 app.get("/api/staff/users/:userId/accounts", async (req, res) => {
@@ -875,7 +927,7 @@ app.get("/api/staff/users/:userId/accounts", async (req, res) => {
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
-  const accounts = await staffSql!`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS "dashboardType", a.masked_number AS "maskedNumber", a.balance_cents + COALESCE(la.adjustment_cents, 0) AS "balanceCents", a.is_locked AS "isLocked" FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} ORDER BY a.created_at, a.name`;
+  const accounts = await staffSql!`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS "dashboardType", a.masked_number AS "maskedNumber", a.account_number AS "accountNumber", a.routing_number AS "routingNumber", a.balance_cents + COALESCE(la.adjustment_cents, 0) AS "balanceCents", a.is_locked AS "isLocked" FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} ORDER BY a.created_at, a.name`;
   return res.json({ accounts });
 });
 
@@ -921,7 +973,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
   const accountRows = await staffSql!`SELECT id, name, account_kind, masked_number, balance_cents, created_at::date AS opened_date FROM accounts WHERE id = ${accountId} AND user_id = ${userId} LIMIT 1`;
   if (!accountRows.length) return res.status(404).json({ error: "Account not found for this customer." });
   const account = accountRows[0];
-  const from = String(req.query.from || String(account.opened_date).slice(0, 10)).trim();
+  const from = String(req.query.from || dateOnly(account.opened_date)).trim();
   const to = String(req.query.to || new Date().toISOString().slice(0, 10)).trim();
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
   if (!validDate(from) || !validDate(to) || from > to) return res.status(400).json({ error: "Choose a valid statement date range." });
@@ -1006,8 +1058,9 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const amount = Number(req.body?.amount);
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
   const cents = Math.round(amount * 100);
+  // Accept any positive amount representable exactly in cents and supported by the bigint ledger.
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(cents)) return res.status(400).json({ error: "Enter a positive amount representable exactly in cents." });
   const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
   const result = await staffSql!.begin(async (tx) => {
     const accounts = requestedAccountId
@@ -1034,11 +1087,12 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
   const direction = req.body?.direction;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
+  const category = typeof req.body?.category === "string" ? req.body.category.trim() : "Staff adjustment";
   const date = req.body?.date === undefined ? new Date().toISOString().slice(0, 10) : String(req.body.date);
   const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
   const validCalendarDate = Boolean(parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date);
   const today = new Date().toISOString().slice(0, 10);
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !["credit", "debit"].includes(direction) || !name || name.length > 120 || description.length > 500 || !validCalendarDate || date > today) return res.status(400).json({ error: "Enter a valid transaction date (not in the future), name, direction, and amount." });
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !["credit", "debit"].includes(direction) || !name || name.length > 120 || description.length > 500 || !category || category.length > 80 || !validCalendarDate || date > today) return res.status(400).json({ error: "Enter a valid transaction date (not in the future), name, direction, and amount." });
   const cents = Math.round(amount * 100) * (direction === "debit" ? -1 : 1);
   const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
   const result = await staffSql!.begin(async (tx) => {
@@ -1047,7 +1101,7 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
       : await tx`SELECT id, created_at::date AS opened_date FROM accounts WHERE user_id = ${userId} AND account_kind = 'deposit' AND dashboard_type = 'checking' ORDER BY created_at LIMIT 1 FOR UPDATE`;
     if (!accounts.length) return { error: "no_account" as const };
     const accountId = String(accounts[0].id);
-    const openedDate = String(accounts[0].opened_date).slice(0, 10);
+    const openedDate = dateOnly(accounts[0].opened_date);
     if (date < openedDate) return { error: "before_open_date" as const };
     if (cents < 0) {
       const current = await tx`SELECT COALESCE(la.adjustment_cents, 0) AS adjustment, a.balance_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId}`;
@@ -1055,14 +1109,182 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
     }
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
     const id = `txn-${randomUUID()}`;
-    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${description || 'Staff-injected historical demo transaction'}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction })}::jsonb)`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${description || 'Staff-injected historical demo transaction'}, ${category}, 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction })}::jsonb)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${'Amount cents: ' + cents + '; date: ' + date})`;
     return { id };
   });
-  if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
-  if (result.error === "before_open_date") return res.status(400).json({ error: "Transaction date cannot be before the account opening date." });
-  if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
+  if ("error" in result) {
+    if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
+    if (result.error === "before_open_date") return res.status(400).json({ error: "Transaction date cannot be before the account opening date." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
+  }
   return res.status(201).json({ ok: true, id: result.id });
+});
+
+app.post("/api/staff/users/:userId/transactions/generate", async (req, res) => {
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
+  const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (req.body?.cadence) {
+    const cadence = String(req.body.cadence);
+    const perPeriod = Number(req.body.perPeriod);
+    const startDate = String(req.body.startDate || "");
+    const endDate = String(req.body.endDate || "");
+    const requestedAccountId = typeof req.body.accountId === "string" && req.body.accountId.trim() ? req.body.accountId.trim() : "all";
+    const randomize = req.body.randomize !== false;
+    const validDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    const today = new Date().toISOString().slice(0, 10);
+    if (!["daily", "weekly", "monthly", "yearly"].includes(cadence) || !Number.isInteger(perPeriod) || perPeriod < 1 || perPeriod > 5 || !validDate(startDate) || !validDate(endDate) || startDate > endDate || endDate > today) {
+      return res.status(400).json({ error: "Choose valid dates, a supported cadence, and 1–5 events per period. The end date cannot be in the future." });
+    }
+    const maxEvents = 250000;
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T23:59:59.999Z`);
+    const periods: Array<{ from: Date; to: Date }> = [];
+    const anchored = (day: number, year: number, month: number) => new Date(Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())));
+    if (cadence === "daily" || cadence === "weekly") {
+      const step = cadence === "daily" ? 1 : 7;
+      for (let cursor = new Date(start); cursor <= end; ) {
+        const next = new Date(cursor); next.setUTCDate(next.getUTCDate() + step);
+        periods.push({ from: new Date(cursor), to: new Date(Math.min(next.getTime() - 1, end.getTime())) });
+        if (periods.length * perPeriod > maxEvents) return res.status(400).json({ error: "That date range would create too many activity entries. Choose a slower cadence or shorter range." });
+        cursor = next;
+      }
+    } else {
+      const anchorDay = start.getUTCDate();
+      let year = start.getUTCFullYear(), month = start.getUTCMonth();
+      while (true) {
+        const from = anchored(anchorDay, year, month);
+        if (from > end) break;
+        const nextMonth = cadence === "yearly" ? month : month + 1;
+        const next = anchored(anchorDay, year + (cadence === "yearly" ? 1 : 0) + Math.floor(nextMonth / 12), nextMonth % 12);
+        periods.push({ from, to: new Date(Math.min(next.getTime() - 1, end.getTime())) });
+        if (periods.length * perPeriod > maxEvents) return res.status(400).json({ error: "That date range would create too many activity entries. Choose a slower cadence or shorter range." });
+        year = next.getUTCFullYear(); month = next.getUTCMonth();
+      }
+    }
+    const generated = await staffSql!.begin(async (tx) => {
+      const accounts = requestedAccountId === "all"
+        ? await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents, a.created_at::date AS opened_date FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} AND a.account_kind IN ('deposit', 'credit', 'loan') ORDER BY a.created_at FOR UPDATE OF a`
+        : await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents, a.created_at::date AS opened_date FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} AND a.id = ${requestedAccountId} AND a.account_kind IN ('deposit', 'credit', 'loan') FOR UPDATE OF a`;
+      if (!accounts.length) return { error: "no_account" as const };
+      const eligiblePeriods = accounts.reduce((sum: number, account: any) => {
+        const accountStart = dateOnly(account.opened_date);
+        return sum + periods.filter((period) => period.to.toISOString().slice(0, 10) >= accountStart).length;
+      }, 0);
+      const expected = eligiblePeriods * perPeriod;
+      if (expected > maxEvents) return { error: "too_many" as const };
+      const templates: Record<string, Array<{ direction: "credit" | "debit"; category: string; name: string; description: string }>> = {
+        deposit: [
+          { direction: "credit", category: "Payroll", name: "PAYROLL DEPOSIT", description: "Employer direct deposit" },
+          { direction: "credit", category: "Cash deposit", name: "BRANCH DEPOSIT", description: "Cash deposit at branch" },
+          { direction: "credit", category: "Refund", name: "MERCHANT REFUND", description: "Returned purchase credited" },
+          { direction: "credit", category: "Interest", name: "INTEREST PAYMENT", description: "Account interest credit" },
+          { direction: "debit", category: "Card purchase", name: "CARD PURCHASE", description: "Everyday card purchase" },
+          { direction: "debit", category: "Bill payment", name: "UTILITY PAYMENT", description: "Household bill payment" },
+          { direction: "debit", category: "ATM withdrawal", name: "ATM WITHDRAWAL", description: "Cash withdrawal" },
+          { direction: "debit", category: "Transfer", name: "ONLINE TRANSFER", description: "Outgoing account transfer" },
+        ],
+        credit: [
+          { direction: "credit", category: "Card purchase", name: "CARD PURCHASE", description: "Card purchase" },
+          { direction: "credit", category: "Interest", name: "INTEREST CHARGE", description: "Interest charge" },
+          { direction: "debit", category: "Payment", name: "PAYMENT RECEIVED", description: "Payment received" },
+          { direction: "debit", category: "Refund", name: "MERCHANT CREDIT", description: "Merchant credit" },
+        ],
+        loan: [
+          { direction: "credit", category: "Interest", name: "INTEREST CHARGE", description: "Loan interest charge" },
+          { direction: "debit", category: "Loan payment", name: "PAYMENT RECEIVED", description: "Loan payment received" },
+        ],
+      };
+      const inserts: Array<{ id: string; accountId: string; name: string; amountCents: number; date: string; description: string; category: string; method: string; reference: string; metadata: string }> = [];
+      const deltas = new Map<string, number>();
+      for (const account of accounts) {
+        const accountId = String(account.id);
+        const accountType = String(account.account_kind);
+        const openingDate = dateOnly(account.opened_date);
+        const accountPeriods = periods.filter((period) => period.to.toISOString().slice(0, 10) >= openingDate);
+        let running = Number(account.balance_cents) + Number(account.adjustment_cents);
+        let net = 0;
+        const choices = templates[accountType] || templates.deposit;
+        for (let periodIndex = 0; periodIndex < accountPeriods.length; periodIndex++) {
+          const period = accountPeriods[periodIndex];
+          const fromMs = Math.max(period.from.getTime(), new Date(`${openingDate}T00:00:00.000Z`).getTime());
+          for (let eventIndex = 0; eventIndex < perPeriod; eventIndex++) {
+            let choice = randomize ? choices[Math.floor(Math.random() * choices.length)] : choices[(periodIndex * perPeriod + eventIndex) % choices.length];
+            if (choice.direction === "debit" && running <= 0) choice = choices.find((item) => item.direction === "credit") || choice;
+            const maxAmount = choice.direction === "debit" ? Math.max(0, Math.min(accountType === "deposit" ? 750 : 2500, running / 100)) : accountType === "deposit" ? 1250 : 350;
+            const amountCentsAbs = Math.max(1, Math.round((randomize ? 2 + Math.random() * Math.max(1, maxAmount - 2) : Math.min(50, maxAmount)) * 100));
+            const signed = choice.direction === "debit" ? -Math.min(amountCentsAbs, Math.max(0, running)) : amountCentsAbs;
+            const duration = Math.max(0, period.to.getTime() - fromMs);
+            const when = randomize ? fromMs + Math.floor(Math.random() * (duration + 1)) : fromMs + Math.floor(duration * (eventIndex + 1) / (perPeriod + 1));
+            const date = new Date(when).toISOString().slice(0, 10);
+            const id = `txn-${randomUUID()}`;
+            inserts.push({ id, accountId, name: choice.name, amountCents: signed, date, description: choice.description, category: choice.category, method: choice.direction === "credit" ? "Deposit" : accountType === "deposit" ? "Debit Card" : "Payment", reference: randomUUID(), metadata: JSON.stringify({ staffId: String(staff.id), source: "generated_history", cadence, randomize }) });
+            running += signed; net += signed;
+          }
+        }
+        deltas.set(accountId, net);
+      }
+      for (let offset = 0; offset < inserts.length; offset += 500) {
+        const batch = inserts.slice(offset, offset + 500);
+        await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) SELECT x.id, ${userId}, x.account_id, x.name, x.amount_cents, x.transaction_date::date, x.description, x.category, 'Posted', x.method, x.reference, x.metadata::jsonb FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS x(id text, account_id text, name text, amount_cents bigint, transaction_date text, description text, category text, method text, reference text, metadata text)`;
+      }
+      for (const [accountId, delta] of deltas) {
+        await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
+      }
+      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction history generated', ${userId}, ${`Events: ${inserts.length}; range: ${startDate} to ${endDate}; cadence: ${cadence}; accounts: ${requestedAccountId}`})`;
+      return { count: inserts.length };
+    });
+    if ("error" in generated) return res.status(generated.error === "no_account" ? 404 : 400).json({ error: generated.error === "no_account" ? "Customer has no eligible account." : "That date range would create too many activity entries. Choose a shorter range or slower cadence." });
+    return res.status(201).json({ ok: true, count: generated.count, eventsGenerated: generated.count });
+  }
+
+  const count = Number(req.body?.count);
+  const accountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
+  if (!Number.isInteger(count) || count < 1 || count > 500 || !accountId) return res.status(400).json({ error: "Choose a deposit account and enter a transaction count from 1 to 500." });
+  const vendors = [
+    { direction: "credit", category: "Payroll", name: "PAYROLL DEPOSIT", desc: "Employer direct deposit" },
+    { direction: "credit", category: "Cash deposit", name: "BRANCH DEPOSIT", desc: "Cash deposit at branch" },
+    { direction: "credit", category: "Refund", name: "MERCHANT REFUND", desc: "Returned purchase credited" },
+    { direction: "credit", category: "Transfer", name: "TRANSFER RECEIVED", desc: "Incoming account transfer" },
+    { direction: "debit", category: "Card purchase", name: "CARD PURCHASE", desc: "Everyday card purchase" },
+    { direction: "debit", category: "Bill payment", name: "UTILITY PAYMENT", desc: "Monthly household bill" },
+    { direction: "debit", category: "ATM withdrawal", name: "ATM WITHDRAWAL", desc: "Cash withdrawal" },
+    { direction: "debit", category: "Transfer", name: "ONLINE TRANSFER", desc: "Outgoing account transfer" },
+    { direction: "debit", category: "Dining", name: "RESTAURANT PURCHASE", desc: "Restaurant card payment" },
+  ];
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = await tx`SELECT a.id, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment, a.created_at::date AS opened_date FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId} AND a.user_id = ${userId} AND a.account_kind = 'deposit' FOR UPDATE OF a`;
+    if (!rows.length) return { error: "no_account" as const };
+    const available = Number(rows[0].balance_cents) + Number(rows[0].adjustment);
+    const opened = new Date(dateOnly(rows[0].opened_date) + "T00:00:00Z").getTime();
+    const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+    const spanDays = Math.max(0, Math.floor((today.getTime() - opened) / 86400000));
+    let running = available; let adjustmentDelta = 0;
+    for (let i = 0; i < count; i++) {
+      let template = vendors[Math.floor(Math.random() * vendors.length)];
+      if (template.direction === "debit" && running < 1000) template = vendors[Math.floor(Math.random() * 4)];
+      const maxCents = template.direction === "debit" ? Math.min(75000, running) : 125000;
+      const centsAbs = Math.max(100, 100 + Math.floor(Math.random() * Math.max(1, maxCents - 99)));
+      const signedCents = template.direction === "debit" ? -Math.min(centsAbs, running) : centsAbs;
+      const date = new Date(opened + Math.floor(Math.random() * (spanDays + 1)) * 86400000).toISOString().slice(0, 10);
+      const id = `txn-${randomUUID()}`;
+      const suffix = String(1000 + Math.floor(Math.random() * 9000));
+      const description = `${template.desc} · Ref ${suffix}`;
+      await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${template.name}, ${signedCents}, ${date}, ${description}, ${template.category}, 'Posted', ${template.direction === "debit" ? "Debit Card" : "Deposit"}, ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), generatedSample: true })}::jsonb)`;
+      running += signedCents; adjustmentDelta += signedCents;
+    }
+    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${adjustmentDelta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${adjustmentDelta}, updated_at = now()`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Sample transaction history generated', ${userId}, ${'Count: ' + count + '; account: ' + accountId})`;
+    return { count };
+  });
+  if ("error" in result) return res.status(404).json({ error: "Customer has no matching deposit account." });
+  return res.status(201).json({ ok: true, count: result.count });
 });
 
 app.get("/api/staff/messages/inbox", async (req, res) => {
@@ -1094,6 +1316,42 @@ app.post("/api/staff/users/:userId/messages", async (req, res) => {
   await staffSql!`INSERT INTO customer_staff_messages (id, user_id, staff_id, staff_name, sender, body) VALUES (${id}, ${userId}, ${String(staff.id)}, ${String(staff.name)}, 'staff', ${body})`;
   await staffSql!`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer message sent', ${userId}, 'One-to-one staff message')`;
   return res.status(201).json({ id });
+});
+
+app.get("/api/zelle/contacts", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.json({ contacts: [] });
+  const rows = await staffSql`SELECT id, name, handle, kind, enrolled FROM zelle_contacts WHERE user_id = ${user.userId} ORDER BY name, created_at`;
+  return res.json({ contacts: rows.map((row) => ({ id: String(row.id), name: String(row.name), handle: String(row.handle), kind: String(row.kind), enrolled: Boolean(row.enrolled), note: Boolean(row.enrolled) ? "Enrolled with Zelle®" : "Not yet enrolled" })) });
+});
+
+app.post("/api/zelle/contacts", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Could not update saved recipients right now. Please try again." });
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const handle = typeof req.body?.handle === "string" ? req.body.handle.trim() : "";
+  const enrolled = req.body?.enrolled === true;
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(handle);
+  const phoneDigits = handle.replace(/\D/g, "");
+  const isPhone = (phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.startsWith("1"))) && /^[+()\d.\s-]+$/.test(handle);
+  if (!name || name.length > 80 || handle.length > 100 || (!isEmail && !isPhone)) return res.status(400).json({ error: "Enter a recipient name and a valid email address or U.S. mobile number." });
+  const existing = await staffSql`SELECT id FROM zelle_contacts WHERE user_id = ${user.userId} AND lower(handle) = lower(${handle}) LIMIT 1`;
+  if (existing.length) return res.status(409).json({ error: "That recipient is already saved." });
+  const id = randomUUID();
+  const kind = isEmail ? "email" : "mobile";
+  await staffSql`INSERT INTO zelle_contacts (id, user_id, name, handle, kind, enrolled) VALUES (${id}, ${user.userId}, ${name}, ${handle}, ${kind}, ${enrolled})`;
+  return res.status(201).json({ contact: { id, name, handle, kind, enrolled, note: enrolled ? "Enrolled with Zelle®" : "Not yet enrolled" } });
+});
+
+app.delete("/api/zelle/contacts/:contactId", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Could not update saved recipients right now. Please try again." });
+  const deleted = await staffSql`DELETE FROM zelle_contacts WHERE id = ${String(req.params.contactId)} AND user_id = ${user.userId} RETURNING id`;
+  if (!deleted.length) return res.status(404).json({ error: "Saved recipient not found." });
+  return res.json({ ok: true });
 });
 
 app.get("/api/customer/messages", async (req, res) => {
@@ -1252,13 +1510,30 @@ app.post("/api/staff/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
-// Simulator only: account catalog and ledger operations do not move real money.
+// Customer ledger operations record activity only; no external payment network is connected.
+app.get("/api/cards", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql) return res.json({ cards: [] });
+  const cards = await staffSql`SELECT c.id, c.account_id AS "accountId", c.label, c.product, c.last4, c.network, c.holder, c.expires, c.is_active AS active, a.name AS "accountName" FROM cards c JOIN accounts a ON a.id = c.account_id WHERE c.user_id = ${user.userId} ORDER BY c.created_at, c.label`;
+  return res.json({ cards });
+});
+
+app.patch("/api/cards/:id/status", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (typeof req.body?.active !== "boolean") return res.status(400).json({ error: "Choose active or frozen status." });
+  const rows = await staffSql!`UPDATE cards SET is_active = ${req.body.active} WHERE id = ${String(req.params.id)} AND user_id = ${user.userId} RETURNING id, is_active AS active`;
+  if (!rows.length) return res.status(404).json({ error: "Card not found for this account." });
+  return res.json({ ok: true, active: Boolean(rows[0].active) });
+});
+
 app.get("/api/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (staffSql) {
-    const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
-    if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
+    const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.account_number, a.routing_number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
+    if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.account_number), routingNumber: String(row.routing_number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
   }
   // The in-memory demo catalog belongs only to its legacy demo customer. Never
   // expose those seeded accounts to newly registered or otherwise unprovisioned users.
@@ -1301,8 +1576,8 @@ app.get("/api/scheduled", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (!user.databaseBacked || !staffSql) return res.json({ items: null });
-  const items = await staffSql`SELECT id, kind, source_account_id AS "sourceId", destination_account_id AS "destinationId", amount_cents AS "amountCents", payee, memo, frequency, next_run_date - CASE WHEN frequency = 'Weekly' THEN interval '7 days' ELSE interval '1 month' END AS "startDate", reference FROM scheduled_operations WHERE user_id = ${user.userId} ORDER BY next_run_date, created_at`;
-  return res.json({ items: items.map((item) => ({ id: String(item.id), kind: String(item.kind), sourceId: String(item.sourceId), destinationId: item.destinationId ? String(item.destinationId) : undefined, amount: Number(item.amountCents) / 100, payee: item.payee ? String(item.payee) : undefined, memo: item.memo ? String(item.memo) : undefined, frequency: String(item.frequency), startDate: new Date(String(item.startDate)).toISOString().slice(0, 10), reference: String(item.reference) })) });
+  const items = await staffSql`SELECT id, kind, source_account_id AS "sourceId", destination_account_id AS "destinationId", amount_cents AS "amountCents", payee, memo, frequency, next_run_date - CASE WHEN frequency = 'Weekly' THEN interval '7 days' ELSE interval '1 month' END AS "startDate", next_run_date AS "nextRunDate", reference FROM scheduled_operations WHERE user_id = ${user.userId} ORDER BY next_run_date, created_at`;
+  return res.json({ items: items.map((item) => ({ id: String(item.id), kind: String(item.kind), sourceId: String(item.sourceId), destinationId: item.destinationId ? String(item.destinationId) : undefined, amount: Number(item.amountCents) / 100, payee: item.payee ? String(item.payee) : undefined, memo: item.memo ? String(item.memo) : undefined, frequency: String(item.frequency), startDate: dateOnly(item.startDate), nextRunDate: dateOnly(item.nextRunDate), reference: String(item.reference) })) });
 });
 
 app.delete("/api/scheduled/:id", async (req, res) => {
@@ -1330,7 +1605,7 @@ app.post("/api/operations", async (req, res) => {
     const payee = typeof operation?.payee === "string" ? operation.payee.trim().slice(0, 120) : "";
     const memo = typeof operation?.memo === "string" ? operation.memo.trim().slice(0, 200) : "";
     const frequency = ["One-time", "Weekly", "Monthly"].includes(String(operation?.frequency)) ? String(operation.frequency) : "One-time";
-    if (!["transfer", "deposit", "pay"].includes(String(kind)) || !sourceId || !Number.isFinite(amount) || amount <= 0 || amount > 50000 || (kind === "transfer" && (!destinationId || sourceId === destinationId)) || (kind === "pay" && !payee)) return res.status(400).json({ error: "Enter a valid amount and choose valid source and destination accounts." });
+    if (!["transfer", "deposit", "pay", "wire", "zelle"].includes(String(kind)) || !sourceId || !Number.isFinite(amount) || amount <= 0 || amount > 50000 || (kind === "transfer" && (!destinationId || sourceId === destinationId)) || ((kind === "pay" || kind === "wire" || kind === "zelle") && !payee)) return res.status(400).json({ error: "Enter a valid amount and choose valid source and destination accounts." });
     const cents = Math.round(amount * 100);
     const reference = typeof operation?.reference === "string" && operation.reference.length <= 120 ? operation.reference : `BRV-${randomUUID()}`;
     const result = await staffSql.begin(async (tx) => {
@@ -1367,8 +1642,10 @@ app.post("/api/operations", async (req, res) => {
       const adjust = (id: string, amount: number) => deltas.set(id, (deltas.get(id) || 0) + amount);
       if (kind === "deposit") {
         adjust(sourceId, cents); movements.push({ accountId: sourceId, amountCents: cents, name: "MOBILE DEPOSIT", description: `MOBILE CHECK DEPOSIT${memoNote}`, category: "Deposit", method: "Mobile Check Deposit" });
-      } else if (kind === "pay") {
-        adjust(sourceId, -cents); movements.push({ accountId: sourceId, amountCents: -cents, name: payee.toUpperCase(), description: `BILL PAYMENT TO ${payee}${memoNote}`, category: "Bill Pay", method: "ACH Bill Pay" });
+      } else if (kind === "pay" || kind === "wire" || kind === "zelle") {
+        adjust(sourceId, -cents);
+        const isWire = kind === "wire", isZelle = kind === "zelle";
+        movements.push({ accountId: sourceId, amountCents: -cents, name: isZelle ? `ZELLE PAYMENT TO ${payee.toUpperCase()}` : payee.toUpperCase(), description: `${isWire ? "WIRE TO" : isZelle ? "ZELLE PAYMENT TO" : "BILL PAYMENT TO"} ${payee}${memoNote}`, category: isWire ? "Wire" : isZelle ? "Zelle®" : "Bill Pay", method: isWire ? "Wire" : isZelle ? "Zelle®" : "Bill Pay" });
       } else if (destination && isCreditAdvance) {
         adjust(sourceId, cents); adjust(String(destination.id), cents);
         movements.push({ accountId: sourceId, amountCents: -cents, name: `ADVANCE TO ${String(destination.name).toUpperCase()}`, description: `CREDIT LINE ADVANCE${memoNote}`, category: "Credit Advance", method: "Internal Advance" });
@@ -1419,7 +1696,7 @@ app.post("/api/operations", async (req, res) => {
   }
   const next = applyOperation(getLedger(user.userId), {
     ...operation,
-    reference: String(operation.reference || `BRV-${Date.now()}`),
+    reference: String(operation.reference || `SIM-${Date.now()}`),
   });
   setLedger(user.userId, next);
   res.json({ ok: true, ledger: next });

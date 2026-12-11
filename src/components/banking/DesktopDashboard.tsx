@@ -1,7 +1,6 @@
 import { type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  ArrowLeft,
   ArrowUpRight,
   BriefcaseBusiness,
   Check,
@@ -46,7 +45,6 @@ import {
   ACCOUNT_BY_ID,
   ACCOUNT_LABELS,
   BRAVERA_ROUTING,
-  DASHBOARD_TYPES,
   CARDS,
   MOBILE_ASSETS,
   dateLabel,
@@ -56,7 +54,6 @@ import {
   type CardSettings,
   type Account,
   type Transaction,
-  type ZelleEnrollment,
 } from "../../data/mobileBanking";
 import {
   AccountSummary,
@@ -66,9 +63,11 @@ import {
   TransactionSkeleton,
 } from "./NativeUi";
 import { PasscodeGate } from "./PasscodeGate";
+import { ProfileAvatar } from "./ProfileAvatar";
 
 const ACCOUNT_ICONS = {
-  business: BriefcaseBusiness,
+  "business-checking": BriefcaseBusiness,
+  "business-savings": PiggyBank,
   checking: Wallet,
   savings: PiggyBank,
   loans: Landmark,
@@ -108,10 +107,12 @@ export function DesktopDashboard({
   type,
   view,
   accountIds,
+  dashboardTypes,
   activeAccount,
   onSelectActiveAccount,
   account,
   firstName,
+  profilePhoto,
   hideBalances,
   onToggleHideBalances,
   balance,
@@ -136,7 +137,6 @@ export function DesktopDashboard({
   onCopyText,
   cardPrefs,
   onToggleCardLock,
-  zelleEnrollment,
   notificationCount,
   scheduledCount,
   givingCount,
@@ -154,10 +154,12 @@ export function DesktopDashboard({
   type: DashboardType;
   view: View;
   accountIds: string[];
+  dashboardTypes: DashboardType[];
   activeAccount: string;
   onSelectActiveAccount: (id: string) => void;
   account: Account;
   firstName: string;
+  profilePhoto?: string | null;
   hideBalances: boolean;
   onToggleHideBalances: () => void;
   balance: (id: string) => number;
@@ -189,7 +191,6 @@ export function DesktopDashboard({
     CardSettings
   >;
   onToggleCardLock: (cardId: string) => void;
-  zelleEnrollment: ZelleEnrollment;
   notificationCount: number;
   scheduledCount: number;
   givingCount: number;
@@ -247,9 +248,7 @@ export function DesktopDashboard({
         </div>
 
         <div className="bank-web-brand">
-          <Link to="/" title="Back to Bravera Bank homepage">
-            <img src={MOBILE_ASSETS.sidebarLogo} alt="Bravera Bank" />
-          </Link>
+          <img src={MOBILE_ASSETS.sidebarLogo} alt="Bravera Bank" />
         </div>
 
         <div className="bank-web-sidebar-scroll">
@@ -294,6 +293,7 @@ export function DesktopDashboard({
               <ReceiptDollar size={18} strokeWidth={1.8} />
               <span>Bill pay &amp; loans</span>
             </button>
+
             <button type="button" onClick={() => onOpenSheet("zelle")}>
               <Send size={18} />
               <span>Send money with Zelle&reg;</span>
@@ -367,7 +367,7 @@ export function DesktopDashboard({
 
           <p className="bank-web-nav-heading">Account Dashboards</p>
           <nav className="bank-web-type-nav" aria-label="Account type dashboards">
-            {DASHBOARD_TYPES.map((group) => {
+            {dashboardTypes.map((group) => {
               const Icon = ACCOUNT_ICONS[group];
               const active = group === type;
               return (
@@ -393,7 +393,7 @@ export function DesktopDashboard({
             aria-label="Open profile"
             onClick={() => onOpenSheet("profile")}
           >
-            <img src={MOBILE_ASSETS.avatar} alt="" />
+            <ProfileAvatar photo={profilePhoto} name={firstName} />
             <div>
               <strong>{firstName}</strong>
               <span>Online banking</span>
@@ -407,8 +407,6 @@ export function DesktopDashboard({
               <LockKeyhole size={14} />
               {view === "passcode" ? "Locked" : "Lock session"}
             </button>
-            <Link to="/"><ArrowLeft size={14} /> Back to Bravera</Link>
-            <Link to="/admin"><ShieldAlert size={14} /> Staff console</Link>
           </div>
         </div>
       </aside>
@@ -569,6 +567,7 @@ export function DesktopDashboard({
                     <ReceiptDollar size={22} strokeWidth={1.8} />
                     <span>Pay</span>
                   </button>
+
                   <button type="button" onClick={() => onOpenSheet("zelle")}>
                     <Send size={20} strokeWidth={1.8} />
                     <span>Zelle&reg;</span>
@@ -863,23 +862,9 @@ export function DesktopDashboard({
                         </button>
                       </div>
                     )}
-
                     <div className="bank-web-zelle-box">
-                      <div>
-                        <strong>Send money with Zelle&reg;</strong>
-                        <p>
-                          {zelleEnrollment.enrolled
-                            ? `Enrolled as ${zelleEnrollment.email}`
-                            : "Enroll your email or U.S. mobile number"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="bank-chip"
-                        onClick={() => onOpenSheet("zelle")}
-                      >
-                        Open Zelle&reg;
-                      </button>
+                      <div><strong>Send money with Zelle&reg;</strong><p>To friends and family in minutes</p></div>
+                      <button type="button" className="bank-chip" onClick={() => onOpenSheet("zelle")}>Open Zelle&reg;</button>
                     </div>
                   </section>
                 </div>
@@ -1080,11 +1065,10 @@ export function DesktopDashboard({
 
             <div className="bank-web-workspace bank-web-workspace-flat">
               <p className="bank-accounts-intro">
-                All your sample accounts across Bravera Personal, Business,
-                Loans, Mortgages, Cards, and Wealth.
+                Your accounts across Bravera Personal, Business, Loans, Mortgages, Cards, and Wealth.
               </p>
               <div className="bank-web-all-accounts">
-                {DASHBOARD_TYPES.map((group) => (
+                {dashboardTypes.map((group) => (
                   <section key={group} className="bank-web-acct-group">
                     <h2>{ACCOUNT_LABELS[group]}</h2>
                     <div className="bank-web-accounts-grid">

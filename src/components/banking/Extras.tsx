@@ -632,10 +632,10 @@ export function TaxDocumentsSheet({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `bravera-sample-${t.form}-${t.year}-${t.accountId}.txt`;
+    a.download = `bravera-document-${t.form}-${t.year}-${t.accountId}.txt`;
     a.click();
     URL.revokeObjectURL(url);
-    onNotify(`Sample ${t.form} downloaded for ${t.year}.`);
+    onNotify(`Illustrative ${t.form} document downloaded for ${t.year}.`);
   };
 
   return (
@@ -668,7 +668,7 @@ export function TaxDocumentsSheet({
               {t.enrolled ? "Unenroll" : "Enroll in eTax statements"}
             </button>
             <button type="button" className="bank-chip" onClick={() => download(t)}>
-              <Download size={13} /> View sample
+              <Download size={13} /> View illustrative document
             </button>
           </div>
         </div>
@@ -804,14 +804,14 @@ export function CheckImagesSheet({
       {(["front", "back"] as const).map((side) => (
         <figure className="bank-checkimg-figure" key={side}>
           <figcaption>{side === "front" ? "Check front" : "Check back — endorsement"}</figcaption>
-          <img src={`data:image/svg+xml;utf8,${encodeURIComponent(side === "front" ? front : back)}`} alt={`Sample check ${side} for ${transaction.name}`} />
+          <img src={`data:image/svg+xml;utf8,${encodeURIComponent(side === "front" ? front : back)}`} alt={`Illustrative check ${side} for ${transaction.name}`} />
         </figure>
       ))}
       <div className="bank-chip-row">
         <button type="button" className="bank-chip" onClick={() => { navigator.clipboard?.writeText(transaction.reference || ""); onNotify("Reference copied."); }}>
           Copy reference
         </button>
-        <button type="button" className="bank-chip" onClick={() => onNotify("Image saved to this preview. Nothing is uploaded.")}>
+        <button type="button" className="bank-chip" onClick={() => onNotify("Image is available in this app only. Nothing was uploaded.")}>
           Save image
         </button>
       </div>
@@ -1582,7 +1582,7 @@ export function BillPaySheet({
   onUpdatePayee: (id: string, patch: Partial<Payee>) => void;
   onDeletePayee: (id: string) => void;
   onSchedulePayment: (p: Omit<ScheduledPayment, "id" | "status">) => void;
-  onPayNow: (id: string) => void;
+  onPayNow: (id: string) => void | Promise<void>;
   onCancelPayment: (id: string) => void;
   onNotify: (m: string) => void;
 }) {
@@ -1666,7 +1666,7 @@ export function BillPaySheet({
                 </p>
                 {s.status === "Scheduled" && (
                   <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => { onPayNow(s.id); onNotify(`${money(s.amount)} payment sent to ${payee?.nickname || payee?.name}.`); }}>
+                    <button type="button" className="bank-chip" onClick={async () => { try { await onPayNow(s.id); onNotify(`${money(s.amount)} payment sent to ${payee?.nickname || payee?.name}.`); } catch (payError) { onNotify(payError instanceof Error ? payError.message : "Payment could not be completed."); } }}>
                       Pay now
                     </button>
                     <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onCancelPayment(s.id); onNotify("Payment cancelled."); }}>
@@ -1813,10 +1813,10 @@ export function EstatementsSheet({
     const url = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `bravera-sample-${t.form}-${t.year}-${t.accountId}.txt`;
+    link.download = `bravera-document-${t.form}-${t.year}-${t.accountId}.txt`;
     link.click();
     URL.revokeObjectURL(url);
-    onNotify(`Sample ${t.form} downloaded.`);
+    onNotify(`Illustrative ${t.form} document downloaded.`);
   };
 
   const shown = docs.filter((d) => d.kind === kind);
@@ -1862,7 +1862,7 @@ export function EstatementsSheet({
                     <span className={`bank-card-status ${t.enrolled ? "" : "is-frozen"}`}>{t.enrolled ? "Enrolled" : "By mail"}</span>
                   </div>
                   <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => downloadTax(t)}><Download size={13} /> View sample</button>
+                    <button type="button" className="bank-chip" onClick={() => downloadTax(t)}><Download size={13} /> View illustrative document</button>
                   </div>
                 </div>
               ))}
@@ -2119,8 +2119,8 @@ export function WireSheet({
   initialTab?: "send" | "beneficiaries" | "history";
   onAddBeneficiary: (b: Omit<WireBeneficiary, "id" | "createdAt">) => void;
   onDeleteBeneficiary: (id: string) => void;
-  onSubmitWire: (w: Omit<WireTransfer, "id" | "date" | "status" | "callback" | "fee" | "confirmation">) => void;
-  onVerifyCallback: (id: string, matched: boolean) => void;
+  onSubmitWire: (w: Omit<WireTransfer, "id" | "date" | "status" | "callback" | "fee" | "confirmation">) => void | Promise<void>;
+  onVerifyCallback: (id: string, matched: boolean) => void | Promise<void>;
   onNotify: (m: string) => void;
 }) {
   const [tab, setTab] = useState<"send" | "beneficiaries" | "history">(initialTab ?? "send");
@@ -2152,18 +2152,23 @@ export function WireSheet({
     setReviewing({ bene, amount: value, memo: memo.trim() || undefined, fee, sourceId: sourceAccountId });
   };
 
-  const confirmSend = () => {
+  const confirmSend = async () => {
     if (!reviewing) return;
-    onSubmitWire({
-      beneficiaryId: reviewing.bene.id, sourceAccountId: reviewing.sourceId,
-      amount: reviewing.amount, memo: reviewing.memo,
-    });
-    setAmount(""); setMemo(""); setReviewing(null);
-    onNotify(
-      needsCallback
-        ? `Wire held for callback verification. Call ${reviewing.bene.name} at a known number before release.`
-        : `Wire sent to ${reviewing.bene.name}. Confirmation issued.`,
-    );
+    setError("");
+    try {
+      await onSubmitWire({
+        beneficiaryId: reviewing.bene.id, sourceAccountId: reviewing.sourceId,
+        amount: reviewing.amount, memo: reviewing.memo,
+      });
+      setAmount(""); setMemo(""); setReviewing(null);
+      onNotify(
+        needsCallback
+          ? `Wire held for callback verification. Call ${reviewing.bene.name} at a known number before release.`
+          : `Wire sent to ${reviewing.bene.name}. Confirmation issued.`,
+      );
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "The wire could not be submitted.");
+    }
   };
 
   return (
@@ -2337,10 +2342,10 @@ export function WireSheet({
                 </p>
                 {w.status === "pending_callback" && (
                   <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => { onVerifyCallback(w.id, true); onNotify("Callback verified. Wire released."); }}>
+                    <button type="button" className="bank-chip" onClick={async () => { try { await onVerifyCallback(w.id, true); onNotify("Callback verified. Wire released."); } catch (verifyError) { onNotify(verifyError instanceof Error ? verifyError.message : "Could not release the wire."); } }}>
                       <CheckCircle2 size={13} /> Callback verified — release
                     </button>
-                    <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onVerifyCallback(w.id, false); onNotify("Callback failed. Wire rejected and funds returned."); }}>
+                    <button type="button" className="bank-zelle-cancel-btn" onClick={async () => { try { await onVerifyCallback(w.id, false); onNotify("Callback failed. Wire rejected and funds returned."); } catch (verifyError) { onNotify(verifyError instanceof Error ? verifyError.message : "Could not reject the wire."); } }}>
                       <XCircle size={13} /> Could not verify — reject
                     </button>
                   </div>
