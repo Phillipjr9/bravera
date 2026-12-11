@@ -1322,6 +1322,19 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     />
   );
 
+  // Before PIN verification, the account request is intentionally deferred;
+  // render the PIN gate now instead of waiting forever for accountsLoaded.
+  if (!authSession.pinVerified) {
+    return (
+      <main className="customer-loading">
+        <PasscodeGate
+          hasPin={authSession.hasPin !== false}
+          onVerify={verifyPin}
+          onUnlock={unlockSession}
+        />
+      </main>
+    );
+  }
   if (!accountsLoaded) return <BankLoading title="Loading your accounts" detail="Retrieving the accounts opened for your profile." />;
   if (accountsLoadFailed) return <BankLoading title="Accounts unavailable" detail="We couldn’t load your account information. Check your connection and retry." onRetry={() => window.location.reload()} error />;
   if (remoteAccounts.length === 0) {
