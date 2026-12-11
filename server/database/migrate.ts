@@ -83,6 +83,21 @@ try {
     `;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS customer_external_accounts (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        bank_name text NOT NULL,
+        account_name text NOT NULL,
+        account_type text NOT NULL CHECK (account_type IN ('checking', 'savings')),
+        masked_account_number text NOT NULL,
+        masked_routing_number text NOT NULL,
+        balance_cents bigint NOT NULL DEFAULT 0,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (user_id, masked_account_number, masked_routing_number)
+      )
+    `;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS transactions (
         id text PRIMARY KEY,
         user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

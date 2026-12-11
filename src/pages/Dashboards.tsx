@@ -36,6 +36,7 @@ import {
   Lock,
   MapPin,
   Menu,
+  MoreHorizontal,
   MessageSquarePlus,
   NotebookPen,
   PiggyBank,
@@ -127,7 +128,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetCustomerCards, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetCustomerCards, apiGetExternalAccounts, apiLinkExternalAccount, apiUnlinkExternalAccount, apiTransferExternal, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -234,7 +235,14 @@ function AccountCarousel({
         }}
         aria-label="Account carousel"
       >
-        {accounts.map((account) => (
+        {accounts.length === 1 ? (
+          <button className="bank-account-card bank-account-total-card" onClick={() => onOpen(accounts[0])} aria-label={`View ${accounts[0].name} account`}>
+            <span className="bank-account-name">{accounts[0].kind === "deposit" ? "Cash" : accounts[0].kind === "credit" ? "Credit" : accounts[0].name}</span>
+            <span className="bank-account-balance">{hidden ? "••••" : money(balance(accounts[0].id))}</span>
+            <span className="bank-account-number">1 Account</span>
+            <span className="bank-account-available">{accounts[0].balanceLabel === "Available" ? "Balance" : accounts[0].balanceLabel}</span>
+          </button>
+        ) : accounts.map((account) => (
           <AccountSummary
             key={account.id}
             account={account}
@@ -244,7 +252,7 @@ function AccountCarousel({
           />
         ))}
       </div>
-      <div className="bank-carousel-controls">
+      {accounts.length > 1 && <div className="bank-carousel-controls">
         <div className="bank-carousel-pagination">
           <button
             onClick={() => go(index - 1)}
@@ -275,7 +283,7 @@ function AccountCarousel({
         <button className="bank-view-all" onClick={onViewAll}>
           View all
         </button>
-      </div>
+      </div>}
     </>
   );
 }
@@ -645,7 +653,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
   const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", []);
   const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS);
-  const [institutions, setInstitutions] = useLocalStore<ExternalInstitution[]>("bravera-mobile-linked", DEFAULT_INSTITUTIONS);
+  const [institutions, setInstitutions] = useState<ExternalInstitution[]>(DEFAULT_INSTITUTIONS);
   const [odConsent, setOdConsent] = useLocalStore<OverdraftConsent>("bravera-mobile-odp", { optedIn: false });
   const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", "t2");
   const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", DEFAULT_PAYEES);
@@ -660,6 +668,16 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     "bravera-session",
     EMPTY_SESSION,
   );
+  useEffect(() => {
+    if (!authSession.signedIn || !authSession.pinVerified) return;
+    let cancelled = false;
+    void apiGetExternalAccounts().then(({ accounts }) => {
+      if (!cancelled) setInstitutions(accounts);
+    }).catch(() => {
+      if (!cancelled) setInstitutions([]);
+    });
+    return () => { cancelled = true; };
+  }, [authSession.signedIn, authSession.pinVerified]);
   useEffect(() => {
     // Customer account APIs require a PIN-verified session. Defer this request
     // until the PIN gate is passed; otherwise the expected 403 looks like an outage.
@@ -1463,7 +1481,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                     </button>
                   </div>
                   <SectionHeading
-                    title="Accounts"
+                    title="Account totals"
                     onMore={() => setSheet("options")}
                     label="Account options"
                   />
@@ -1483,6 +1501,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                         ["deposit", "Deposit", Download],
                         ["pay", "Pay", ReceiptDollar],
                         ["message", "Message", MessageSquarePlus],
+                        ["menu", "More", MoreHorizontal],
                       ] as const
                     ).map(([action, title, Icon]) => (
                       <button key={action} onClick={() => setSheet(action)}>
@@ -1493,6 +1512,29 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                   </div>
                 </section>
                 <div className="bank-overview-content">
+                  <section className="bank-dashboard-promo bank-switchkit-card" aria-labelledby="switch-kit-card-title">
+                    <div className="bank-dashboard-card-heading">
+                      <h2 id="switch-kit-card-title">Switch Kit</h2>
+                      <button type="button" className="bank-icon-button" aria-label="Open Switch Kit" onClick={() => setSheet("switchkit")}><MoreHorizontal size={20} /></button>
+                    </div>
+                    <h3>Move Paychecks and Auto Payments with Ease</h3>
+                    <p>Easily organize direct deposit and recurring payments in one place. The Switch Kit guides you through each step—securely and on your timeline. Less juggling. More simplicity.</p>
+                    <button type="button" className="bank-dashboard-promo-button" onClick={() => setSheet("switchkit")}>Switch Now</button>
+                    <span className="bank-dashboard-card-footnote"><Repeat2 size={15} /> Bravera Switch Kit</span>
+                  </section>
+
+                  <section className="bank-dashboard-promo bank-bulletin-card" aria-labelledby="bulletin-card-title">
+                    <div className="bank-dashboard-card-heading">
+                      <h2 id="bulletin-card-title">Bulletin</h2>
+                      <button type="button" className="bank-icon-button" aria-label="Bulletin information" onClick={() => setToast("Bravera Bulletin — helpful ideas for your financial journey.")}><MoreHorizontal size={20} /></button>
+                    </div>
+                    <img className="bank-bulletin-image" src="/images/mobile/hiker-landscape.jpg" alt="A hiker taking in a mountain view" loading="lazy" />
+                    <div className="bank-bulletin-copy">
+                      <h3>Take the next step with confidence</h3>
+                      <p>Simple financial habits can help you move toward the goals that matter to you.</p>
+                    </div>
+                  </section>
+
                   <section
                     className="bank-transactions-panel"
                     aria-busy={txLoading}
@@ -2423,10 +2465,25 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           <NativeSheet title="Linked institutions" onClose={closeSheet} wide>
             <LinkedAccountsSheet
               institutions={institutions}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               balance={balance}
-              onRemove={(id) => setInstitutions((cur) => cur.filter((i) => i.id !== id))}
-              onAdd={(institution) => setInstitutions((cur) => [institution, ...cur])}
+              onRemove={async (id) => {
+                await apiUnlinkExternalAccount(id);
+                setInstitutions((cur) => cur.filter((i) => i.id !== id));
+              }}
+              onAdd={async (input) => {
+                const { account } = await apiLinkExternalAccount(input);
+                setInstitutions((cur) => [account, ...cur]);
+                return account;
+              }}
+              onTransfer={async (input) => {
+                const { account } = await apiTransferExternal(input);
+                setInstitutions((cur) => cur.map((item) => item.id === account.id ? account : item));
+                const [accountResult, ledgerResult] = await Promise.all([apiGetAccounts(), apiGetLedger()]);
+                if (accountResult) setRemoteAccounts(accountResult.accounts.map((item) => ({ ...item, type: (item.type === "business" ? "business-checking" : item.type) as Account["type"], routingNumber: item.routingNumber || "084009519" })));
+                if (ledgerResult) setLedger(ledgerResult);
+                return account;
+              }}
               onNotify={setToast}
             />
           </NativeSheet>
@@ -2626,15 +2683,37 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               }}
             >
               <ProfileAvatar photo={profilePhoto} name={profileFullName} className="bank-profile-large bank-profile-initials" />
-              <label htmlFor="profile-photo-upload">Profile photo</label>
-              <input id="profile-photo-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
+              <label htmlFor="profile-photo-upload">Upload a profile photo</label>
+              <input id="profile-photo-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={async (event) => {
+                const input = event.currentTarget;
+                const file = input.files?.[0];
                 if (!file) return;
-                if (!file.type.startsWith("image/") || file.size > 2 * 1024 * 1024) { setToast("Choose a JPG, PNG, or WebP image under 2 MB."); event.currentTarget.value = ""; return; }
-                const reader = new FileReader();
-                reader.onload = () => { if (typeof reader.result === "string") setProfilePhoto(reader.result); };
-                reader.onerror = () => setToast("Could not read that image. Please try another.");
-                reader.readAsDataURL(file);
+                if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+                  setToast("Choose a JPG, PNG, or WebP image under 10 MB."); input.value = ""; return;
+                }
+                try {
+                  const bitmap = await createImageBitmap(file);
+                  const scale = Math.min(1, 512 / Math.max(bitmap.width, bitmap.height));
+                  const canvas = document.createElement("canvas");
+                  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+                  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+                  const context = canvas.getContext("2d");
+                  if (!context) throw new Error("Image conversion is unavailable.");
+                  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                  bitmap.close();
+                  const compressed = await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Image conversion failed.")), "image/jpeg", 0.82));
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === "string") {
+                      try { setProfilePhoto(reader.result); setToast("Profile photo updated."); }
+                      catch { setToast("That image could not be saved. Try a smaller photo."); }
+                    }
+                  };
+                  reader.onerror = () => setToast("Could not read that image. Please try another.");
+                  reader.readAsDataURL(compressed);
+                } catch {
+                  setToast("Could not process that photo. Please choose another image.");
+                } finally { input.value = ""; }
               }} />
               {profilePhoto && <button type="button" className="bank-secondary-button" onClick={() => setProfilePhoto(null)}>Remove profile photo</button>}
               <p className="bank-form-intro">

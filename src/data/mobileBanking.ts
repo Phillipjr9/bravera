@@ -1327,19 +1327,18 @@ export const DEFAULT_STOP_PAYMENTS: StopPayment[] = [];
 export type ExternalInstitution = {
   id: string;
   name: string;
+  bankName: string;
+  accountType: "checking" | "savings";
   type: "bank" | "credit" | "loan" | "investment" | "card";
   maskedAccount: string;
-  maskedRoutingNumber?: string;
+  maskedRoutingNumber: string;
   balance: number;
   asOf: string;
   logoColor: string;
 };
 
-export const DEFAULT_INSTITUTIONS: ExternalInstitution[] = [
-  { id: "ext1", name: "North Star Credit Union", type: "bank", maskedAccount: "••4412", balance: 12480.55, asOf: "2024-11-25", logoColor: "#1f6f5c" },
-  { id: "ext2", name: "Capital One Auto Loan", type: "loan", maskedAccount: "••9087", balance: 21340.18, asOf: "2024-11-24", logoColor: "#26427c" },
-  { id: "ext3", name: "Vanguard Retirement", type: "investment", maskedAccount: "••2210", balance: 84250.0, asOf: "2024-11-23", logoColor: "#7a3b3b" },
-];
+// Linked external accounts belong to the signed-in customer; never seed sample institutions.
+export const DEFAULT_INSTITUTIONS: ExternalInstitution[] = [];
 
 export function netWorth(
   accounts: Account[],

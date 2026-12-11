@@ -933,94 +933,111 @@ export function StopPaymentsSheet({
 /* ================================================================== */
 
 export function LinkedAccountsSheet({
-  institutions,
-  accounts,
-  balance,
-  onRemove,
-  onAdd,
-  onNotify,
+  institutions, accounts, balance, onRemove, onAdd, onTransfer, onNotify,
 }: {
   institutions: ExternalInstitution[];
   accounts: Account[];
   balance: (id: string) => number;
-  onRemove: (id: string) => void;
-  onAdd: (institution: ExternalInstitution) => void;
+  onRemove: (id: string) => void | Promise<void>;
+  onAdd: (input: { name: string; bankName: string; accountType: "checking" | "savings"; accountNumber: string; routingNumber: string; openingBalance: number }) => Promise<ExternalInstitution>;
+  onTransfer: (input: { externalAccountId: string; internalAccountId: string; direction: "into_bravera" | "out_of_bravera"; amount: number; memo?: string }) => Promise<ExternalInstitution>;
   onNotify: (m: string) => void;
 }) {
   const nw = netWorth(accounts, balance, institutions);
+  const depositAccounts = accounts.filter((account) => account.kind === "deposit");
   const [showAdd, setShowAdd] = useState(false);
-  const [institutionName, setInstitutionName] = useState("");
-  const [institutionType, setInstitutionType] = useState<ExternalInstitution["type"]>("bank");
+  const [bankName, setBankName] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [accountType, setAccountType] = useState<"checking" | "savings">("checking");
   const [accountNumber, setAccountNumber] = useState("");
   const [routingNumber, setRoutingNumber] = useState("");
-  const [reportedBalance, setReportedBalance] = useState("");
+  const [openingBalance, setOpeningBalance] = useState("");
   const [formError, setFormError] = useState("");
-  const addInstitution = (event: FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  const [transferAccount, setTransferAccount] = useState("");
+  const [transferDirection, setTransferDirection] = useState<"into_bravera" | "out_of_bravera">("into_bravera");
+  const [transferTarget, setTransferTarget] = useState(depositAccounts[0]?.id || "");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferMemo, setTransferMemo] = useState("");
+  const [transferError, setTransferError] = useState("");
+
+  const addInstitution = async (event: FormEvent) => {
     event.preventDefault();
     const accountDigits = accountNumber.replace(/\D/g, "");
     const routingDigits = routingNumber.replace(/\D/g, "");
-    const value = Number(reportedBalance);
     const routingError = validateRoutingNumber(routingDigits);
-    if (!institutionName.trim() || accountDigits.length < 4 || accountDigits.length > 17 || routingError || !Number.isFinite(value) || value < 0) {
-      setFormError(routingError || "Enter an institution, a 4–17 digit account number, and a valid balance.");
+    const balanceValue = Number(openingBalance || 0);
+    if (!bankName.trim() || !accountName.trim() || accountDigits.length < 4 || accountDigits.length > 17 || routingError || !Number.isFinite(balanceValue) || balanceValue < 0) {
+      setFormError(routingError || "Enter the bank, a nickname, a 4–17 digit account number, and a valid opening balance.");
       return;
     }
-    onAdd({ id: `ext-${crypto.randomUUID()}`, name: institutionName.trim().slice(0, 60), type: institutionType, maskedAccount: `••${accountDigits.slice(-4)}`, maskedRoutingNumber: `•••••${routingDigits.slice(-4)}`, balance: Math.round(value * 100) / 100, asOf: new Date().toISOString().slice(0, 10), logoColor: "#4a5d7a" });
-    setInstitutionName(""); setAccountNumber(""); setRoutingNumber(""); setReportedBalance(""); setShowAdd(false); setFormError("");
-    onNotify("Account details validated; full account and routing numbers were discarded. Only masked digits are kept in this browser.");
+    setBusy(true); setFormError("");
+    try {
+      await onAdd({ name: accountName.trim(), bankName: bankName.trim(), accountType, accountNumber: accountDigits, routingNumber: routingDigits, openingBalance: Math.round(balanceValue * 100) / 100 });
+      setBankName(""); setAccountName(""); setAccountNumber(""); setRoutingNumber(""); setOpeningBalance(""); setShowAdd(false);
+      onNotify("Linked to your Bravera demo profile. Full account and routing numbers were discarded; transfers below only update simulated balances.");
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "The account could not be linked.");
+    } finally { setBusy(false); }
   };
+
+  const transfer = async (event: FormEvent) => {
+    event.preventDefault();
+    const amount = Math.round(Number(transferAmount) * 100) / 100;
+    if (!transferAccount || !transferTarget || !Number.isFinite(amount) || amount < 1 || amount > 50000) {
+      setTransferError("Choose both accounts and enter an amount from $1.00 to $50,000."); return;
+    }
+    const linked = institutions.find((item) => item.id === transferAccount);
+    if (!linked) { setTransferError("Choose a linked account."); return; }
+    if (transferDirection === "into_bravera" && amount > linked.balance) { setTransferError("The linked demo balance is not sufficient."); return; }
+    if (transferDirection === "out_of_bravera" && amount > balance(transferTarget)) { setTransferError("The Bravera account does not have enough available funds."); return; }
+    setBusy(true); setTransferError("");
+    try {
+      await onTransfer({ externalAccountId: transferAccount, internalAccountId: transferTarget, direction: transferDirection, amount, memo: transferMemo.trim() });
+      setTransferAmount(""); setTransferMemo(""); setTransferAccount("");
+      onNotify("Demo transfer recorded. No money moved between actual banks.");
+    } catch (error) {
+      setTransferError(error instanceof Error ? error.message : "The demo transfer could not be recorded.");
+    } finally { setBusy(false); }
+  };
+
   return (
     <div className="bank-aggregate">
-      <div className="bank-rewards-hero bank-nw">
-        <div>
-          <span className="bank-web-kicker">Net worth across institutions</span>
-          <strong className={nw.net >= 0 ? "bank-credit" : ""}>{money(nw.net)}</strong>
-          <small>
-            {money(nw.assets)} assets • {money(nw.liabilities)} liabilities
-          </small>
-        </div>
-        <TrendingUp size={30} className="bank-rewards-spark" />
-      </div>
-      <p className="bank-form-intro">
-        Connect multiple institutions to see everything in one place — checking, savings, loans,
-        cards and investments.
-      </p>
-      {institutions.map((i) => (
-        <div className="bank-ext-item" key={i.id}>
-          <span className="bank-ext-logo" style={{ background: i.logoColor }}>{i.name.slice(0, 1)}</span>
-          <span className="bank-ext-info">
-            <strong>{i.name}</strong>
-            <small>{i.type} • acct {i.maskedAccount}{i.maskedRoutingNumber ? ` • routing ${i.maskedRoutingNumber}` : ""} • entered {i.asOf}</small>
-          </span>
-          <span className={`bank-ext-bal ${["bank", "investment"].includes(i.type) ? "bank-credit" : ""}`}>
-            {money(i.balance)}
-          </span>
-          <button type="button" className="bank-icon-button" aria-label={`Unlink ${i.name}`} onClick={() => { onRemove(i.id); onNotify(`${i.name} unlinked.`); }}>
-            <Trash2 size={15} />
-          </button>
+      <div className="bank-rewards-hero bank-nw"><div><span className="bank-web-kicker">Net worth across institutions</span><strong className={nw.net >= 0 ? "bank-credit" : ""}>{money(nw.net)}</strong><small>{money(nw.assets)} assets • {money(nw.liabilities)} liabilities</small></div><TrendingUp size={30} className="bank-rewards-spark" /></div>
+      <p className="bank-form-intro">Add your own external checking or savings account using its bank routing and account numbers. Full numbers are used only for validation and are never stored.</p>
+      {institutions.map((item) => (
+        <div className="bank-ext-item" key={item.id}>
+          <span className="bank-ext-logo" style={{ background: item.logoColor }}>{item.bankName.slice(0, 1)}</span>
+          <span className="bank-ext-info"><strong>{item.name}</strong><small>{item.bankName} • {item.accountType} • acct {item.maskedAccount} • routing {item.maskedRoutingNumber}</small></span>
+          <span className="bank-ext-bal bank-credit">{money(item.balance)}</span>
+          <button type="button" className="bank-secondary-button" onClick={() => { setTransferAccount(transferAccount === item.id ? "" : item.id); setTransferError(""); }}>Transfer</button>
+          <button type="button" className="bank-icon-button" aria-label={`Unlink ${item.name}`} onClick={async () => { try { await onRemove(item.id); onNotify(`${item.name} unlinked.`); } catch { onNotify("Could not unlink that account. Please retry."); } }}><Trash2 size={15} /></button>
         </div>
       ))}
-      <button type="button" className="bank-secondary-button" onClick={() => setShowAdd((open) => !open)}>
-        <Link2 size={16} /> Add an institution
-      </button>
-      {showAdd && <form className="bank-form" onSubmit={addInstitution}>
-        <p className="bank-form-intro">Enter account details to validate the routing number and add a manually reported balance. Full numbers are discarded immediately after validation; do not enter online banking credentials.</p>
-        <label htmlFor="linked-name">Institution or account name</label>
-        <input id="linked-name" value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} maxLength={60} required placeholder="e.g. Community Credit Union" />
-        <label htmlFor="linked-type">Account type</label>
-        <select id="linked-type" value={institutionType} onChange={(e) => setInstitutionType(e.target.value as ExternalInstitution["type"])}>
-          {(["bank", "credit", "loan", "investment", "card"] as const).map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}
-        </select>
-        <label htmlFor="linked-account-number">Full account number</label>
-        <input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={17} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 17))} required placeholder="Enter account number" />
-        <label htmlFor="linked-routing-number">9-digit routing number</label>
-        <input id="linked-routing-number" inputMode="numeric" autoComplete="off" pattern="[0-9]{9}" maxLength={9} value={routingNumber} onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, "").slice(0, 9))} required placeholder="Enter routing number" />
-        <label htmlFor="linked-balance">Reported balance</label>
-        <input id="linked-balance" type="number" min="0" step="0.01" value={reportedBalance} onChange={(e) => setReportedBalance(e.target.value)} required placeholder="0.00" />
-        {formError && <p role="alert" className="bank-error">{formError}</p>}
-        <button className="bank-primary-button" type="submit">Add to net worth</button>
+      {transferAccount && <form className="bank-form" onSubmit={transfer}>
+        <h3>Simulated transfer</h3>
+        <label htmlFor="external-transfer-direction">Direction</label>
+        <select id="external-transfer-direction" value={transferDirection} onChange={(event) => setTransferDirection(event.target.value as typeof transferDirection)}><option value="into_bravera">External account to Bravera</option><option value="out_of_bravera">Bravera to external account</option></select>
+        <label htmlFor="external-transfer-target">Bravera deposit account</label>
+        <select id="external-transfer-target" value={transferTarget} onChange={(event) => setTransferTarget(event.target.value)}>{depositAccounts.map((account) => <option key={account.id} value={account.id}>{account.name} • {account.number}</option>)}</select>
+        <label htmlFor="external-transfer-amount">Amount</label><input id="external-transfer-amount" type="number" min="1" max="50000" step="0.01" value={transferAmount} onChange={(event) => setTransferAmount(event.target.value)} required placeholder="0.00" />
+        <label htmlFor="external-transfer-memo">Memo (optional)</label><input id="external-transfer-memo" value={transferMemo} onChange={(event) => setTransferMemo(event.target.value)} maxLength={120} />
+        {transferError && <p role="alert" className="bank-error">{transferError}</p>}
+        <button className="bank-primary-button" type="submit" disabled={busy}>{busy ? "Processing…" : "Record demo transfer"}</button>
       </form>}
-      <BankNotice>Manually entered balances only; this is not a live account connection or balance refresh.</BankNotice>
+      <button type="button" className="bank-secondary-button" onClick={() => { setShowAdd((open) => !open); setFormError(""); }}><Link2 size={16} /> Add external account</button>
+      {showAdd && <form className="bank-form" onSubmit={addInstitution}>
+        <p className="bank-form-intro">This demo validates domestic U.S. bank details and stores only masked digits. It does not verify ownership or connect to the other bank.</p>
+        <label htmlFor="linked-bank-name">Bank or credit union</label><input id="linked-bank-name" value={bankName} onChange={(event) => setBankName(event.target.value)} maxLength={80} required placeholder="e.g. Community Credit Union" />
+        <label htmlFor="linked-account-name">Account nickname</label><input id="linked-account-name" value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={60} required placeholder="e.g. My savings" />
+        <label htmlFor="linked-type">Account type</label><select id="linked-type" value={accountType} onChange={(event) => setAccountType(event.target.value as typeof accountType)}><option value="checking">Checking</option><option value="savings">Savings</option></select>
+        <label htmlFor="linked-account-number">Account number</label><input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={17} value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, "").slice(0, 17))} required placeholder="4–17 digits" />
+        <label htmlFor="linked-routing-number">9-digit routing number</label><input id="linked-routing-number" inputMode="numeric" autoComplete="off" pattern="[0-9]{9}" maxLength={9} value={routingNumber} onChange={(event) => setRoutingNumber(event.target.value.replace(/\D/g, "").slice(0, 9))} required placeholder="U.S. ABA routing number" />
+        <label htmlFor="linked-balance">Starting demo balance</label><input id="linked-balance" type="number" min="0" step="0.01" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} placeholder="0.00" />
+        {formError && <p role="alert" className="bank-error">{formError}</p>}
+        <button className="bank-primary-button" type="submit" disabled={busy}>{busy ? "Linking…" : "Link demo account"}</button>
+      </form>}
+      <BankNotice>Simulated demo transfers update Bravera's demo ledger and the linked account's manually entered balance only. No real bank verification, ACH network, or money movement is connected.</BankNotice>
     </div>
   );
 }

@@ -31,6 +31,19 @@ export async function apiGetAccounts() {
   finally { window.clearTimeout(timeout); }
 }
 
+export type ExternalBankAccount = {
+  id: string; name: string; bankName: string; accountType: "checking" | "savings"; type: "bank";
+  maskedAccount: string; maskedRoutingNumber: string; balance: number; asOf: string; logoColor: string;
+};
+export async function apiGetExternalAccounts() { return request<{ accounts: ExternalBankAccount[] }>("/api/customer/external-accounts"); }
+export async function apiLinkExternalAccount(input: { name: string; bankName: string; accountType: "checking" | "savings"; accountNumber: string; routingNumber: string; openingBalance: number }) {
+  return request<{ account: ExternalBankAccount }>("/api/customer/external-accounts", { method: "POST", body: JSON.stringify(input) });
+}
+export async function apiUnlinkExternalAccount(id: string) { return request<{ ok: true }>(`/api/customer/external-accounts/${encodeURIComponent(id)}`, { method: "DELETE" }); }
+export async function apiTransferExternal(input: { externalAccountId: string; internalAccountId: string; direction: "into_bravera" | "out_of_bravera"; amount: number; memo?: string }) {
+  return request<{ ok: true; account: ExternalBankAccount }>("/api/customer/external-transfers", { method: "POST", body: JSON.stringify(input) });
+}
+
 export type ApiLedger = {
   adjustments: Record<string, number>;
   transactions: Array<{

@@ -3702,11 +3702,11 @@ input[type="range"] {
 }
 .bank-dark .bank-account-card,
 .bank-dark .bank-quick-actions > button,
-.bank-native-header,
-.bank-detail-hero,
-.bank-menu-profile,
-.bank-web-actions-row > button,
-.bank-web-account-tile {
+.bank-dark .bank-native-header,
+.bank-dark .bank-detail-hero,
+.bank-dark .bank-menu-profile,
+.bank-dark .bank-web-actions-row > button,
+.bank-dark .bank-web-account-tile {
   background: #1a1d22;
 }
 .bank-dark .bank-transactions-panel,
@@ -3797,4 +3797,745 @@ input[type="range"] {
 @media(max-width:520px){.bank-link-overview{padding:17px;border-radius:15px}.bank-link-net-value{margin:18px 0 14px}.bank-link-totals{gap:25px}.bank-link-account{gap:9px;padding:10px}.bank-link-account-icon{width:34px;height:34px}.bank-link-account-balance{font-size:12px}.bank-link-section-head h3{font-size:14px}.bank-link-section-head p{max-width:240px}}
 @media(prefers-reduced-motion:reduce){.bank-link-add-button{transition:none}}
 
-.bank-profile-initials{display:inline-grid;place-items:center;flex:0 0 auto;border-radius:50%;background:#dcebe2;color:#246247;font-weight:800;line-height:1}.bank-profile-large.bank-profile-initials{width:64px;height:64px;margin:0 auto 14px;font-size:24px}.bank-settings-profile>.bank-profile-initials{width:48px;height:48px;font-size:20px}.bank-web-user-btn>.bank-profile-initials{width:36px;height:36px;font-size:15px}.bank-menu-profile>div>.bank-profile-initials{width:38px;height:38px;font-size:16px}.bank-greeting>button>.bank-profile-initials{width:42px;height:42px;font-size:18px}
+.bank-profile-avatar{box-sizing:border-box;display:inline-grid;place-items:center;width:42px;height:42px;min-width:42px;max-width:42px;aspect-ratio:1/1;flex:0 0 42px;overflow:hidden;border-radius:50%;object-fit:cover;object-position:center;background:#dcebe2;color:#246247;text-align:center;line-height:1;vertical-align:middle}.bank-profile-initials{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:clip;font-size:15px;letter-spacing:0}.bank-profile-large.bank-profile-avatar{width:64px;height:64px;min-width:64px;max-width:64px;flex-basis:64px;margin:0 auto 14px}.bank-profile-large.bank-profile-initials{font-size:24px}.bank-settings-profile>.bank-profile-avatar{width:48px;height:48px;min-width:48px;max-width:48px;flex-basis:48px}.bank-settings-profile>.bank-profile-initials{font-size:20px}.bank-web-user-btn>.bank-profile-avatar{width:36px;height:36px;min-width:36px;max-width:36px;flex-basis:36px}.bank-web-user-btn>.bank-profile-initials{font-size:15px}.bank-menu-profile>div>.bank-profile-avatar{width:38px;height:38px;min-width:38px;max-width:38px;flex-basis:38px}.bank-menu-profile>div>.bank-profile-initials{font-size:16px}.bank-greeting>button>.bank-profile-avatar{width:42px;height:42px;min-width:42px;max-width:42px;flex-basis:42px}.bank-greeting>button>.bank-profile-initials{font-size:18px}
+
+/* Settings panel dark theme: keep every control legible, not only the fields. */
+.bank-dark .bank-settings,
+.bank-dark .bank-settings-main,
+.bank-dark .bank-settings-side {
+  color: #e8eaf0;
+}
+.bank-dark .bank-control-group {
+  border-color: #333a44;
+}
+.bank-dark .bank-control-group > h3,
+.bank-dark .bank-control-group label,
+.bank-dark .bank-control-text strong,
+.bank-dark .bank-select-block,
+.bank-dark .bank-settings-link {
+  color: #e3e8ef;
+}
+.bank-dark .bank-control-text small,
+.bank-dark .bank-segment-label,
+.bank-dark .bank-form-grid > div > label,
+.bank-dark .bank-settings-profile span,
+.bank-dark .bank-form-intro {
+  color: #aab4c0;
+}
+.bank-dark .bank-settings-profile {
+  background: #20252c;
+  border-color: #39414c;
+  color: #eef1f5;
+}
+.bank-dark .bank-settings-profile strong {
+  color: #f0f2f6;
+}
+.bank-dark .bank-settings-link:hover {
+  color: #b5d89e;
+}
+.bank-dark .bank-segment {
+  background: #252b33;
+  border: 1px solid #39414c;
+}
+.bank-dark .bank-segment > button {
+  background: transparent;
+  color: #d0d6df;
+}
+.bank-dark .bank-segment > button.is-active {
+  background: #566c49;
+  color: #fff;
+}
+.bank-dark .bank-select-block > select,
+.bank-dark .bank-settings select,
+.bank-dark .bank-settings input,
+.bank-dark .bank-settings textarea {
+  color-scheme: dark;
+  background-color: #171c22;
+  border-color: #46515e;
+  color: #f0f2f6;
+}
+.bank-dark .bank-settings select option {
+  background: #171c22;
+  color: #f0f2f6;
+}
+.bank-dark .bank-amount-field {
+  background: #171c22;
+  border-color: #46515e;
+  color: #aeb8c4;
+}
+.bank-dark .bank-amount-field input {
+  background: transparent;
+  border-color: transparent;
+  color: #f0f2f6;
+}
+.bank-dark .bank-settings .bank-secondary-button {
+  background: #29313a;
+  border-color: #46515e;
+  color: #e5eaf0;
+}
+.bank-dark .bank-settings .bank-secondary-button:hover {
+  background: #343e49;
+  border-color: #657383;
+}
+.bank-dark .bank-settings .bank-text-button {
+  color: #c4dcae;
+}
+.bank-dark .bank-settings .bank-notice {
+  background: #252d34;
+  border-color: #3c4854;
+  color: #cbd4de;
+}
+
+/* App-wide dark theme tokens and surfaces (dashboard, sheets, forms and feature panels). */
+.bank-native.bank-dark {
+  color-scheme: dark;
+  color: #e8edf3;
+  --bank-line: #343c47;
+  --bank-surface: #171c22;
+  --bank-surface-raised: #20262e;
+  --bank-muted: #a8b2bf;
+  --bank-accent: #9dcc7a;
+}
+.bank-dark .bank-sheet-body,
+.bank-dark .bank-settings,
+.bank-dark .bank-settings-main,
+.bank-dark .bank-settings-side,
+.bank-dark .bank-overview-content,
+.bank-dark .bank-accounts-content,
+.bank-dark .bank-history-content,
+.bank-dark .bank-details-view,
+.bank-dark .bank-card-mgmt,
+.bank-dark .bank-web-workspace,
+.bank-dark .bank-web-workspace-flat {
+  color: #e8edf3;
+}
+.bank-dark .bank-control-group,
+.bank-dark .bank-form,
+.bank-dark .bank-action-form,
+.bank-dark .bank-option-list,
+.bank-dark .bank-attachment-preview,
+.bank-dark .bank-checkimg-figure,
+.bank-dark .bank-report-row,
+.bank-dark .bank-reward-row,
+.bank-dark .bank-give-history,
+.bank-dark .bank-similar-list,
+.bank-dark .bank-option-list > button,
+.bank-dark .bank-zelle-trust,
+.bank-dark .bank-zelle-warn,
+.bank-dark .bank-callout,
+.bank-dark .bank-notice,
+.bank-dark .bank-stmt-summary,
+.bank-dark .bank-odp-status,
+.bank-dark .bank-odp-confirm,
+.bank-dark .bank-tax-head,
+.bank-dark .bank-web-account-select,
+.bank-dark .bank-web-acct-select,
+.bank-dark .bank-web-widget-block,
+.bank-dark .bank-web-snapshot-actions,
+.bank-dark .bank-web-acct-group,
+.bank-dark .bank-web-breadcrumb,
+.bank-dark .bank-web-subbar {
+  background-color: #171c22;
+  border-color: #343c47;
+  color: #dbe2ea;
+}
+.bank-dark .bank-form-intro,
+.bank-dark .bank-field-help,
+.bank-dark .bank-desktop-caption,
+.bank-dark .bank-account-information dt,
+.bank-dark .bank-account-information dd,
+.bank-dark .bank-transaction-meta,
+.bank-dark .bank-transaction-note,
+.bank-dark .bank-date-group,
+.bank-dark .bank-empty-state p,
+.bank-dark .bank-section-heading p,
+.bank-dark .bank-web-account-sub,
+.bank-dark .bank-web-account-foot,
+.bank-dark .bank-web-breadcrumb,
+.bank-dark .bank-locator-help,
+.bank-dark .bank-passcode-disclaimer,
+.bank-dark .bank-status-label,
+.bank-dark .bank-statement-meta,
+.bank-dark .bank-control-text small {
+  color: #a8b2bf;
+}
+.bank-dark .bank-sheet p,
+.bank-dark .bank-control-group p,
+.bank-dark .bank-action-form p,
+.bank-dark .bank-settings p,
+.bank-dark .bank-settings label,
+.bank-dark .bank-form label,
+.bank-dark .bank-action-form label,
+.bank-dark .bank-select-block,
+.bank-dark .bank-section-heading h2,
+.bank-dark .bank-control-group > h3,
+.bank-dark .bank-web-panel-head,
+.bank-dark .bank-web-nav-heading,
+.bank-dark .bank-web-accounts-header,
+.bank-dark .bank-web-acct-pills,
+.bank-dark .bank-web-dl,
+.bank-dark .bank-web-open-history,
+.bank-dark .bank-menu-label,
+.bank-dark .bank-menu-tools,
+.bank-dark .bank-reports-heading,
+.bank-dark .bank-tax-item,
+.bank-dark .bank-travel-item,
+.bank-dark .bank-goal,
+.bank-dark .bank-charity,
+.bank-dark .bank-sched-item,
+.bank-dark .bank-notif-item,
+.bank-dark .bank-ext-item {
+  color: #dce3eb;
+}
+.bank-dark .bank-account-carousel,
+.bank-dark .bank-carousel-controls,
+.bank-dark .bank-web-accounts-grid,
+.bank-dark .bank-web-grid,
+.bank-dark .bank-web-split,
+.bank-dark .bank-web-hero-inner,
+.bank-dark .bank-web-account-tile,
+.bank-dark .bank-web-account-foot,
+.bank-dark .bank-web-account-top,
+.bank-dark .bank-web-panel-head,
+.bank-dark .bank-web-accounts-header,
+.bank-dark .bank-web-inspector,
+.bank-dark .bank-locator-item,
+.bank-dark .bank-message,
+.bank-dark .bank-message-compose,
+.bank-dark .bank-inline-actions,
+.bank-dark .bank-info-cta-row,
+.bank-dark .bank-notif-links,
+.bank-dark .bank-saved-note,
+.bank-dark .bank-note-editor,
+.bank-dark .bank-give-stats,
+.bank-dark .bank-tier,
+.bank-dark .bank-tier-body,
+.bank-dark .bank-tier-head {
+  border-color: #343c47;
+}
+.bank-dark .bank-account-card,
+.bank-dark .bank-web-account-tile,
+.bank-dark .bank-web-panel,
+.bank-dark .bank-card-control-box,
+.bank-dark .bank-card-toggles,
+.bank-dark .bank-travel-item,
+.bank-dark .bank-goal,
+.bank-dark .bank-charity,
+.bank-dark .bank-sched-item,
+.bank-dark .bank-tax-item,
+.bank-dark .bank-ext-item,
+.bank-dark .bank-notif-item,
+.bank-dark .bank-zelle-item,
+.bank-dark .bank-report-row,
+.bank-dark .bank-reward-row,
+.bank-dark .bank-locator-item,
+.bank-dark .bank-give-history,
+.bank-dark .bank-tier,
+.bank-dark .bank-tier-body,
+.bank-dark .bank-message-compose,
+.bank-dark .bank-note-editor,
+.bank-dark .bank-saved-note,
+.bank-dark .bank-attachment-preview {
+  background-color: #1b2128;
+  border-color: #343c47;
+  color: #e4eaf1;
+}
+.bank-dark .bank-primary-button,
+.bank-dark .bank-send-button {
+  background: #4f7040;
+  color: #fff;
+  border-color: #688950;
+}
+.bank-dark .bank-primary-button:hover,
+.bank-dark .bank-send-button:hover { background: #5c814a; }
+.bank-dark .bank-secondary-button,
+.bank-dark .bank-chip,
+.bank-dark .bank-mini-btn,
+.bank-dark .bank-view-all,
+.bank-dark .bank-see-more,
+.bank-dark .bank-web-ghost-btn,
+.bank-dark .bank-web-snapshot-actions > button,
+.bank-dark .bank-zelle-tab,
+.bank-dark .bank-web-acct-pills > button {
+  background: #242b33;
+  border-color: #414b58;
+  color: #e1e7ee;
+}
+.bank-dark .bank-secondary-button:hover,
+.bank-dark .bank-chip:hover,
+.bank-dark .bank-mini-btn:hover,
+.bank-dark .bank-web-ghost-btn:hover { background: #303944; }
+.bank-dark button:disabled,
+.bank-dark .bank-chip-disabled { opacity: .58; }
+.bank-dark input,
+.bank-dark select,
+.bank-dark textarea,
+.bank-dark .bank-amount-field,
+.bank-dark .bank-search-tools > div,
+.bank-dark .bank-search-tools input,
+.bank-dark .bank-inline-field input,
+.bank-dark .bank-action-form input,
+.bank-dark .bank-action-form select,
+.bank-dark .bank-action-form textarea,
+.bank-dark .bank-form input,
+.bank-dark .bank-form select,
+.bank-dark .bank-form textarea,
+.bank-dark .bank-web-account-select select,
+.bank-dark .bank-web-acct-select select {
+  color-scheme: dark;
+  background-color: #11161c;
+  border-color: #414b58;
+  color: #f0f3f7;
+}
+.bank-dark input::placeholder,
+.bank-dark textarea::placeholder { color: #8f9baa; opacity: 1; }
+.bank-dark input:focus,
+.bank-dark select:focus,
+.bank-dark textarea:focus,
+.bank-dark button:focus-visible,
+.bank-dark a:focus-visible {
+  outline-color: #9dcc7a;
+  border-color: #9dcc7a;
+  box-shadow: 0 0 0 3px #9dcc7a35;
+}
+.bank-dark .bank-segment,
+.bank-dark .bank-seg-wrap,
+.bank-dark .bank-card-selector,
+.bank-dark .bank-zelle-tabs,
+.bank-dark .bank-web-acct-pills {
+  background-color: #20262e;
+  border-color: #343c47;
+}
+.bank-dark .bank-segment > button,
+.bank-dark .bank-zelle-tab { color: #cbd4df; }
+.bank-dark .bank-segment > button.is-active,
+.bank-dark .bank-zelle-tab.is-active,
+.bank-dark .bank-web-acct-pills > button.is-active {
+  background-color: #4f7040;
+  color: #fff;
+}
+.bank-dark .bank-checkbox-row,
+.bank-dark .bank-control-row,
+.bank-dark .bank-toggle-row { color: #e1e7ee; }
+.bank-dark .bank-control-icon,
+.bank-dark .bank-web-primary-nav > button > svg,
+.bank-dark .bank-web-type-nav > a > svg:first-child { color: #a7b2bf; }
+.bank-dark .bank-switch-pill { background: #343d48; }
+.bank-dark .bank-switch-pill.is-on { background: #678a50; }
+.bank-dark .bank-switch-pill > span { background: #f0f3f7; }
+.bank-dark .bank-callout-warn,
+.bank-dark .bank-zelle-warn { background: #332c1c; border-color: #5b4e2c; color: #f0d998; }
+.bank-dark .bank-callout-danger { background: #351f22; border-color: #684047; color: #f4b9bd; }
+.bank-dark .bank-callout-ok { background: #1c3227; border-color: #315940; color: #b9e4c4; }
+.bank-dark .bank-callout-info { background: #1c2a3a; border-color: #354e6b; color: #c1d7f4; }
+.bank-dark .bank-pending-pill,
+.bank-dark .bank-cancelled-pill,
+.bank-dark .bank-card-status,
+.bank-dark .bank-web-frozen-badge { background: #323943; color: #d3dbe5; border-color: #46515e; }
+.bank-dark .bank-transaction-list,
+.bank-dark .bank-history-list,
+.bank-dark .bank-similar-list,
+.bank-dark .bank-notif-links,
+.bank-dark .bank-web-dl,
+.bank-dark .bank-web-footer,
+.bank-dark .bank-web-sidebar-footer,
+.bank-dark .bank-settings-profile,
+.bank-dark .bank-detail-meta,
+.bank-dark .bank-detail-actions,
+.bank-dark .bank-account-information,
+.bank-dark .bank-locator-group { border-color: #343c47; }
+.bank-dark .bank-detail-summary,
+.bank-dark .bank-web-hero,
+.bank-dark .bank-dashboard-hero,
+.bank-dark .bank-rewards-hero,
+.bank-dark .bank-nw { color: #fff; }
+.bank-dark .bank-menu-profile,
+.bank-dark .bank-menu-bottom,
+.bank-dark .bank-native-header,
+.bank-dark .bank-topbar-cluster,
+.bank-dark .bank-web-topbar,
+.bank-dark .bank-web-subbar,
+.bank-dark .bank-web-footer,
+.bank-dark .bank-web-sidebar-footer { color: #dce3eb; }
+.bank-dark .bank-text-button,
+.bank-dark .bank-web-footer-links a,
+.bank-dark .bank-passcode-help { color: #c5dcae; }
+.bank-dark .bank-skeleton-row,
+.bank-dark .bank-skeleton-row-overview,
+.bank-dark .bank-skeleton-groups,
+.bank-dark .bank-skeleton-list { background: #1a2027; }
+.bank-dark .bank-skeleton-name,
+.bank-dark .bank-skeleton-meta,
+.bank-dark .bank-skeleton-amount,
+.bank-dark .bank-skeleton-date { background: #2a323c; }
+.bank-dark hr,
+.bank-dark .bank-control-group,
+.bank-dark .bank-transaction,
+.bank-dark .bank-date-group,
+.bank-dark .bank-web-footer { border-color: #343c47; }
+
+/* Refined, high-contrast dark appearance across the complete banking app. */
+.bank-native.bank-dark {
+  --bank-ink: #f0f1f3;
+  --bank-charcoal: #403b37;
+  --bank-secondary: #b8bec7;
+  --bank-canvas: #0b0c0e;
+  --bank-green: #9bc779;
+  background: #0b0c0e;
+  color: #f0f1f3;
+}
+.bank-dark .bank-stage,
+.bank-dark .bank-phone,
+.bank-dark .bank-phone-scroll,
+.bank-dark .bank-web-layout,
+.bank-dark .bank-web-main {
+  background-color: #0b0c0e;
+}
+.bank-dark .bank-dashboard-hero {
+  color: #f5f6f7;
+  background-image:
+    linear-gradient(180deg, rgba(8, 10, 13, .76) 0%, rgba(8, 10, 13, .83) 58%, rgba(8, 10, 13, .94) 100%),
+    url("/images/mobile/hiker.jpg");
+}
+.bank-dark .bank-native-header,
+.bank-dark .bank-menu-profile,
+.bank-dark .bank-menu-bottom,
+.bank-dark .bank-topbar-cluster,
+.bank-dark .bank-web-topbar,
+.bank-dark .bank-web-subbar {
+  background-color: #211f1d;
+  color: #f0f1f3;
+  border-color: #33302d;
+}
+.bank-dark .bank-account-card,
+.bank-dark .bank-quick-actions > button {
+  background: #403b37;
+  border: 1px solid #58514b;
+  color: #f6f5f3;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, .3);
+}
+.bank-dark .bank-account-card:hover,
+.bank-dark .bank-quick-actions > button:hover {
+  background: #4b443e;
+}
+.bank-dark .bank-account-name,
+.bank-dark .bank-account-balance,
+.bank-dark .bank-account-number,
+.bank-dark .bank-account-available,
+.bank-dark .bank-quick-actions svg {
+  color: #f4f3f1;
+}
+.bank-dark .bank-transactions-panel,
+.bank-dark .bank-history-list,
+.bank-dark .bank-sheet,
+.bank-dark .bank-web-panel,
+.bank-dark .bank-search-tools > div,
+.bank-dark .bank-overview-content > .bank-web-panel,
+.bank-dark .bank-detail-hero,
+.bank-dark .bank-details-view,
+.bank-dark .bank-card-control-box,
+.bank-dark .bank-web-widget-block {
+  background-color: #1b1c1e;
+  color: #f1f2f4;
+  border-color: #303236;
+}
+.bank-dark .bank-sheet-heading h2,
+.bank-dark .bank-section-heading h2,
+.bank-dark .bank-web-panel-head h3,
+.bank-dark .bank-control-group > h3,
+.bank-dark .bank-transaction-name,
+.bank-dark .bank-account-name,
+.bank-dark .bank-date-group h2,
+.bank-dark .bank-greeting h1,
+.bank-dark .bank-menu-profile strong,
+.bank-dark .bank-detail-action > span,
+.bank-dark .bank-empty-state h2,
+.bank-dark .bank-reports-heading,
+.bank-dark .bank-tax-item strong,
+.bank-dark .bank-travel-item strong,
+.bank-dark .bank-goal strong,
+.bank-dark .bank-charity strong {
+  color: #f2f3f4;
+}
+.bank-dark .bank-transaction,
+.bank-dark .bank-transaction-amount,
+.bank-dark .bank-transaction-meta,
+.bank-dark .bank-transaction-note,
+.bank-dark .bank-account-information,
+.bank-dark .bank-form-intro,
+.bank-dark .bank-empty-state p,
+.bank-dark .bank-section-heading p,
+.bank-dark .bank-web-account-sub,
+.bank-dark .bank-web-account-foot,
+.bank-dark .bank-web-kicker,
+.bank-dark .bank-detail-meta,
+.bank-dark .bank-similar-transactions,
+.bank-dark .bank-menu-label,
+.bank-dark .bank-menu-tools,
+.bank-dark .bank-field-help,
+.bank-dark .bank-control-text small,
+.bank-dark .bank-notif-body,
+.bank-dark .bank-sched-meta,
+.bank-dark .bank-sched-memo {
+  color: #c1c6cd;
+}
+.bank-dark .bank-transaction {
+  border-bottom-color: #34363a;
+}
+.bank-dark .bank-transaction:hover,
+.bank-dark .bank-notif-item:hover,
+.bank-dark .bank-web-primary-nav > button:hover,
+.bank-dark .bank-web-type-nav > a:hover {
+  background-color: #26282b;
+}
+.bank-dark .bank-see-more {
+  background: #111213;
+  border: 1px solid #343638;
+  color: #f0bd4e;
+}
+.bank-dark .bank-see-more:hover {
+  background: #242322;
+  color: #ffd16a;
+}
+.bank-dark .bank-credit,
+.bank-dark .bank-success-amount {
+  color: #a5d17d !important;
+}
+.bank-dark .bank-web-sidebar,
+.bank-dark .bank-web-sidebar-footer,
+.bank-dark .bank-web-footer,
+.bank-dark .bank-web-fdic {
+  background-color: #151618;
+  border-color: #303236;
+  color: #dfe2e6;
+}
+.bank-dark .bank-web-sidebar .bank-web-user-btn strong,
+.bank-dark .bank-web-primary-nav > button,
+.bank-dark .bank-web-type-nav > a,
+.bank-dark .bank-web-fdic span,
+.bank-dark .bank-web-routing-pill {
+  color: #e5e7ea;
+}
+.bank-dark .bank-web-primary-nav > button.active,
+.bank-dark .bank-web-type-nav > a.active {
+  background: #292d31;
+  color: #fff;
+}
+.bank-dark .bank-web-footer,
+.bank-dark .bank-web-routing-pill,
+.bank-dark .bank-web-topbar-actions .bank-web-ghost-btn {
+  border-color: #34363a;
+}
+.bank-dark .bank-web-meter,
+.bank-dark .bank-web-meter-track {
+  background-color: #292c30;
+}
+.bank-dark .bank-web-meter-labels {
+  color: #d7dbe0;
+}
+.bank-dark .bank-notice,
+.bank-dark .bank-control-group,
+.bank-dark .bank-form,
+.bank-dark .bank-action-form,
+.bank-dark .bank-report-row,
+.bank-dark .bank-reward-row,
+.bank-dark .bank-give-history,
+.bank-dark .bank-tier,
+.bank-dark .bank-tier-body,
+.bank-dark .bank-tier-head,
+.bank-dark .bank-similar-list,
+.bank-dark .bank-locator-group,
+.bank-dark .bank-account-information,
+.bank-dark .bank-card-toggles,
+.bank-dark .bank-card-control-box {
+  border-color: #34363a;
+}
+.bank-dark .bank-primary-button,
+.bank-dark .bank-send-button {
+  background: #557542;
+  border-color: #77985f;
+  color: #fff;
+}
+.bank-dark .bank-secondary-button,
+.bank-dark .bank-chip,
+.bank-dark .bank-mini-btn,
+.bank-dark .bank-view-all,
+.bank-dark .bank-web-ghost-btn,
+.bank-dark .bank-web-snapshot-actions > button,
+.bank-dark .bank-zelle-tab {
+  background: #292b2e;
+  border-color: #46494e;
+  color: #f0f1f3;
+}
+.bank-dark .bank-secondary-button:hover,
+.bank-dark .bank-chip:hover,
+.bank-dark .bank-mini-btn:hover,
+.bank-dark .bank-web-ghost-btn:hover {
+  background: #36393d;
+}
+.bank-dark input,
+.bank-dark select,
+.bank-dark textarea,
+.bank-dark .bank-amount-field {
+  background-color: #141517;
+  border-color: #4a4d52;
+  color: #f2f3f4;
+}
+.bank-dark .bank-amount-field input {
+  background: transparent;
+  color: #f2f3f4;
+}
+.bank-dark input::placeholder,
+.bank-dark textarea::placeholder {
+  color: #a0a6ad;
+}
+.bank-dark .bank-segment,
+.bank-dark .bank-seg-wrap,
+.bank-dark .bank-zelle-tabs,
+.bank-dark .bank-web-acct-pills {
+  background: #25272a;
+  border-color: #3b3e42;
+}
+.bank-dark .bank-segment > button,
+.bank-dark .bank-zelle-tab {
+  color: #d5d8dc;
+}
+.bank-dark .bank-segment > button.is-active,
+.bank-dark .bank-zelle-tab.is-active,
+.bank-dark .bank-web-acct-pills > button.is-active {
+  background: #4f6c3e;
+  color: #fff;
+}
+.bank-dark .bank-pending-pill,
+.bank-dark .bank-cancelled-pill,
+.bank-dark .bank-card-status,
+.bank-dark .bank-web-frozen-badge {
+  background: #303338;
+  border-color: #484b50;
+  color: #e0e3e7;
+}
+.bank-dark .bank-switch-pill { background: #3a3d41; }
+.bank-dark .bank-switch-pill.is-on { background: #628447; }
+.bank-dark .bank-switch-pill > span { background: #f2f3f4; }
+.bank-dark .bank-icon-button { color: #e2e5e9; }
+.bank-dark .bank-icon-button:hover { background: #303236; }
+.bank-dark .bank-text-button,
+.bank-dark .bank-web-footer-links a,
+.bank-dark .bank-passcode-help { color: #f0c45d; }
+.bank-dark hr,
+.bank-dark .bank-date-group,
+.bank-dark .bank-control-group,
+.bank-dark .bank-detail-action,
+.bank-dark .bank-history-list,
+.bank-dark .bank-transaction-list { border-color: #34363a; }
+
+/* Mobile dashboard feature cards inspired by the reference layout. */
+.bank-dashboard-promo {
+  overflow: hidden;
+  margin: 0 0 16px;
+  border: 1px solid #e1e4e8;
+  border-radius: 16px;
+  background: #fff;
+  color: #17212a;
+  box-shadow: 0 5px 18px rgba(12, 24, 35, .08);
+}
+.bank-switchkit-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+.bank-dashboard-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.bank-dashboard-card-heading h2 {
+  color: #2b3943;
+  font-size: 17px;
+  font-weight: 600;
+}
+.bank-dashboard-promo .bank-icon-button {
+  color: #73808a;
+}
+.bank-switchkit-card h3,
+.bank-bulletin-copy h3 {
+  color: #26343d;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.bank-switchkit-card > p,
+.bank-bulletin-copy p {
+  color: #52616b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.bank-dashboard-promo-button {
+  min-height: 44px;
+  padding: 9px 16px;
+  border: 1px solid #d5d9dd;
+  border-radius: 999px;
+  background: transparent;
+  color: #26343d;
+  font: inherit;
+  font-weight: 700;
+}
+.bank-dashboard-promo-button:hover { background: #f2f4f5; }
+.bank-dashboard-card-footnote {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #697780;
+  font-size: 11px;
+  font-weight: 600;
+}
+.bank-dashboard-card-footnote svg { color: #3c8cdb; }
+.bank-bulletin-card .bank-dashboard-card-heading { padding: 16px 18px 10px; }
+.bank-bulletin-image {
+  display: block;
+  width: 100%;
+  max-height: 250px;
+  aspect-ratio: 1.8 / 1;
+  object-fit: cover;
+  object-position: center 48%;
+}
+.bank-bulletin-copy {
+  display: grid;
+  gap: 7px;
+  padding: 14px 18px 18px;
+}
+.bank-dark .bank-dashboard-promo {
+  background: #1b1c1e;
+  border-color: #303236;
+  color: #f1f2f4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
+}
+.bank-dark .bank-dashboard-card-heading h2,
+.bank-dark .bank-switchkit-card h3,
+.bank-dark .bank-bulletin-copy h3 { color: #f1f2f4; }
+.bank-dark .bank-switchkit-card > p,
+.bank-dark .bank-bulletin-copy p,
+.bank-dark .bank-dashboard-card-footnote { color: #c1c6cd; }
+.bank-dark .bank-dashboard-promo .bank-icon-button { color: #dce1e6; }
+.bank-dark .bank-dashboard-promo-button {
+  border-color: #484b50;
+  background: #1b1c1e;
+  color: #f1c35c;
+}
+.bank-dark .bank-dashboard-promo-button:hover { background: #292a2c; }
+.bank-overview-content { margin-top: 0; }
+.bank-quick-actions {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 20%;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+.bank-quick-actions::-webkit-scrollbar { display: none; }
+.bank-quick-actions > button { scroll-snap-align: start; }
+@media (min-width: 520px) and (max-width: 767px) {
+  .bank-quick-actions { grid-auto-columns: 21%; }
+}

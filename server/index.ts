@@ -1528,6 +1528,99 @@ app.patch("/api/cards/:id/status", async (req, res) => {
   return res.json({ ok: true, active: Boolean(rows[0].active) });
 });
 
+function externalAccountDto(row: any) {
+  return {
+    id: String(row.id), name: String(row.account_name), bankName: String(row.bank_name),
+    accountType: String(row.account_type), type: "bank" as const,
+    maskedAccount: `••${String(row.masked_account_number).slice(-4)}`,
+    maskedRoutingNumber: `•••••${String(row.masked_routing_number).slice(-4)}`,
+    balance: Number(row.balance_cents) / 100,
+    asOf: dateOnly(row.created_at), logoColor: "#315f52",
+  };
+}
+
+function isValidAbaRoutingNumber(value: string) {
+  if (!/^\d{9}$/.test(value)) return false;
+  const digits = [...value].map(Number);
+  return (3 * (digits[0] + digits[3] + digits[6]) + 7 * (digits[1] + digits[4] + digits[7]) + digits[2] + digits[5] + digits[8]) % 10 === 0;
+}
+
+app.get("/api/customer/external-accounts", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "External-account linking requires a customer account." });
+  const rows = await staffSql`SELECT id, bank_name, account_name, account_type, masked_account_number, masked_routing_number, balance_cents, created_at FROM customer_external_accounts WHERE user_id = ${user.userId} ORDER BY created_at DESC`;
+  return res.json({ accounts: rows.map(externalAccountDto) });
+});
+
+app.post("/api/customer/external-accounts", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "External-account linking requires a customer account." });
+  const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 60) : "";
+  const bankName = typeof req.body?.bankName === "string" ? req.body.bankName.trim().slice(0, 80) : "";
+  const accountType = req.body?.accountType;
+  const accountNumber = typeof req.body?.accountNumber === "string" ? req.body.accountNumber.replace(/\D/g, "") : "";
+  const routingNumber = typeof req.body?.routingNumber === "string" ? req.body.routingNumber.replace(/\D/g, "") : "";
+  const openingBalance = Number(req.body?.openingBalance);
+  if (!name || !bankName || !["checking", "savings"].includes(accountType) || accountNumber.length < 4 || accountNumber.length > 17 || !isValidAbaRoutingNumber(routingNumber) || !Number.isFinite(openingBalance) || openingBalance < 0 || openingBalance > 10000000) {
+    return res.status(400).json({ error: "Enter a bank name, account nickname, valid checking or savings account number and routing number, and a non-negative opening balance." });
+  }
+  // Do not persist the full account or routing number. Only masked forms and a simulated balance are kept.
+  const id = `ext-${randomUUID()}`;
+  const rows = await staffSql`INSERT INTO customer_external_accounts (id, user_id, bank_name, account_name, account_type, masked_account_number, masked_routing_number, balance_cents) VALUES (${id}, ${user.userId}, ${bankName}, ${name}, ${accountType}, ${accountNumber.slice(-4)}, ${routingNumber.slice(-4)}, ${Math.round(openingBalance * 100)}) RETURNING id, bank_name, account_name, account_type, masked_account_number, masked_routing_number, balance_cents, created_at`;
+  return res.status(201).json({ account: externalAccountDto(rows[0]) });
+});
+
+app.delete("/api/customer/external-accounts/:id", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "External-account linking requires a customer account." });
+  const rows = await staffSql`DELETE FROM customer_external_accounts WHERE id = ${String(req.params.id)} AND user_id = ${user.userId} RETURNING id`;
+  if (!rows.length) return res.status(404).json({ error: "Linked account not found." });
+  return res.json({ ok: true });
+});
+
+app.post("/api/customer/external-transfers", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "External-account transfers require a customer account." });
+  const externalId = String(req.body?.externalAccountId || "");
+  const internalId = String(req.body?.internalAccountId || "");
+  const direction = req.body?.direction;
+  const cents = Math.round(Number(req.body?.amount) * 100);
+  const memo = typeof req.body?.memo === "string" ? req.body.memo.trim().slice(0, 120) : "";
+  if (!externalId || !internalId || !["into_bravera", "out_of_bravera"].includes(direction) || !Number.isSafeInteger(cents) || cents < 100 || cents > 5000000) {
+    return res.status(400).json({ error: "Choose linked accounts and a transfer amount from $1.00 to $50,000." });
+  }
+  const result = await staffSql.begin(async (tx) => {
+    const extRows = await tx`SELECT id, bank_name, account_name, account_type, masked_account_number, masked_routing_number, balance_cents, created_at FROM customer_external_accounts WHERE id = ${externalId} AND user_id = ${user.userId} FOR UPDATE`;
+    const intRows = await tx`SELECT a.id, a.name, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${internalId} AND a.user_id = ${user.userId} AND a.account_kind = 'deposit' FOR UPDATE OF a`;
+    if (!extRows.length || !intRows.length) return { error: "not_found" as const };
+    const ext = extRows[0];
+    const internal = intRows[0];
+    const externalBalance = Number(ext.balance_cents);
+    const internalBalance = Number(internal.balance_cents) + Number(internal.adjustment_cents);
+    if (Boolean(internal.is_locked) || (direction === "out_of_bravera" && !Boolean(internal.can_spend))) return { error: "locked" as const };
+    if (direction === "into_bravera" && externalBalance < cents) return { error: "insufficient_external" as const };
+    if (direction === "out_of_bravera" && internalBalance < cents) return { error: "insufficient_internal" as const };
+    const signedInternalCents = direction === "into_bravera" ? cents : -cents;
+    const signedExternalCents = -signedInternalCents;
+    await tx`UPDATE customer_external_accounts SET balance_cents = balance_cents + ${signedExternalCents} WHERE id = ${externalId}`;
+    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${internalId}, ${signedInternalCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${signedInternalCents}, updated_at = now()`;
+    const transactionName = direction === "into_bravera" ? `TRANSFER FROM ${String(ext.bank_name).toUpperCase()}` : `TRANSFER TO ${String(ext.bank_name).toUpperCase()}`;
+    const description = `${direction === "into_bravera" ? "SIMULATED EXTERNAL TRANSFER IN" : "SIMULATED EXTERNAL TRANSFER OUT"} • ${String(ext.account_name)}${memo ? ` • ${memo}` : ""}`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference) VALUES (${`txn-${randomUUID()}`}, ${user.userId}, ${internalId}, ${transactionName}, ${signedInternalCents}, CURRENT_DATE, ${description}, 'Transfer', 'Posted', 'Simulated external transfer', ${`EXT-${randomUUID()}`})`;
+    const updated = await tx`SELECT id, bank_name, account_name, account_type, masked_account_number, masked_routing_number, balance_cents, created_at FROM customer_external_accounts WHERE id = ${externalId}`;
+    return { account: externalAccountDto(updated[0]) };
+  });
+  if ("error" in result) {
+    const message = result.error === "not_found" ? "Choose one of your linked accounts and one of your Bravera deposit accounts." : result.error === "locked" ? "This Bravera account is locked or cannot make transfers." : result.error === "insufficient_external" ? "The linked account does not have enough simulated balance." : "The Bravera account does not have enough available funds.";
+    return res.status(result.error === "not_found" ? 404 : result.error === "locked" ? 403 : 400).json({ error: message });
+  }
+  return res.json({ ok: true, account: result.account });
+});
+
 app.get("/api/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
