@@ -34,7 +34,6 @@ import {
   Link as LinkIcon,
   LayoutDashboard,
   LockKeyhole,
-  Lock,
   MapPin,
   Menu,
   MoreHorizontal,
@@ -1996,19 +1995,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 <strong>{profileFullName}</strong>
                 <ChevronDown size={18} />
               </div>
-              <button
-                onClick={() => {
-                  closeSheet();
-                  lockNow();
-                }}
-              >
-                <LockKeyhole size={18} />
-                Lock session
-              </button>
-              <button onClick={() => { closeSheet(); lockNow(); }}>
-                <Lock size={18} />
-                Lock now
-              </button>
               <BankNotice>
                 Mobile banking for your Bravera accounts.
               </BankNotice>
