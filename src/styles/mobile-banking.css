@@ -4935,3 +4935,15 @@ input[type="range"] {
   .bank-dark .bank-menu-bottom { margin-top: auto; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
   .bank-dark .bank-menu-user-footer { min-height: 64px; align-items: center; padding: 6px 10px; border-top: 1px solid #303236; border-bottom: 0; }
 }
+.bank-dark .bank-menu-primary > button.is-active {
+  min-height: 52px;
+  border-left: 4px solid #edb640;
+  border-radius: 0;
+  background: #393021;
+  color: #f4f1eb;
+  font-weight: 600;
+}
+@media (max-width: 767px) {
+  .bank-dark .bank-menu-primary > button { min-height: 48px; padding-top: 9px; padding-bottom: 9px; }
+  .bank-dark .bank-menu-primary > button.is-active { min-height: 52px; }
+}

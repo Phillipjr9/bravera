@@ -6,11 +6,10 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
   BellRing,
-  BriefcaseBusiness,
   Banknote,
   BarChart3,
   CalendarClock,
@@ -29,7 +28,6 @@ import {
   FileText,
   FileSpreadsheet,
   Flag,
-  House,
   Landmark,
   Link as LinkIcon,
   LayoutDashboard,
@@ -138,16 +136,6 @@ import "../styles/mobile-banking.css";
 export { DASHBOARD_TYPES };
 export type { DashboardType };
 
-const ACCOUNT_ICONS = {
-  "business-checking": BriefcaseBusiness,
-  "business-savings": PiggyBank,
-  checking: Wallet,
-  savings: PiggyBank,
-  loans: Landmark,
-  mortgages: House,
-  "credit-cards": CreditCard,
-  "private-banking": ShieldCheck,
-};
 const EMPTY_LEDGER = {
   adjustments: {} as Record<string, number>,
   transactions: [] as Transaction[],
@@ -1863,141 +1851,25 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 </span>
               </div>
             </div>
-            <button
-              className="bank-menu-home"
-              onClick={() => {
-                closeSheet();
-                go("home");
-              }}
-            >
-              <LayoutDashboard size={19} />
-              Dashboard
-            </button>
-            <p className="bank-menu-label">BANKING</p>
             <nav className="bank-menu-primary" aria-label="Banking navigation">
-              <button onClick={() => { closeSheet(); go("home"); }}><LayoutDashboard size={19} />Dashboard</button>
-              <button onClick={() => { closeSheet(); go("accounts"); }}><Wallet size={19} />Accounts</button>
+              <button className="is-active" aria-current="page" onClick={() => { closeSheet(); go("home"); }}><LayoutDashboard size={19} />Dashboard</button>
               <button onClick={() => setSheet("message")}><MessageSquarePlus size={19} />Messages</button>
+              <button onClick={() => { closeSheet(); go("accounts"); }}><Wallet size={19} />Accounts</button>
               <button onClick={() => setSheet("transfer")}><Repeat2 size={19} />Transfers</button>
               <button onClick={() => setSheet("deposit")}><Download size={19} />Deposit checks</button>
               <button onClick={() => setSheet("billpay")}><Banknote size={19} />Bill pay</button>
               <button onClick={() => setSheet("zelle")}><CircleDollarSign size={19} />Send money with Zelle®</button>
               <button onClick={() => setSheet("give")}><PiggyBank size={19} />Savings Center</button>
               <button onClick={() => setSheet("give")}><Sparkles size={19} />Giving Center</button>
-              <button onClick={() => setSheet("switchkit")}><Repeat2 size={19} />Switch Kit</button>
+              <button onClick={() => setSheet("switchkit")}><CreditCard size={19} />Switch Kit</button>
               <button onClick={() => setSheet("locations")}><ShieldAlertIcon size={19} />Support</button>
             </nav>
-            <p className="bank-menu-label bank-menu-secondary-label">ACCOUNT TYPES</p>
-            <nav className="bank-menu-secondary-nav" aria-label="Account type dashboards">
-              {availableDashboardTypes.map((group) => {
-                const Icon = ACCOUNT_ICONS[group];
-                return (
-                  <Link
-                    key={group}
-                    to={`/dashboards/${group}`}
-                    onClick={closeSheet}
-                    className={group === type ? "is-active" : ""}
-                    aria-current={group === type ? "page" : undefined}
-                  >
-                    <Icon size={19} />
-                    <span>{ACCOUNT_LABELS[group]}</span>
-                    {group === type && <Check size={17} />}
-                  </Link>
-                );
-              })}
-            </nav>
-            <p className="bank-menu-label bank-menu-tools-label">TOOLS</p>
-            <div className="bank-menu-tools bank-menu-tools-list">
-              <button onClick={() => setSheet("zelle")}><Send size={18} />Send money with Zelle&reg;</button>
-
-              <button onClick={() => setSheet("cards")}>
-                <CreditCard size={18} />
-                Card controls
-              </button>
-              <button onClick={() => setSheet("statements")}>
-                <FileSpreadsheet size={18} />
-                Statements
-              </button>
-              <button onClick={() => setSheet("scheduled")}>
-                <CalendarClock size={18} />
-                Scheduled &amp; recurring
-                {scheduled.length > 0 && <span className="bank-menu-count">{scheduled.length}</span>}
-              </button>
-              <button onClick={() => setSheet("billpay")}>
-                <Banknote size={18} />
-                Bill pay
-                {billPayments.filter((b) => b.status === "Scheduled").length > 0 && (
-                  <span className="bank-menu-count">{billPayments.filter((b) => b.status === "Scheduled").length}</span>
-                )}
-              </button>
-              <button onClick={() => setSheet("wires")}>
-                <LinkIcon size={18} />
-                Wire transfer
-                {wires.filter((w) => w.status === "pending_callback").length > 0 && (
-                  <span className="bank-menu-count">{wires.filter((w) => w.status === "pending_callback").length}</span>
-                )}
-              </button>
-              <button onClick={() => setSheet("estatements")}>
-                <FileText size={18} />
-                eStatements
-                {estmtEnrollment.accountIds.length > 0 && <span className="bank-menu-count">{estmtEnrollment.accountIds.length}</span>}
-              </button>
-              <button onClick={() => setSheet("reports")}>
-                <BarChart3 size={18} />
-                Reports &amp; export
-              </button>
-              <button onClick={() => setSheet("give")}>
-                <Sparkles size={18} />
-                Giving &amp; Savings Center
-              </button>
-              <button onClick={() => setSheet("switchkit")}>
-                <Repeat2 size={18} />
-                Switch Kit
-                {(depositSwitch?.status === "submitted" ? 1 : 0) + switchBills.length > 0 && (
-                  <span className="bank-menu-count">
-                    {(depositSwitch?.status === "submitted" ? 1 : 0) + switchBills.length}
-                  </span>
-                )}
-              </button>
-              <button onClick={() => setSheet("linked")}>
-                <Landmark size={18} />
-                Linked institutions
-                {institutions.length > 0 && <span className="bank-menu-count">{institutions.length}</span>}
-              </button>
-              <button onClick={() => setSheet("taxdocs")}>
-                <FileText size={18} />
-                Tax documents
-              </button>
-              <button onClick={() => setSheet("idtheft")}>
-                <ShieldAlertIcon size={18} />
-                ID Theft Smart
-              </button>
-              <button onClick={() => setSheet("stop-payments")}>
-                <ScanLine size={18} />
-                Stop payment
-              </button>
-              <button onClick={() => setSheet("overdraft")}>
-                <Banknote size={18} />
-                Overdraft coverage
-              </button>
-              <button onClick={() => setSheet("locations")}>
-                <MapPin size={18} />
-                Branch &amp; ATM locator
-              </button>
-              <button onClick={() => setSheet("settings")}>
-                <Settings size={18} />
-                Settings
-              </button>
-            </div>
             <div className="bank-menu-bottom">
               <div className="bank-menu-user-footer">
                 <ProfileAvatar photo={profilePhoto} name={profileFullName} />
                 <strong>{profileFullName}</strong>
                 <ChevronDown size={18} />
               </div>
-              <BankNotice>
-                Mobile banking for your Bravera accounts.
-              </BankNotice>
             </div>
           </NativeSheet>
         )}
