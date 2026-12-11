@@ -1,5 +1,6 @@
 export const DASHBOARD_TYPES = [
-  "business",
+  "business-checking",
+  "business-savings",
   "checking",
   "savings",
   "loans",
@@ -240,7 +241,8 @@ export const BRAVERA_ROUTING = "091310615";
 export const DAILY_MOBILE_DEPOSIT_LIMIT = 5000;
 
 export const ACCOUNT_LABELS: Record<DashboardType, string> = {
-  business: "Business",
+  "business-checking": "Business Checking",
+  "business-savings": "Business Savings",
   checking: "Checking",
   savings: "Savings",
   loans: "Loans",
@@ -352,7 +354,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "business",
-    type: "business",
+    type: "business-checking",
     kind: "deposit",
     name: "Business Checking",
     number: "6620",
@@ -368,7 +370,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "business-savings",
-    type: "business",
+    type: "business-savings",
     kind: "deposit",
     name: "Business Savings",
     number: "1187",
@@ -382,7 +384,7 @@ export const ACCOUNTS: Account[] = [
   },
   {
     id: "business-credit",
-    type: "business",
+    type: "credit-cards",
     kind: "credit",
     name: "Line of Credit",
     number: "3305",
@@ -560,10 +562,11 @@ export const ACCOUNT_BY_ID = Object.fromEntries(
 export const ACCOUNT_GROUPS: Record<DashboardType, string[]> = {
   checking: ["checking", "savings", "rewards-card"],
   savings: ["savings", "high-yield", "vacation"],
-  business: ["business", "business-savings", "business-credit"],
+  "business-checking": ["business"],
+  "business-savings": ["business-savings"],
   loans: ["auto-loan", "personal-loan", "heloc"],
   mortgages: ["mortgage", "escrow", "heloc"],
-  "credit-cards": ["rewards-card", "business-card", "checking"],
+  "credit-cards": ["rewards-card", "business-card", "business-credit"],
   "private-banking": ["private-checking", "portfolio", "trust"],
 };
 
@@ -1091,6 +1094,7 @@ export const MOBILE_ASSETS = {
   background: "/images/mobile/hiker.jpg",
   landscapeBackground: "/images/mobile/hiker-landscape.jpg",
   logo: "/images/mobile/logo-light.png",
+  logoWhite: "/images/mobile/logo.png",
   menuLogo: "/images/mobile/menu-logo.png",
   sidebarLogo: "/images/mobile/trimmed-menu-logo.png",
   avatar: "/images/mobile/michael.jpg",

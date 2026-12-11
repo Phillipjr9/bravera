@@ -10,7 +10,6 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
   BellRing,
-  ArrowUpRight,
   BriefcaseBusiness,
   Banknote,
   BarChart3,
@@ -68,8 +67,6 @@ import {
   DEFAULT_INSTITUTIONS,
   DEFAULT_STOP_PAYMENTS,
   DEFAULT_TAX_DOCS,
-  DEFAULT_ZELLE_ENROLLMENT,
-  CARDS,
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
   addDays,
@@ -95,10 +92,10 @@ import {
   type SavingsGoal,
   type StopPayment,
   type TaxDoc,
-  type ZelleEnrollment,
-  type ZelleRequest,
 } from "../data/mobileBanking";
 import { CardManagement } from "../components/banking/CardManagement";
+import { ProfileAvatar } from "../components/banking/ProfileAvatar";
+import { BankLoading } from "../components/BankLoading";
 import { SettingsPanel } from "../components/banking/SettingsPanel";
 import {
   AccountSummary,
@@ -115,10 +112,7 @@ import {
   type ActionKind,
   type BankingOperation,
 } from "../components/banking/ActionSheet";
-import {
-  ZelleSheet,
-  type ZelleSendPayload,
-} from "../components/banking/ZelleSheet";
+import { ZelleSheet } from "../components/banking/ZelleSheet";
 import { DesktopDashboard } from "../components/banking/DesktopDashboard";
 import { PasscodeGate } from "../components/banking/PasscodeGate";
 import {
@@ -133,7 +127,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetCustomerCards, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -142,7 +136,8 @@ export { DASHBOARD_TYPES };
 export type { DashboardType };
 
 const ACCOUNT_ICONS = {
-  business: BriefcaseBusiness,
+  "business-checking": BriefcaseBusiness,
+  "business-savings": PiggyBank,
   checking: Wallet,
   savings: PiggyBank,
   loans: Landmark,
@@ -296,7 +291,6 @@ function TransactionDetails({
   onAttachment,
   flagged,
   onToggleFlag,
-  onCancelZelle,
   onOpenSheet,
   embedded = false,
   notify,
@@ -311,7 +305,6 @@ function TransactionDetails({
   onAttachment: (value?: Attachment) => void;
   flagged: boolean;
   onToggleFlag: () => void;
-  onCancelZelle?: () => void;
   onOpenSheet?: (s: "checkimages" | "stop-payments") => void;
   embedded?: boolean;
   notify: (message: string) => void;
@@ -343,7 +336,7 @@ function TransactionDetails({
     const reader = new FileReader();
     reader.onload = () => {
       onAttachment({ name: file.name, url: String(reader.result) });
-      notify("Image attached in this preview. Nothing was uploaded.");
+      notify("Image attached in this app only. Nothing was uploaded.");
     };
     reader.onerror = () =>
       notify("That image could not be read. Please try another.");
@@ -477,18 +470,6 @@ function TransactionDetails({
             </figcaption>
           </figure>
         )}
-        {transaction.cancellableZelle &&
-          transaction.status === "Pending" &&
-          onCancelZelle && (
-            <button
-              className="bank-detail-action bank-detail-action-danger"
-              onClick={onCancelZelle}
-            >
-              <XCircle size={22} strokeWidth={1.6} />
-              <span>Cancel This Payment</span>
-              <ChevronRight size={17} />
-            </button>
-          )}
         <button
           className="bank-detail-action"
           onClick={() => {
@@ -518,7 +499,7 @@ function TransactionDetails({
           </div>
         ) : (
           <p className="bank-no-similar">
-            No other sample transactions at this merchant.
+            No additional merchant activity is available.
           </p>
         )}
         <dl className="bank-detail-meta">
@@ -550,7 +531,7 @@ function TransactionDetails({
           <p>{transaction.description}</p>
         </div>
         <BankNotice>
-          Notes stay on this device. Attached images stay in this preview until
+          Notes stay on this device. Attached images stay in this app until
           refresh.
         </BankNotice>
       </section>
@@ -574,7 +555,7 @@ function useIsDesktop() {
   return isDesktop;
 }
 
-export function DashboardPage({ type }: { type: DashboardType }) {
+export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { type: DashboardType; onSignOut: () => void; signingOut: boolean; signOutError?: string }) {
   const isDesktop = useIsDesktop();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -591,13 +572,24 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
-  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) { if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); else setAccountsLoadFailed(true); setAccountsLoaded(true); } }); return () => { cancelled = true; }; }, []);
+  const [remoteCards, setRemoteCards] = useState<ApiCustomerCard[]>([]);
+  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) { if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, type: a.type === "business" ? "business-checking" : a.type, routingNumber: "084009519" }))); else setAccountsLoadFailed(true); setAccountsLoaded(true); } }); return () => { cancelled = true; }; }, []);
+  useEffect(() => { let cancelled = false; void apiGetCustomerCards().then((result) => { if (!cancelled && result) setRemoteCards(result.cards); }); return () => { cancelled = true; }; }, []);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
-  const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
-  const visibleAccountIds = accountIds.length ? accountIds : accountsLoaded ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
-  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
+  const availableDashboardTypes = accountsLoaded
+    ? DASHBOARD_TYPES.filter((dashboardType) => remoteAccounts.some((item) => item.type === dashboardType))
+    : [type];
+  const visibleAccountIds = accountsLoaded
+    ? remoteAccounts.filter((item) => item.type === type).map((item) => item.id)
+    : ACCOUNT_GROUPS[type];
+  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || remoteAccounts[0] || ACCOUNTS[0];
+  useEffect(() => {
+    if (!accountsLoaded || !remoteAccounts.length || availableDashboardTypes.includes(type)) return;
+    const nextType = availableDashboardTypes[0];
+    if (nextType) navigate(`/dashboards/${nextType}`, { replace: true });
+  }, [accountsLoaded, availableDashboardTypes, navigate, remoteAccounts.length, type]);
   const [ledger, setLedger] = useLocalStore(
     "bravera-mobile-ledger",
     EMPTY_LEDGER,
@@ -672,18 +664,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const [sessionLocked, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
   );
-  const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
-    "bravera-mobile-zelle-enroll",
-    DEFAULT_ZELLE_ENROLLMENT,
-  );
-  const [zelleRequests, setZelleRequests] = useLocalStore<ZelleRequest[]>(
-    "bravera-mobile-zelle-reqs",
-    [],
-  );
   const [firstName, setFirstName] = useLocalStore(
     "bravera-mobile-name",
     authSession.user?.first || "Customer",
   );
+  const [profilePhoto, setProfilePhoto] = useLocalStore<string | null>("bravera-mobile-profile-photo", null);
+  const profileFullName = [firstName, authSession.user?.last].filter(Boolean).join(" ") || firstName;
   const [hideBalances, setHideBalances] = useLocalStore(
     "bravera-mobile-hidden",
     false,
@@ -861,296 +847,44 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
   // - deposit -> external payee: -source
   // - deposit mobile check: +source
-  const recordOperation = (operation: BankingOperation) => {
-    const previousLedger = ledger;
-    const previousScheduled = scheduled;
-    const previousRecentTxIds = recentTxIds;
-    const {
-      kind,
-      sourceId,
-      destinationId,
-      amount,
-      payee,
-      memo,
-      frequency,
-      reference,
-    } = operation;
-    const now = new Date().toISOString().slice(0, 10);
-    const id = `txn-${crypto.randomUUID()}`;
-    const src = accountMap[sourceId];
-    const dest = destinationId ? accountMap[destinationId] : undefined;
-    const freqSuffix = frequency === "Monthly" ? " (MONTHLY)" : frequency === "Weekly" ? " (WEEKLY)" : "";
-    const memoNote = memo ? ` • ${memo}` : "";
-
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      const items: Transaction[] = [];
-      const adjust = (accountId: string, delta: number) => {
-        adjustments[accountId] =
-          Math.round(((adjustments[accountId] || 0) + delta) * 100) / 100;
-      };
-
-      if (kind === "deposit") {
-        adjust(sourceId, amount);
-        items.push({
-          id,
-          accountId: sourceId,
-          name: "MOBILE DEPOSIT",
-          amount,
-          date: now,
-          description: `MOBILE CHECK DEPOSIT • BRAVERA BANK`,
-          category: "Deposit",
-          status: "Posted",
-          method: "Mobile Check Deposit",
-          reference,
-        });
-      } else if (kind === "transfer" && src.kind === "credit" && dest) {
-        // Draw / advance from HELOC or Business LOC into a deposit account
-        adjust(sourceId, amount);
-        adjust(destinationId!, amount);
-        items.push({
-          id,
-          accountId: sourceId,
-          name: `ADVANCE TO ${dest.name.toUpperCase()}`,
-          amount: -amount,
-          date: now,
-          description: `CREDIT LINE DRAW TO ${dest.name.toUpperCase()}${freqSuffix}${memoNote}`,
-          category: "Credit Advance",
-          status: "Posted",
-          method: "Internal Advance",
-          reference,
-        });
-        items.push({
-          id: `${id}-credit`,
-          accountId: destinationId!,
-          name: `DRAW FROM ${src.name.toUpperCase()}`,
-          amount,
-          date: now,
-          description: `CREDIT LINE ADVANCE FROM ${src.name.toUpperCase()}${memoNote}`,
-          category: "Transfer",
-          status: "Posted",
-          method: "Internal Transfer",
-          reference,
-        });
-      } else if (dest && (dest.kind === "credit" || dest.kind === "loan")) {
-        // Paying down a Bravera credit card, loan, mortgage, or LOC
-        adjust(sourceId, -amount);
-        adjust(dest.id, -amount);
-        items.push({
-          id,
-          accountId: sourceId,
-          name: `PAYMENT TO ${dest.name.toUpperCase()}`,
-          amount: -amount,
-          date: now,
-          description: `INTERNAL PAYMENT TO ${dest.name.toUpperCase()} X${dest.number}${freqSuffix}${memoNote}`,
-          category: dest.type === "mortgages" ? "Mortgage Payment" : "Loan Payment",
-          status: "Posted",
-          method: "Internal Payment",
-          reference,
-        });
-        items.push({
-          id: `${id}-credit`,
-          accountId: dest.id,
-          name: `PAYMENT FROM ${src.name.toUpperCase()}`,
-          amount,
-          date: now,
-          description: `PAYMENT RECEIVED FROM ${src.name.toUpperCase()} X${src.number}${memoNote}`,
-          category: dest.type === "mortgages" ? "Mortgage Payment" : "Payment",
-          status: "Posted",
-          method: "Internal Payment",
-          reference,
-        });
-      } else {
-        // Deposit -> deposit transfer OR external bill payment
-        adjust(sourceId, -amount);
-        items.push({
-          id,
-          accountId: sourceId,
-          name:
-            kind === "transfer" && dest
-              ? `TRANSFER TO ${dest.name.toUpperCase()}`
-              : payee || "BILL PAYMENT",
-          amount: -amount,
-          date: now,
-          description:
-            kind === "transfer" && dest
-              ? `INTERNAL TRANSFER TO ${dest.name.toUpperCase()}${freqSuffix}${memoNote}`
-              : `BILL PAYMENT TO ${payee || "PAYEE"}${memoNote}`,
-          category: kind === "transfer" ? "Transfer" : "Bill Pay",
-          status: "Posted",
-          method: kind === "transfer" ? "Internal Transfer" : "ACH Bill Pay",
-          reference,
-        });
-        if (kind === "transfer" && dest) {
-          adjust(dest.id, amount);
-          items.push({
-            id: `${id}-credit`,
-            accountId: dest.id,
-            name: `TRANSFER FROM ${src.name.toUpperCase()}`,
-            amount,
-            date: now,
-            description: `INTERNAL TRANSFER FROM ${src.name.toUpperCase()}${freqSuffix}${memoNote}`,
-            category: "Transfer",
-            status: "Posted",
-            method: "Internal Transfer",
-            reference,
-          });
-        }
-      }
-      return { adjustments, transactions: [...items, ...current.transactions] };
-    });
-    if (frequency === "Monthly" || frequency === "Weekly") {
-      setScheduled((cur) => [
-        {
-          id: `sched-${crypto.randomUUID()}`,
-          kind: kind === "pay" ? "pay" : "transfer",
-          sourceId,
-          destinationId,
-          payee,
-          amount,
-          frequency,
-          startDate: now,
-          memo,
-          reference,
-        },
-        ...cur.filter((s) => s.reference !== reference),
-      ]);
-    }
-    setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-    void apiPostOperation(operation).then((remote) => {
+  const recordOperation = async (operation: BankingOperation) => {
+    try {
+      const remote = await apiPostOperation(operation);
       setLedger(remote.ledger);
-      if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
-    }).catch((error: unknown) => {
-      setLedger(previousLedger);
-      setScheduled(previousScheduled);
-      setRecentTxIds(previousRecentTxIds);
-      setTxGen((value) => value + 1);
-      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
-    });
-  };
-
-  const recordZelleSend = (payload: ZelleSendPayload) => {
-    const now = new Date().toISOString().slice(0, 10);
-    const id = `zelle-${crypto.randomUUID()}`;
-    const memoNote = payload.memo ? ` • ${payload.memo}` : "";
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[payload.sourceId] =
-        Math.round(((adjustments[payload.sourceId] || 0) - payload.amount) * 100) /
-        100;
-      const tx: Transaction = {
-        id,
-        accountId: payload.sourceId,
-        name: `ZELLE TO ${payload.recipientName.toUpperCase()}`,
-        amount: -payload.amount,
-        date: now,
-        description: `ZELLE PAYMENT TO ${payload.recipientName.toUpperCase()} (${payload.recipientHandle})${memoNote}`,
-        category: "Zelle®",
-        status: payload.enrolled ? "Posted" : "Pending",
-        method: "Zelle® P2P",
-        reference: payload.reference,
-        cancellableZelle: !payload.enrolled,
-        zelleRecipient: payload.recipientHandle,
-      };
-      return { adjustments, transactions: [tx, ...current.transactions] };
-    });
-    setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-  };
-
-  const cancelPendingZelle = (txId: string) => {
-    const target = ledger.transactions.find((t) => t.id === txId);
-    if (!target || target.status !== "Pending" || !target.cancellableZelle) {
-      return;
-    }
-    const refundAmount = Math.abs(target.amount);
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[target.accountId] =
-        Math.round(((adjustments[target.accountId] || 0) + refundAmount) * 100) /
-        100;
-      const transactions = current.transactions.map((t) =>
-        t.id === txId
-          ? {
-              ...t,
-              status: "Cancelled" as const,
-              cancellableZelle: false,
-              description: `${t.description} • CANCELLED & REFUNDED`,
-            }
-          : t,
+      setTxGen((generation) => generation + 1);
+      setRecentTxIds(
+        remote.ledger.transactions
+          .filter((transaction) => transaction.reference === operation.reference)
+          .map((transaction) => transaction.id)
+          .slice(0, 10),
       );
-      return { adjustments, transactions };
-    });
-    setToast(`Cancelled pending Zelle® payment (${money(refundAmount)} refunded).`);
+      if (remote.scheduleId) {
+        setScheduled((current) => [
+          {
+            id: remote.scheduleId!,
+            kind: operation.kind === "pay" ? "pay" : "transfer",
+            sourceId: operation.sourceId,
+            destinationId: operation.destinationId,
+            payee: operation.payee,
+            amount: operation.amount,
+            frequency: operation.frequency === "Weekly" ? "Weekly" : "Monthly",
+            startDate: todayIso,
+            memo: operation.memo,
+            reference: operation.reference,
+          },
+          ...current.filter((item) => item.reference !== operation.reference),
+        ]);
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
+      throw error;
+    }
   };
-
-  const createZelleRequest = (
-    req: Omit<ZelleRequest, "id" | "date" | "status">,
-  ) => {
-    const now = new Date().toISOString().slice(0, 10);
-    setZelleRequests((prev) => [
-      {
-        ...req,
-        id: `zreq-${crypto.randomUUID()}`,
-        date: now,
-        status: "Requested",
-      },
-      ...prev,
-    ]);
-  };
-
-  const markZelleRequestPaid = (reqId: string) => {
-    const req = zelleRequests.find((r) => r.id === reqId);
-    if (!req || req.status !== "Requested") return;
-    const now = new Date().toISOString().slice(0, 10);
-    const id = `zelle-in-${crypto.randomUUID()}`;
-    setZelleRequests((prev) =>
-      prev.map((r) => (r.id === reqId ? { ...r, status: "Paid" } : r)),
-    );
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[req.accountId] =
-        Math.round(((adjustments[req.accountId] || 0) + req.amount) * 100) / 100;
-      const tx: Transaction = {
-        id,
-        accountId: req.accountId,
-        name: `ZELLE FROM ${req.contactName.toUpperCase()}`,
-        amount: req.amount,
-        date: now,
-        description: `ZELLE PAYMENT RECEIVED FROM ${req.contactName.toUpperCase()} (${req.handle})${req.memo ? ` • ${req.memo}` : ""}`,
-        category: "Zelle®",
-        status: "Posted",
-        method: "Zelle® P2P",
-        reference: `ZLP-${String(Math.floor(100000 + Math.random() * 900000))}`,
-      };
-      return { adjustments, transactions: [tx, ...current.transactions] };
-    });
-    setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-    setToast(`Received ${money(req.amount)} via Zelle®.`);
-  };
-
-  const cancelZelleRequest = (reqId: string) => {
-    setZelleRequests((prev) =>
-      prev.map((r) => (r.id === reqId ? { ...r, status: "Cancelled" } : r)),
-    );
-    setToast("Zelle® request cancelled.");
-  };
-
-  const zelleTransactions = useMemo(
-    () =>
-      transactions.filter(
-        (t) =>
-          t.category === "Zelle®" ||
-          t.name.toUpperCase().includes("ZELLE"),
-      ),
-    [transactions],
-  );
 
   /* ---- Alerts engine: settings thresholds drive real notifications ---- */
   const notifications = useMemo<BankNotification[]>(() => {
     const out: BankNotification[] = [];
+    if (!accountsLoaded) return out;
     const push = (
       id: string,
       kind: BankNotification["kind"],
@@ -1164,23 +898,22 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     };
 
     if (appSettings.securityAlerts) {
-      for (const card of CARDS) {
+      for (const card of remoteCards.filter((item) => remoteAccounts.some((accountItem) => accountItem.id === item.accountId))) {
         const st = cardPrefs[card.id];
-        if (!st) continue;
-        if (st.reportedLost)
+        if (st?.reportedLost)
           push(`sec-lost-${card.id}`, "security", `${card.label} reported lost`,
             `Card ••${card.last4} was reported lost or stolen and locked. Order a replacement from Card Management.`, todayIso);
-        else if (!st.on)
+        else if (card.active === false || (st && !st.on))
           push(`sec-lock-${card.id}`, "security", `${card.label} turned off`,
             `Card ••${card.last4} is currently off. New purchases and ATM withdrawals are blocked.`, todayIso);
-        else if (st.travelNotices.length)
+        else if (st?.travelNotices.length)
           push(`sec-travel-${card.id}`, "security", `Travel notice active on ••${card.last4}`,
             `${st.travelNotices.length} travel notice${st.travelNotices.length > 1 ? "s" : ""} on this card so it keeps working away from home.`, todayIso);
       }
     }
 
     if (appSettings.paymentReminders) {
-      for (const a of ACCOUNTS) {
+      for (const a of remoteAccounts) {
         if (!a.nextPayment && !a.minimumPayment) continue;
         const bal = balance(a.id);
         if (bal <= 0) continue;
@@ -1191,7 +924,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
 
     if (appSettings.lowBalanceAlert) {
-      for (const a of ACCOUNTS) {
+      for (const a of remoteAccounts) {
         if (a.kind !== "deposit") continue;
         const bal = balance(a.id);
         if (bal < appSettings.lowBalanceThreshold)
@@ -1214,7 +947,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           `${money(t.amount)} from ${t.name.replace(/^ZELLE FROM /i, "")} was deposited to your account.`, t.date);
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
-  }, [appSettings, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso]);
+  }, [appSettings, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso, accountsLoaded, remoteCards, remoteAccounts, accountMap, ledger.adjustments]);
 
   const dismissNotification = (id: string) =>
     setDismissedNotifs((cur) => ({
@@ -1357,8 +1090,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     setAppSettings(DEFAULT_APP_SETTINGS);
     setScheduled([]);
     setReadState({ ids: [], clearedAt: null });
-    setZelleEnrollment(DEFAULT_ZELLE_ENROLLMENT);
-    setZelleRequests([]);
     setFirstName(authSession.user?.first || "Customer");
     setHideBalances(false);
     setAttachments({});
@@ -1368,7 +1099,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       /* Memory-only mode. */
     }
     closeSheet();
-    setToast("Sample accounts and balances have been reset.");
+    setToast("Displayed account data has been reset in this app.");
   };
 
   const matching = (item: Transaction) => {
@@ -1468,13 +1199,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   const toggleCardPref = (cardId: string) => {
     setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId];
+      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId] || DEFAULT_CARD_SETTINGS["debit-checking"];
       return { ...prev, [cardId]: { ...current, on: !current.on } };
     });
   };
   const updateCard = (cardId: string, patch: Partial<CardSettings>) => {
     setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId];
+      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId] || DEFAULT_CARD_SETTINGS["debit-checking"];
       return { ...prev, [cardId]: { ...current, ...patch } };
     });
   };
@@ -1565,14 +1296,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           [tx.id]: !current[tx.id],
         }))
       }
-      onCancelZelle={() => cancelPendingZelle(tx.id)}
       onOpenSheet={(sh) => setSheet(sh)}
       notify={setToast}
     />
   );
 
-  if (!accountsLoaded) return <main className="customer-loading" role="status">Loading your accounts…</main>;
-  if (accountsLoadFailed) return <main className="customer-loading"><p role="alert">We couldn’t load your accounts. Check your connection and try again.</p><button onClick={() => window.location.reload()}>Try again</button></main>;
+  if (!accountsLoaded) return <BankLoading title="Loading your accounts" detail="Retrieving the accounts opened for your profile." />;
+  if (accountsLoadFailed) return <BankLoading title="Accounts unavailable" detail="We couldn’t load your account information. Check your connection and retry." onRetry={() => window.location.reload()} error />;
   if (remoteAccounts.length === 0) {
     return <main className="customer-loading"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
   }
@@ -1594,10 +1324,12 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           type={type}
           view={view}
           accountIds={visibleAccountIds}
+          dashboardTypes={availableDashboardTypes}
           activeAccount={activeAccount}
           onSelectActiveAccount={setActiveAccount}
           account={account}
           firstName={firstName}
+          profilePhoto={profilePhoto}
           hideBalances={hideBalances}
           onToggleHideBalances={() => setHideBalances((v) => !v)}
           balance={balance}
@@ -1628,7 +1360,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           onCopyText={copyText}
           cardPrefs={cardPrefs}
           onToggleCardLock={(cardId) => toggleCardPref(cardId)}
-          zelleEnrollment={zelleEnrollment}
           onGo={go}
           onOpenAccount={openAccount}
           onOpenSheet={(s) => {
@@ -1694,7 +1425,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                       }}
                       aria-label="Open profile"
                     >
-                      <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
+                      <ProfileAvatar photo={profilePhoto} name={profileFullName} />
                     </button>
                   </div>
                   <SectionHeading
@@ -1916,7 +1647,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                   <p className="bank-accounts-intro">
                     Your accounts, in one place.
                   </p>
-                  {DASHBOARD_TYPES.map((group) => (
+                  {availableDashboardTypes.map((group) => (
                     <section key={group}>
                       <h2>{ACCOUNT_LABELS[group]}</h2>
                       {displayAccounts.filter((item) => item.type === group).map(
@@ -1969,21 +1700,27 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           />
         )}
 
+
         {sheet === "zelle" && (
           <ZelleSheet
-            initialAccount={
-              view === "transactions" ? account.id : activeAccount
-            }
+            accounts={displayAccounts.filter((item) => item.kind === "deposit" && item.canSpend !== false)}
+            initialAccount={account.id}
             balance={balance}
-            enrollment={zelleEnrollment}
-            onUpdateEnrollment={setZelleEnrollment}
-            requests={zelleRequests}
-            onCreateRequest={createZelleRequest}
-            onMarkRequestPaid={markZelleRequestPaid}
-            onCancelRequest={cancelZelleRequest}
-            zelleTransactions={zelleTransactions}
-            onSendZelle={recordZelleSend}
-            onCancelPendingZelle={cancelPendingZelle}
+            onSend={async (payment) => {
+              const reference = `ZL-${String(Math.floor(100000 + Math.random() * 900000))}`;
+              const remote = await apiPostOperation({
+                kind: "zelle",
+                sourceId: payment.sourceId,
+                amount: payment.amount,
+                payee: payment.recipient,
+                memo: payment.memo,
+                reference,
+              });
+              setLedger(remote.ledger);
+              setTxGen((generation) => generation + 1);
+              setRecentTxIds(remote.ledger.transactions.filter((transaction) => transaction.reference === reference).map((transaction) => transaction.id).slice(0, 10));
+              return reference;
+            }}
             onClose={closeSheet}
           />
         )}
@@ -1993,7 +1730,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
             <div className="bank-menu-profile">
               <img src={MOBILE_ASSETS.menuLogo} alt="Bravera Bank" />
               <div>
-                <img src={MOBILE_ASSETS.avatar} alt="" />
+                <ProfileAvatar photo={profilePhoto} name={profileFullName} />
                 <span>
                   {firstName}'s accounts<small>Your accounts</small>
                 </span>
@@ -2011,7 +1748,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
             </button>
             <p className="bank-menu-label">ACCOUNT TYPES</p>
             <nav aria-label="Account type dashboards">
-              {DASHBOARD_TYPES.map((group) => {
+              {availableDashboardTypes.map((group) => {
                 const Icon = ACCOUNT_ICONS[group];
                 return (
                   <Link
@@ -2030,10 +1767,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
             </nav>
             <p className="bank-menu-label">TOOLS</p>
             <div className="bank-menu-tools">
-              <button onClick={() => setSheet("zelle")}>
-                <Send size={18} />
-                Send money with Zelle&reg;
-              </button>
+              <button onClick={() => setSheet("zelle")}><Send size={18} />Send money with Zelle&reg;</button>
+
               <button onClick={() => setSheet("cards")}>
                 <CreditCard size={18} />
                 Card controls
@@ -2127,14 +1862,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 <Lock size={18} />
                 Lock now
               </button>
-              <Link to="/admin">
-                <ShieldAlert size={18} />
-                Staff console
-              </Link>
-              <Link to="/">
-                <ArrowUpRight size={18} />
-                Back to website
-              </Link>
               <BankNotice>
                 Mobile banking for your Bravera accounts.
               </BankNotice>
@@ -2155,11 +1882,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 View all accounts
                 <ChevronRight size={18} />
               </button>
-              <button onClick={() => setSheet("zelle")}>
-                <Send size={21} />
-                Send money with Zelle&reg;
-                <ChevronRight size={18} />
-              </button>
+
+              <button onClick={() => setSheet("zelle")}><Send size={21} />Send money with Zelle&reg;<ChevronRight size={18} /></button>
               <button onClick={() => setSheet("cards")}>
                 <CreditCard size={21} />
                 Card controls
@@ -2269,7 +1993,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               </button>
               <button onClick={resetAccounts}>
                 <ArrowLeftRight size={21} />
-                Reset sample data
+                Reset app data
                 <ChevronRight size={18} />
               </button>
             </div>
@@ -2447,12 +2171,15 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
         {sheet === "cards" && (
           <NativeSheet title="Card Management" onClose={closeSheet} wide>
-            <CardManagement
+            {remoteCards.filter((cardItem) => remoteAccounts.some((accountItem) => accountItem.id === cardItem.accountId)).length ? <CardManagement
+              cards={remoteCards.filter((cardItem) => remoteAccounts.some((accountItem) => accountItem.id === cardItem.accountId))}
+              accounts={remoteAccounts}
+              holderName={profileFullName}
               prefs={cardPrefs}
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
               notify={setToast}
-            />
+            /> : <p className="bank-empty-state">No cards are associated with your open accounts.</p>}
           </NativeSheet>
         )}
 
@@ -2462,6 +2189,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               settings={appSettings}
               onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
               firstName={firstName}
+              profilePhoto={profilePhoto}
               accounts={displayAccounts}
               onRename={setFirstName}
               hideBalances={hideBalances}
@@ -2569,7 +2297,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
             <GivingSavingsSheet
               goals={goals}
               donations={donations}
-              sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
+              sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
               onCreateGoal={createGoal}
               onUpdateGoal={updateGoal}
               onDeleteGoal={deleteGoal}
@@ -2607,7 +2335,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <NativeSheet title="Tax documents" onClose={closeSheet} wide>
             <TaxDocumentsSheet
               docs={taxDocs}
-              holder={`${firstName} Anderson`}
+              holder={profileFullName}
               onToggle={(id) =>
                 setTaxDocs((cur) => cur.map((t) => (t.id === id ? { ...t, enrolled: !t.enrolled } : t)))
               }
@@ -2688,7 +2416,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
             <BillPaySheet
               payees={payees}
               scheduled={billPayments}
-              sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
+              sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
               balance={balance}
               initialTab={params.get("tab") === "payees" ? "payees" : undefined}
               onAddPayee={(p) => setPayees((cur) => [{ ...p, id: `py-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
@@ -2700,28 +2428,21 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 ]);
                 setLedger((current) => current);
               }}
-              onPayNow={(id) => {
-                const bp = billPayments.find((x) => x.id === id);
-                if (!bp) return;
-                const payee = payees.find((p) => p.id === bp.payeeId);
-                const txId = `bp-${crypto.randomUUID()}`;
-                const conf = `BP-${String(Math.floor(100000 + Math.random() * 900000))}`;
-                setBillPayments((cur) => cur.map((x) => (x.id === id ? { ...x, status: "Paid" as const, paidAt: todayIso, confirmation: conf } : x)));
-                setLedger((current) => {
-                  const adjustments = { ...current.adjustments };
-                  adjustments[bp.sourceAccountId] =
-                    Math.round(((adjustments[bp.sourceAccountId] ?? 0) - bp.amount) * 100) / 100;
-                  const tx: Transaction = {
-                    id: txId, accountId: bp.sourceAccountId,
-                    name: (payee?.nickname || payee?.name || "BILL PAYMENT").toUpperCase(),
-                    amount: -bp.amount, date: todayIso,
-                    description: `BILL PAYMENT TO ${(payee?.name ?? "PAYEE").toUpperCase()}${bp.memo ? ` \u2022 ${bp.memo}` : ""}`,
-                    category: "Bill Pay", status: "Posted", method: "ACH Bill Pay", reference: conf,
-                  };
-                  return { adjustments, transactions: [tx, ...current.transactions] };
+              onPayNow={async (id) => {
+                const payment = billPayments.find((item) => item.id === id);
+                if (!payment || payment.status !== "Scheduled") throw new Error("This payment is no longer scheduled.");
+                const payee = payees.find((item) => item.id === payment.payeeId);
+                if (!payee) throw new Error("The saved payee could not be found.");
+                const confirmation = `BP-${String(Math.floor(100000 + Math.random() * 900000))}`;
+                await recordOperation({
+                  kind: "pay",
+                  sourceId: payment.sourceAccountId,
+                  amount: payment.amount,
+                  payee: payee.name,
+                  memo: payment.memo,
+                  reference: confirmation,
                 });
-                setRecentTxIds((prev) => [txId, ...prev].slice(0, 10));
-                setTxGen((g) => g + 1);
+                setBillPayments((current) => current.map((item) => item.id === id ? { ...item, status: "Paid", paidAt: todayIso, confirmation } : item));
               }}
               onCancelPayment={(id) => setBillPayments((cur) => cur.map((x) => (x.id === id ? { ...x, status: "Cancelled" as const } : x)))}
               onNotify={setToast}
@@ -2736,7 +2457,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               accounts={ACCOUNTS}
               transactions={transactions}
               taxDocs={taxDocs}
-              holder={`${firstName} Anderson`}
+              holder={profileFullName}
               onEnroll={(next) => { setEstmtEnrollment(next); setToast("eStatements enrollment saved."); }}
               onToggleAccount={(accountId) =>
                 setEstmtEnrollment((cur) => ({
@@ -2760,50 +2481,57 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               balance={balance}
               onAddBeneficiary={(b) => setWireBeneficiaries((cur) => [{ ...b, id: `wb-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
               onDeleteBeneficiary={(id) => setWireBeneficiaries((cur) => cur.filter((b) => b.id !== id))}
-              onSubmitWire={(w) => {
-                const bene = wireBeneficiaries.find((b) => b.id === w.beneficiaryId);
-                const fee = bene?.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
+              onSubmitWire={async (w) => {
+                const bene = wireBeneficiaries.find((item) => item.id === w.beneficiaryId);
+                if (!bene) throw new Error("Choose a saved wire beneficiary.");
+                const fee = bene.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
                 const needsCallback = w.amount >= WIRE_CALLBACK_THRESHOLD;
                 const id = `wire-${crypto.randomUUID()}`;
-                setWires((cur) => [
-                  {
-                    ...w, id, date: todayIso, status: needsCallback ? ("pending_callback" as const) : ("sent" as const),
-                    fee,
-                    callback: {
-                      required: needsCallback, calledNumber: "(701) 555-0100",
-                      verifiedBy: needsCallback ? "Pending" : "Not required", matched: !needsCallback,
-                      verifiedAt: needsCallback ? undefined : todayIso,
-                    },
-                    confirmation: needsCallback ? undefined : `WT-${String(Math.floor(100000 + Math.random() * 900000))}`,
-                  },
-                  ...cur,
-                ]);
-                if (!needsCallback && bene) {
-                  setLedger((current) => {
-                    const adjustments = { ...current.adjustments };
-                    adjustments[w.sourceAccountId] =
-                      Math.round(((adjustments[w.sourceAccountId] ?? 0) - (w.amount + fee)) * 100) / 100;
-                    const tx: Transaction = {
-                      id, accountId: w.sourceAccountId,
-                      name: `WIRE OUT — ${bene.name.toUpperCase()}`,
-                      amount: -(w.amount + fee), date: todayIso,
-                      description: `OUTGOING WIRE TO ${bene.name.toUpperCase()} (${bene.domestic ? "DOMESTIC" : bene.country?.toUpperCase() ?? "INTERNATIONAL"})${w.memo ? ` \u2022 ${w.memo}` : ""}`,
-                      category: "Wire", status: "Posted", method: "Fedwire", reference: `WT-${String(Math.floor(100000 + Math.random() * 900000))}`,
-                    };
-                    return { adjustments, transactions: [tx, ...current.transactions] };
+                const confirmation = needsCallback ? undefined : `WT-${String(Math.floor(100000 + Math.random() * 900000))}`;
+                if (!needsCallback) {
+                  await recordOperation({
+                    kind: "wire",
+                    sourceId: w.sourceAccountId,
+                    amount: Math.round((w.amount + fee) * 100) / 100,
+                    payee: bene.name,
+                    memo: [w.memo, `Wire amount ${money(w.amount)}; fee ${money(fee)}`].filter(Boolean).join(" · "),
+                    reference: confirmation!,
                   });
-                  setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-                  setTxGen((g) => g + 1);
                 }
+                setWires((current) => [{
+                  ...w, id, date: todayIso,
+                  status: needsCallback ? "pending_callback" : "sent",
+                  fee,
+                  callback: {
+                    required: needsCallback, calledNumber: "(701) 555-0100",
+                    verifiedBy: needsCallback ? "Pending" : "Not required", matched: !needsCallback,
+                    verifiedAt: needsCallback ? undefined : todayIso,
+                  },
+                  confirmation,
+                }, ...current]);
               }}
-              onVerifyCallback={(id, matched) => {
-                setWires((cur) => cur.map((w) => (w.id === id ? {
-                  ...w,
-                  status: matched ? ("sent" as const) : ("rejected" as const),
-                  callback: { ...w.callback, matched, verifiedAt: todayIso, verifiedBy: matched ? "You" : "You" },
-                  confirmation: matched ? `WT-${String(Math.floor(100000 + Math.random() * 900000))}` : undefined,
-                } : w)));
-                if (!matched) setToast("Wire rejected. Funds returned to the source account.");
+              onVerifyCallback={async (id, matched) => {
+                const pending = wires.find((wire) => wire.id === id);
+                if (!pending || pending.status !== "pending_callback") throw new Error("This wire is no longer awaiting verification.");
+                const bene = wireBeneficiaries.find((item) => item.id === pending.beneficiaryId);
+                if (matched && !bene) throw new Error("The beneficiary could not be found.");
+                const confirmation = matched ? `WT-${String(Math.floor(100000 + Math.random() * 900000))}` : undefined;
+                if (matched && bene) {
+                  await recordOperation({
+                    kind: "wire",
+                    sourceId: pending.sourceAccountId,
+                    amount: Math.round((pending.amount + pending.fee) * 100) / 100,
+                    payee: bene.name,
+                    memo: [pending.memo, `Wire amount ${money(pending.amount)}; fee ${money(pending.fee)}`].filter(Boolean).join(" · "),
+                    reference: confirmation!,
+                  });
+                }
+                setWires((current) => current.map((wire) => wire.id === id ? {
+                  ...wire,
+                  status: matched ? "sent" : "rejected",
+                  callback: { ...wire.callback, matched, verifiedAt: todayIso, verifiedBy: "You" },
+                  confirmation,
+                } : wire));
               }}
               onNotify={setToast}
             />
@@ -2863,14 +2591,20 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 }
               }}
             >
-              <img
-                className="bank-profile-large"
-                src={MOBILE_ASSETS.avatar}
-                alt="Profile photo"
-              />
+              <ProfileAvatar photo={profilePhoto} name={profileFullName} className="bank-profile-large bank-profile-initials" />
+              <label htmlFor="profile-photo-upload">Profile photo</label>
+              <input id="profile-photo-upload" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (!file) return;
+                if (!file.type.startsWith("image/") || file.size > 2 * 1024 * 1024) { setToast("Choose a JPG, PNG, or WebP image under 2 MB."); event.currentTarget.value = ""; return; }
+                const reader = new FileReader();
+                reader.onload = () => { if (typeof reader.result === "string") setProfilePhoto(reader.result); };
+                reader.onerror = () => setToast("Could not read that image. Please try another.");
+                reader.readAsDataURL(file);
+              }} />
+              {profilePhoto && <button type="button" className="bank-secondary-button" onClick={() => setProfilePhoto(null)}>Remove profile photo</button>}
               <p className="bank-form-intro">
-                This profile is fictional. Try a different display name for your
-                preview.
+                Choose the display name shown in your Bravera profile.
               </p>
               <label htmlFor="display-first-name">Display name</label>
               <input
@@ -2882,6 +2616,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               />
               <button className="bank-primary-button" type="submit">
                 Save display name
+              </button>
+              {signOutError && <p className="bank-form-error" role="alert">{signOutError}</p>}
+              <button className="bank-secondary-button" type="button" onClick={onSignOut} disabled={signingOut}>
+                {signingOut ? "Signing out…" : "Sign out"}
               </button>
               <button
                 className="bank-secondary-button"

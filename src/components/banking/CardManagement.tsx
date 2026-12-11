@@ -15,13 +15,14 @@ import {
   UserCheck,
   Wallet2,
 } from "lucide-react";
-import { IMG } from "../../data/media";
 import {
   ACCOUNT_BY_ID,
   CARDS,
+  MOBILE_ASSETS,
   dateLabel,
   type CardSettings,
   type TravelNotice,
+  type Account,
 } from "../../data/mobileBanking";
 import { BankNotice } from "./NativeUi";
 
@@ -66,23 +67,29 @@ function SwitchRow({
 
 export function CardManagement({
   prefs,
+  cards,
+  accounts,
+  holderName,
   initialCardId,
   onChange,
   notify,
   compact = false,
 }: {
   prefs: Record<string, CardSettings>;
+  cards: typeof CARDS;
+  accounts: Account[];
+  holderName: string;
   initialCardId?: string;
   onChange: (cardId: string, patch: Partial<CardSettings>) => void;
   notify: (message: string) => void;
   compact?: boolean;
 }) {
   const [cardId, setCardId] = useState(
-    CARDS.some((c) => c.id === initialCardId) ? initialCardId! : CARDS[0].id,
+    cards.some((c) => c.id === initialCardId) ? initialCardId! : cards[0].id,
   );
-  const card = CARDS.find((c) => c.id === cardId)!;
-  const s = prefs[card.id];
-  const account = ACCOUNT_BY_ID[card.accountId];
+  const card = cards.find((c) => c.id === cardId) || cards[0];
+  const s = prefs[card.id] || { on: true, contactless: true, alerts: true, international: false, online: true, atm: true, wallet: false, perTransactionLimit: 500, monthlyLimit: 3000, parentalControls: false, parentalWeeklyCap: 100, travelNotices: [], reportedLost: false };
+  const account = accounts.find((item) => item.id === card.accountId) || ACCOUNT_BY_ID[card.accountId];
 
   const [perTx, setPerTx] = useState(String(s.perTransactionLimit));
   const [monthly, setMonthly] = useState(String(s.monthlyLimit));
@@ -160,7 +167,7 @@ export function CardManagement({
     <div className={`bank-card-mgmt ${compact ? "is-compact" : ""}`}>
       <div className="bank-card-mgmt-side">
       <div className="bank-chip-row bank-card-selector" role="tablist" aria-label="Choose a card">
-        {CARDS.map((c) => (
+        {cards.map((c) => (
           <button
             key={c.id}
             type="button"
@@ -178,17 +185,7 @@ export function CardManagement({
       <div className={`bank-card-visual ${!s.on ? "is-locked" : ""}`} aria-label={`${card.product} ending in ${card.last4}, ${status}`}>
         <div className="bank-card-visual-top">
           <span className="bank-card-visual-brand">
-            <img
-              src={IMG.logoIcon}
-              alt=""
-              className="bank-card-visual-crest"
-              onError={(e) => {
-                e.currentTarget.style.display = "none";
-              }}
-            />
-            <span>
-              Bravera<small>Bank</small>
-            </span>
+            <img src={MOBILE_ASSETS.logoWhite} alt="Bravera Bank" className="bank-card-visual-logo" />
           </span>
           <span className="bank-card-visual-network">{card.network}</span>
         </div>
@@ -197,7 +194,7 @@ export function CardManagement({
         <div className="bank-card-visual-bottom">
           <div>
             <span>Cardholder</span>
-            <strong>{card.holder}</strong>
+            <strong>{holderName}</strong>
           </div>
           <div>
             <span>Expires</span>
@@ -214,7 +211,7 @@ export function CardManagement({
         )}
       </div>
       <p className="bank-field-help bank-card-visual-meta">
-        {card.product} • Linked to {account.name} x{account.number}
+        {card.product} • Linked to {account?.name ?? card.label} x{account?.number ?? card.last4}
       </p>
       </div>
       <div className="bank-card-mgmt-main">

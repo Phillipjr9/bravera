@@ -334,6 +334,7 @@ export function ResolvedRoute() {
 
   if (slug.startsWith("/dashboards/")) {
     const t = slug.slice("/dashboards/".length);
+    if (t === "business") return <DashboardPage type="business-checking" />;
     return (DASHBOARD_TYPES as readonly string[]).includes(t)
       ? <DashboardPage type={t as DashboardType} />
       : <NotFound />;

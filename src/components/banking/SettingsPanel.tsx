@@ -3,8 +3,9 @@ import {
   BellRing, CreditCard, FileText, Fingerprint, LockKeyhole, Mail, Palette,
   Receipt, Save, ShieldAlert, Trash2, UserRound, Wallet,
 } from "lucide-react";
-import { ACCOUNTS, MOBILE_ASSETS, type Account, type AppSettings } from "../../data/mobileBanking";
+import { ACCOUNTS, type Account, type AppSettings } from "../../data/mobileBanking";
 import { BankNotice } from "./NativeUi";
+import { ProfileAvatar } from "./ProfileAvatar";
 
 function Toggle({
   label, description, checked, onChange, icon: Icon,
@@ -42,12 +43,13 @@ function Segment<T extends string>({
 }
 
 export function SettingsPanel({
-  settings, onChange, firstName, accounts = ACCOUNTS, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
+  settings, onChange, firstName, profilePhoto, accounts = ACCOUNTS, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
 }: {
   settings: AppSettings;
   accounts?: Account[];
   onChange: (patch: Partial<AppSettings>) => void;
   firstName: string;
+  profilePhoto?: string | null;
   onRename: (name: string) => void;
   hideBalances: boolean;
   onToggleHideBalances: () => void;
@@ -97,7 +99,7 @@ export function SettingsPanel({
       <section className="bank-control-group">
         <h3><UserRound size={16} /> Profile</h3>
         <div className="bank-settings-profile">
-          <img src={MOBILE_ASSETS.avatar} alt="Profile photo" />
+          <ProfileAvatar photo={profilePhoto} name={firstName} className="bank-settings-avatar" />
           <div>
             <strong>{firstName}</strong>
             <span>Customer profile</span>
@@ -200,8 +202,8 @@ export function SettingsPanel({
       {/* Data */}
       <section className="bank-control-group bank-control-group-lost">
         <h3><Trash2 size={16} /> Account data</h3>
-        <p className="bank-form-intro">Reset sample balances, notes, card controls, Zelle® activity and settings to their defaults.</p>
-        <button type="button" className="bank-secondary-button" onClick={onReset}><Trash2 size={15} /> Reset sample data</button>
+        <p className="bank-form-intro">Reset this app’s displayed balances, notes, card controls, Zelle® activity and preferences to their defaults.</p>
+        <button type="button" className="bank-secondary-button" onClick={onReset}><Trash2 size={15} /> Reset app data</button>
         <a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Call Bravera: 877-483-6811</a>
       </section>
       <BankNotice>Settings are saved to your profile.</BankNotice>

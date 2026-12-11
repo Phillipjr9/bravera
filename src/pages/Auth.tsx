@@ -402,7 +402,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
                 <option>Interest Checking</option>
                 <option>55+ Checking</option>
               </select>
-              <label htmlFor="su-deposit">Opening deposit (sample)</label>
+              <label htmlFor="su-deposit">Opening balance amount</label>
               <div className="auth-input-wrap auth-money">
                 <span>$</span>
                 <input

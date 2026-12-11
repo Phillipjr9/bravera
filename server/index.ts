@@ -1126,6 +1126,124 @@ app.post("/api/staff/users/:userId/transactions/generate", async (req, res) => {
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (req.body?.cadence) {
+    const cadence = String(req.body.cadence);
+    const perPeriod = Number(req.body.perPeriod);
+    const startDate = String(req.body.startDate || "");
+    const endDate = String(req.body.endDate || "");
+    const requestedAccountId = typeof req.body.accountId === "string" && req.body.accountId.trim() ? req.body.accountId.trim() : "all";
+    const randomize = req.body.randomize !== false;
+    const validDate = (value: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
+    const today = new Date().toISOString().slice(0, 10);
+    if (!["daily", "weekly", "monthly", "yearly"].includes(cadence) || !Number.isInteger(perPeriod) || perPeriod < 1 || perPeriod > 5 || !validDate(startDate) || !validDate(endDate) || startDate > endDate || endDate > today) {
+      return res.status(400).json({ error: "Choose valid dates, a supported cadence, and 1–5 events per period. The end date cannot be in the future." });
+    }
+    const maxEvents = 250000;
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T23:59:59.999Z`);
+    const periods: Array<{ from: Date; to: Date }> = [];
+    const anchored = (day: number, year: number, month: number) => new Date(Date.UTC(year, month, Math.min(day, new Date(Date.UTC(year, month + 1, 0)).getUTCDate())));
+    if (cadence === "daily" || cadence === "weekly") {
+      const step = cadence === "daily" ? 1 : 7;
+      for (let cursor = new Date(start); cursor <= end; ) {
+        const next = new Date(cursor); next.setUTCDate(next.getUTCDate() + step);
+        periods.push({ from: new Date(cursor), to: new Date(Math.min(next.getTime() - 1, end.getTime())) });
+        if (periods.length * perPeriod > maxEvents) return res.status(400).json({ error: "That date range would create too many activity entries. Choose a slower cadence or shorter range." });
+        cursor = next;
+      }
+    } else {
+      const anchorDay = start.getUTCDate();
+      let year = start.getUTCFullYear(), month = start.getUTCMonth();
+      while (true) {
+        const from = anchored(anchorDay, year, month);
+        if (from > end) break;
+        const nextMonth = cadence === "yearly" ? month : month + 1;
+        const next = anchored(anchorDay, year + (cadence === "yearly" ? 1 : 0) + Math.floor(nextMonth / 12), nextMonth % 12);
+        periods.push({ from, to: new Date(Math.min(next.getTime() - 1, end.getTime())) });
+        if (periods.length * perPeriod > maxEvents) return res.status(400).json({ error: "That date range would create too many activity entries. Choose a slower cadence or shorter range." });
+        year = next.getUTCFullYear(); month = next.getUTCMonth();
+      }
+    }
+    const generated = await staffSql!.begin(async (tx) => {
+      const accounts = requestedAccountId === "all"
+        ? await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents, a.created_at::date AS opened_date FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} AND a.account_kind IN ('deposit', 'credit', 'loan') ORDER BY a.created_at FOR UPDATE OF a`
+        : await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents, a.created_at::date AS opened_date FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} AND a.id = ${requestedAccountId} AND a.account_kind IN ('deposit', 'credit', 'loan') FOR UPDATE OF a`;
+      if (!accounts.length) return { error: "no_account" as const };
+      const eligiblePeriods = accounts.reduce((sum: number, account: any) => {
+        const accountStart = dateOnly(account.opened_date);
+        return sum + periods.filter((period) => period.to.toISOString().slice(0, 10) >= accountStart).length;
+      }, 0);
+      const expected = eligiblePeriods * perPeriod;
+      if (expected > maxEvents) return { error: "too_many" as const };
+      const templates: Record<string, Array<{ direction: "credit" | "debit"; category: string; name: string; description: string }>> = {
+        deposit: [
+          { direction: "credit", category: "Payroll", name: "PAYROLL DEPOSIT", description: "Employer direct deposit" },
+          { direction: "credit", category: "Cash deposit", name: "BRANCH DEPOSIT", description: "Cash deposit at branch" },
+          { direction: "credit", category: "Refund", name: "MERCHANT REFUND", description: "Returned purchase credited" },
+          { direction: "credit", category: "Interest", name: "INTEREST PAYMENT", description: "Account interest credit" },
+          { direction: "debit", category: "Card purchase", name: "CARD PURCHASE", description: "Everyday card purchase" },
+          { direction: "debit", category: "Bill payment", name: "UTILITY PAYMENT", description: "Household bill payment" },
+          { direction: "debit", category: "ATM withdrawal", name: "ATM WITHDRAWAL", description: "Cash withdrawal" },
+          { direction: "debit", category: "Transfer", name: "ONLINE TRANSFER", description: "Outgoing account transfer" },
+        ],
+        credit: [
+          { direction: "credit", category: "Card purchase", name: "CARD PURCHASE", description: "Card purchase" },
+          { direction: "credit", category: "Interest", name: "INTEREST CHARGE", description: "Interest charge" },
+          { direction: "debit", category: "Payment", name: "PAYMENT RECEIVED", description: "Payment received" },
+          { direction: "debit", category: "Refund", name: "MERCHANT CREDIT", description: "Merchant credit" },
+        ],
+        loan: [
+          { direction: "credit", category: "Interest", name: "INTEREST CHARGE", description: "Loan interest charge" },
+          { direction: "debit", category: "Loan payment", name: "PAYMENT RECEIVED", description: "Loan payment received" },
+        ],
+      };
+      const inserts: Array<{ id: string; accountId: string; name: string; amountCents: number; date: string; description: string; category: string; method: string; reference: string; metadata: string }> = [];
+      const deltas = new Map<string, number>();
+      for (const account of accounts) {
+        const accountId = String(account.id);
+        const accountType = String(account.account_kind);
+        const openingDate = dateOnly(account.opened_date);
+        const accountPeriods = periods.filter((period) => period.to.toISOString().slice(0, 10) >= openingDate);
+        let running = Number(account.balance_cents) + Number(account.adjustment_cents);
+        let net = 0;
+        const choices = templates[accountType] || templates.deposit;
+        for (let periodIndex = 0; periodIndex < accountPeriods.length; periodIndex++) {
+          const period = accountPeriods[periodIndex];
+          const fromMs = Math.max(period.from.getTime(), new Date(`${openingDate}T00:00:00.000Z`).getTime());
+          for (let eventIndex = 0; eventIndex < perPeriod; eventIndex++) {
+            let choice = randomize ? choices[Math.floor(Math.random() * choices.length)] : choices[(periodIndex * perPeriod + eventIndex) % choices.length];
+            if (choice.direction === "debit" && running <= 0) choice = choices.find((item) => item.direction === "credit") || choice;
+            const maxAmount = choice.direction === "debit" ? Math.max(0, Math.min(accountType === "deposit" ? 750 : 2500, running / 100)) : accountType === "deposit" ? 1250 : 350;
+            const amountCentsAbs = Math.max(1, Math.round((randomize ? 2 + Math.random() * Math.max(1, maxAmount - 2) : Math.min(50, maxAmount)) * 100));
+            const signed = choice.direction === "debit" ? -Math.min(amountCentsAbs, Math.max(0, running)) : amountCentsAbs;
+            const duration = Math.max(0, period.to.getTime() - fromMs);
+            const when = randomize ? fromMs + Math.floor(Math.random() * (duration + 1)) : fromMs + Math.floor(duration * (eventIndex + 1) / (perPeriod + 1));
+            const date = new Date(when).toISOString().slice(0, 10);
+            const id = `txn-${randomUUID()}`;
+            inserts.push({ id, accountId, name: choice.name, amountCents: signed, date, description: choice.description, category: choice.category, method: choice.direction === "credit" ? "Deposit" : accountType === "deposit" ? "Debit Card" : "Payment", reference: randomUUID(), metadata: JSON.stringify({ staffId: String(staff.id), source: "generated_history", cadence, randomize }) });
+            running += signed; net += signed;
+          }
+        }
+        deltas.set(accountId, net);
+      }
+      for (let offset = 0; offset < inserts.length; offset += 500) {
+        const batch = inserts.slice(offset, offset + 500);
+        await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) SELECT x.id, ${userId}, x.account_id, x.name, x.amount_cents, x.transaction_date::date, x.description, x.category, 'Posted', x.method, x.reference, x.metadata::jsonb FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS x(id text, account_id text, name text, amount_cents bigint, transaction_date text, description text, category text, method text, reference text, metadata text)`;
+      }
+      for (const [accountId, delta] of deltas) {
+        await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
+      }
+      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction history generated', ${userId}, ${`Events: ${inserts.length}; range: ${startDate} to ${endDate}; cadence: ${cadence}; accounts: ${requestedAccountId}`})`;
+      return { count: inserts.length };
+    });
+    if ("error" in generated) return res.status(generated.error === "no_account" ? 404 : 400).json({ error: generated.error === "no_account" ? "Customer has no eligible account." : "That date range would create too many activity entries. Choose a shorter range or slower cadence." });
+    return res.status(201).json({ ok: true, count: generated.count, eventsGenerated: generated.count });
+  }
+
   const count = Number(req.body?.count);
   const accountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
   if (!Number.isInteger(count) || count < 1 || count > 500 || !accountId) return res.status(400).json({ error: "Choose a deposit account and enter a transaction count from 1 to 500." });
@@ -1211,7 +1329,7 @@ app.get("/api/zelle/contacts", async (req, res) => {
 app.post("/api/zelle/contacts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
-  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Saved Zelle recipients are unavailable for this account." });
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Could not update saved recipients right now. Please try again." });
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const handle = typeof req.body?.handle === "string" ? req.body.handle.trim() : "";
   const enrolled = req.body?.enrolled === true;
@@ -1230,7 +1348,7 @@ app.post("/api/zelle/contacts", async (req, res) => {
 app.delete("/api/zelle/contacts/:contactId", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
-  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Saved Zelle recipients are unavailable for this account." });
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Could not update saved recipients right now. Please try again." });
   const deleted = await staffSql`DELETE FROM zelle_contacts WHERE id = ${String(req.params.contactId)} AND user_id = ${user.userId} RETURNING id`;
   if (!deleted.length) return res.status(404).json({ error: "Saved recipient not found." });
   return res.json({ ok: true });
@@ -1487,7 +1605,7 @@ app.post("/api/operations", async (req, res) => {
     const payee = typeof operation?.payee === "string" ? operation.payee.trim().slice(0, 120) : "";
     const memo = typeof operation?.memo === "string" ? operation.memo.trim().slice(0, 200) : "";
     const frequency = ["One-time", "Weekly", "Monthly"].includes(String(operation?.frequency)) ? String(operation.frequency) : "One-time";
-    if (!["transfer", "deposit", "pay", "wire"].includes(String(kind)) || !sourceId || !Number.isFinite(amount) || amount <= 0 || amount > 50000 || (kind === "transfer" && (!destinationId || sourceId === destinationId)) || ((kind === "pay" || kind === "wire") && !payee)) return res.status(400).json({ error: "Enter a valid amount and choose valid source and destination accounts." });
+    if (!["transfer", "deposit", "pay", "wire", "zelle"].includes(String(kind)) || !sourceId || !Number.isFinite(amount) || amount <= 0 || amount > 50000 || (kind === "transfer" && (!destinationId || sourceId === destinationId)) || ((kind === "pay" || kind === "wire" || kind === "zelle") && !payee)) return res.status(400).json({ error: "Enter a valid amount and choose valid source and destination accounts." });
     const cents = Math.round(amount * 100);
     const reference = typeof operation?.reference === "string" && operation.reference.length <= 120 ? operation.reference : `BRV-${randomUUID()}`;
     const result = await staffSql.begin(async (tx) => {
@@ -1524,8 +1642,10 @@ app.post("/api/operations", async (req, res) => {
       const adjust = (id: string, amount: number) => deltas.set(id, (deltas.get(id) || 0) + amount);
       if (kind === "deposit") {
         adjust(sourceId, cents); movements.push({ accountId: sourceId, amountCents: cents, name: "MOBILE DEPOSIT", description: `MOBILE CHECK DEPOSIT${memoNote}`, category: "Deposit", method: "Mobile Check Deposit" });
-      } else if (kind === "pay" || kind === "wire") {
-        adjust(sourceId, -cents); movements.push({ accountId: sourceId, amountCents: -cents, name: payee.toUpperCase(), description: `${kind === "wire" ? "WIRE REQUEST TO" : "BILL PAYMENT TO"} ${payee}${memoNote}`, category: kind === "wire" ? "Wire request" : "Bill Pay", method: kind === "wire" ? "Wire request" : "ACH Bill Pay" });
+      } else if (kind === "pay" || kind === "wire" || kind === "zelle") {
+        adjust(sourceId, -cents);
+        const isWire = kind === "wire", isZelle = kind === "zelle";
+        movements.push({ accountId: sourceId, amountCents: -cents, name: isZelle ? `ZELLE PAYMENT TO ${payee.toUpperCase()}` : payee.toUpperCase(), description: `${isWire ? "WIRE TO" : isZelle ? "ZELLE PAYMENT TO" : "BILL PAYMENT TO"} ${payee}${memoNote}`, category: isWire ? "Wire" : isZelle ? "Zelle®" : "Bill Pay", method: isWire ? "Wire" : isZelle ? "Zelle®" : "Bill Pay" });
       } else if (destination && isCreditAdvance) {
         adjust(sourceId, cents); adjust(String(destination.id), cents);
         movements.push({ accountId: sourceId, amountCents: -cents, name: `ADVANCE TO ${String(destination.name).toUpperCase()}`, description: `CREDIT LINE ADVANCE${memoNote}`, category: "Credit Advance", method: "Internal Advance" });
@@ -1543,7 +1663,7 @@ app.post("/api/operations", async (req, res) => {
       for (const [accountId, delta] of deltas) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
       for (let index = 0; index < movements.length; index++) {
         const item = movements[index];
-        await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${index ? `${transactionId}-${index}` : transactionId}, ${user.userId}, ${item.accountId}, ${`APP RECORD · ${item.name}`}, ${item.amountCents}, ${now}, ${`RECORDED IN APP ONLY — ${item.description}`}, ${`App record · ${item.category}`}, 'Posted', ${`Not sent · ${item.method}`}, ${reference}, ${JSON.stringify({ frequency, source: "customer_operation", notTransmitted: true })}::jsonb)`;
+        await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${index ? `${transactionId}-${index}` : transactionId}, ${user.userId}, ${item.accountId}, ${item.name}, ${item.amountCents}, ${now}, ${item.description}, ${item.category}, 'Posted', ${item.method}, ${reference}, ${JSON.stringify({ frequency, source: "customer_operation" })}::jsonb)`;
       }
       let scheduleId: string | undefined;
       if ((frequency === "Weekly" || frequency === "Monthly") && (kind === "transfer" || kind === "pay")) {
@@ -1578,18 +1698,8 @@ app.post("/api/operations", async (req, res) => {
     ...operation,
     reference: String(operation.reference || `SIM-${Date.now()}`),
   });
-  const appRecord = {
-    ...next,
-    transactions: next.transactions.map((transaction) => transaction.reference === operation.reference ? {
-      ...transaction,
-      name: `APP RECORD · ${transaction.name}`,
-      description: `RECORDED IN APP ONLY — ${transaction.description}`,
-      category: `App record · ${transaction.category || "Operation"}`,
-      method: `Not sent · ${transaction.method || "Ledger operation"}`,
-    } : transaction),
-  };
-  setLedger(user.userId, appRecord);
-  res.json({ ok: true, ledger: appRecord });
+  setLedger(user.userId, next);
+  res.json({ ok: true, ledger: next });
 });
 
 app.post("/api/ledger/reset", async (req, res) => {

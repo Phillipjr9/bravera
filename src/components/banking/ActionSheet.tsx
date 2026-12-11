@@ -21,7 +21,7 @@ import { BankNotice, NativeSheet } from "./NativeUi";
 
 export type ActionKind = "transfer" | "deposit" | "pay" | "message";
 export type BankingOperation = {
-  kind: Exclude<ActionKind, "message">;
+  kind: "transfer" | "deposit" | "pay" | "wire" | "zelle";
   sourceId: string;
   destinationId?: string;
   amount: number;
@@ -86,7 +86,7 @@ function SupportMessages() {
         Secure message. Please do not share account numbers, passwords, or
         personal information.
       </p>
-      <div className="bank-chip-row" aria-label="Sample topics">
+      <div className="bank-chip-row" aria-label="Help topics">
         {["Travel notice", "Dispute a charge", "Order checks"].map((topic) => (
           <button
             key={topic}
@@ -153,7 +153,7 @@ export function ActionSheet({
   accounts?: Account[];
   balance: (id: string) => number;
   depositedToday?: number;
-  onRecord: (operation: BankingOperation) => void;
+  onRecord: (operation: BankingOperation) => void | Promise<void>;
   onOpenZelle?: () => void;
   onClose: () => void;
 }) {
@@ -252,7 +252,7 @@ export function ActionSheet({
     Math.round((DAILY_MOBILE_DEPOSIT_LIMIT - depositedToday) * 100) / 100,
   );
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     const value = Math.round(Number(amount) * 100) / 100;
     if (!Number.isFinite(value) || value <= 0) {
@@ -269,7 +269,7 @@ export function ActionSheet({
       }
       if (!front || !back) {
         setError(
-          "Add both sides of a sample check, or use the sample check button.",
+          "Add both sides of the check image, or attach an illustrative check image.",
         );
         return;
       }
@@ -345,20 +345,19 @@ export function ActionSheet({
       reference,
     };
     setError("");
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      onRecord(op);
-      setRecorded(op);
-      return;
-    }
     setSubmitting(true);
-    submitTimer.current = window.setTimeout(() => {
-      onRecord(op);
-      setSubmitting(false);
+    try {
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced) await new Promise((resolve) => {
+        submitTimer.current = window.setTimeout(resolve, 380);
+      });
+      await onRecord(op);
       setRecorded(op);
-    }, 380);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "The operation could not be completed.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const parsedAmount = Number(amount);
@@ -641,7 +640,7 @@ export function ActionSheet({
 
           {kind === "deposit" && (
             <div className="bank-check-upload">
-              <p>Sample check images</p>
+              <p>Check images</p>
               <div>
                 {[
                   ["front", front],
@@ -657,11 +656,11 @@ export function ActionSheet({
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      aria-label={`Sample check ${side}`}
+                      aria-label={`Check ${side} image`}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         if (file && file.size > 3 * 1024 * 1024) {
-                          setError("Choose a sample image smaller than 3 MB.");
+                          setError("Choose an image smaller than 3 MB.");
                           return;
                         }
                         if (file)
@@ -675,12 +674,12 @@ export function ActionSheet({
                 className="bank-text-button"
                 type="button"
                 onClick={() => {
-                  setFront("Sample front");
-                  setBack("Sample back");
+                  setFront("Illustrative front");
+                  setBack("Illustrative back");
                   setError("");
                 }}
               >
-                Use a sample check instead
+                Use an illustrative check image
               </button>
             </div>
           )}
@@ -716,12 +715,9 @@ export function ActionSheet({
               "Submit payment"
             )}
           </button>
+
           {(kind === "transfer" || kind === "pay") && onOpenZelle && (
-            <button
-              type="button"
-              className="bank-secondary-button"
-              onClick={onOpenZelle}
-            >
+            <button type="button" className="bank-secondary-button" onClick={onOpenZelle}>
               <Send size={15} /> Send money with Zelle&reg;
             </button>
           )}

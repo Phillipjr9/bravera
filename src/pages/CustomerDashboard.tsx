@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CustomerSupportChat } from "../components/CustomerSupportChat";
+import { BankLoading } from "../components/BankLoading";
 import { apiSession, type ApiUser } from "../utils/api";
 import { DashboardPage, type DashboardType } from "./Dashboards";
 import "../styles/customer-dashboard.css";
@@ -43,7 +44,7 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
     } catch (err) { setError(err instanceof Error ? err.message : "Sign out could not be completed."); }
     finally { setSigningOut(false); }
   }
-  if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
+  if (loading) return <BankLoading title="Signing in" detail="Verifying your secure session." />;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><div className="simulator-banner"><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
+  return <><DashboardPage key={session.user?.userId} type={type} onSignOut={() => void signOut()} signingOut={signingOut} signOutError={error} /><CustomerSupportChat /></>;
 }
