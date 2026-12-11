@@ -454,17 +454,6 @@ export function DesktopDashboard({
                     </button>
                     <button
                       type="button"
-                      className="bank-icon-button bank-bell"
-                      aria-label={`Alerts${notificationCount ? `, ${notificationCount} unread` : ""}`}
-                      onClick={() => onOpenSheet("notifications")}
-                    >
-                      <BellRing size={19} strokeWidth={2} />
-                      {notificationCount > 0 && (
-                        <span className="bank-bell-badge">{notificationCount}</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
                       className="bank-icon-button"
                       aria-label="Account options"
                       onClick={() => onOpenSheet("options")}

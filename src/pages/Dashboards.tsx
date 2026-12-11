@@ -1481,17 +1481,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                   <div className="bank-dashboard-topbar">
                     <div className="bank-topbar-cluster">
                       <button
-                        type="button"
-                        className="bank-icon-button bank-bell"
-                        aria-label={`Alerts${notifications.length ? `, ${notifications.length} unread` : ""}`}
-                        onClick={() => setSheet("notifications")}
-                      >
-                        <BellRing size={21} strokeWidth={2.1} />
-                        {notifications.length > 0 && (
-                          <span className="bank-bell-badge">{notifications.length}</span>
-                        )}
-                      </button>
-                      <button
                         className="bank-icon-button"
                         aria-label="Open account menu"
                         onClick={() => setSheet("menu")}
