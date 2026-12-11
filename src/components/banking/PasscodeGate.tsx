@@ -92,7 +92,7 @@ export function PasscodeGate({
           {error
             ? error
             : hint
-              ? "Contact the bank or a Full Administrator to reset your PIN. Your PIN is never shown here."
+              ? "Contact Bravera support to reset your PIN. Your PIN is never shown here."
               : busy
                 ? "Verifying PIN…"
                 : "Enter the 4-digit PIN assigned by your bank."}

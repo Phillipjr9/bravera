@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CustomerSupportChat } from "../components/CustomerSupportChat";
-import { BankLoading } from "../components/BankLoading";
 import { apiSession, type ApiUser } from "../utils/api";
 import { DashboardPage, type DashboardType } from "./Dashboards";
 import "../styles/customer-dashboard.css";
@@ -44,7 +43,7 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
     } catch (err) { setError(err instanceof Error ? err.message : "Sign out could not be completed."); }
     finally { setSigningOut(false); }
   }
-  if (loading) return <BankLoading title="Verifying your session" detail="Confirming your secure sign-in with Bravera." />;
-  if (!session) return <BankLoading title="We couldn’t verify your session" detail={error || "Your session has ended. Sign in again to continue."} error onRetry={() => window.location.reload()} />;
+  if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
+  if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   return <><div className="simulator-banner"><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
 }

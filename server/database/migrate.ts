@@ -31,6 +31,8 @@ try {
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+    await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_e164 text`;
+    await tx`CREATE UNIQUE INDEX IF NOT EXISTS users_phone_e164_unique ON users (phone_e164) WHERE phone_e164 IS NOT NULL`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS sessions (
@@ -62,6 +64,15 @@ try {
     `;
 
     await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_locked boolean NOT NULL DEFAULT false`;
+    await tx`CREATE SEQUENCE IF NOT EXISTS bravera_account_number_seq START WITH 100000000000`;
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS account_number text`;
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS routing_number text`;
+    await tx`UPDATE accounts SET account_number = lpad(nextval('bravera_account_number_seq')::text, 12, '0') WHERE account_number IS NULL OR account_number = ''`;
+    await tx`UPDATE accounts SET routing_number = '091310615' WHERE routing_number IS NULL OR routing_number = ''`;
+    await tx`UPDATE accounts SET masked_number = right(account_number, 4) WHERE account_number IS NOT NULL`;
+    await tx`ALTER TABLE accounts ALTER COLUMN account_number SET NOT NULL`;
+    await tx`ALTER TABLE accounts ALTER COLUMN routing_number SET NOT NULL`;
+    await tx`CREATE UNIQUE INDEX IF NOT EXISTS accounts_account_number_unique ON accounts (account_number)`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS ledger_adjustments (
@@ -220,6 +231,19 @@ try {
     await tx`CREATE INDEX IF NOT EXISTS customer_staff_messages_thread_idx ON customer_staff_messages (user_id, created_at)`;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS zelle_contacts (
+        id text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        name text NOT NULL,
+        handle text NOT NULL,
+        kind text NOT NULL CHECK (kind IN ('mobile', 'email')),
+        enrolled boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )
+    `;
+    await tx`CREATE UNIQUE INDEX IF NOT EXISTS zelle_contacts_user_handle_idx ON zelle_contacts (user_id, lower(handle))`;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS staff_sessions (
         token_hash text PRIMARY KEY,
         staff_id text NOT NULL REFERENCES staff_members(id) ON DELETE CASCADE,
@@ -318,10 +342,10 @@ try {
       await tx`
         INSERT INTO accounts (
           id, user_id, name, account_kind, dashboard_type,
-          masked_number, balance_cents, can_spend
+          masked_number, account_number, routing_number, balance_cents, can_spend
         ) VALUES (
           ${id}, 'michael.anderson', ${name}, ${kind}, ${dashboardType},
-          ${maskedNumber}, ${balanceCents}, ${canSpend}
+          ${maskedNumber}, lpad(nextval('bravera_account_number_seq')::text, 12, '0'), '091310615', ${balanceCents}, ${canSpend}
         )
         ON CONFLICT (id) DO NOTHING
       `;
@@ -331,6 +355,7 @@ try {
         ON CONFLICT (account_id) DO NOTHING
       `;
     }
+    await tx`UPDATE accounts SET masked_number = right(account_number, 4) WHERE account_number IS NOT NULL`;
 
     const cards = [
       ["debit-checking", "checking", "Personal Debit Card", "Bravera Visa® Debit", "1234", "Visa Debit", "Michael Anderson", "09/28"],

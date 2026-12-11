@@ -952,37 +952,45 @@ export function LinkedAccountsSheet({
   const [institutionName, setInstitutionName] = useState("");
   const [institutionType, setInstitutionType] = useState<ExternalInstitution["type"]>("bank");
   const [accountNumber, setAccountNumber] = useState("");
+  const [routingNumber, setRoutingNumber] = useState("");
   const [reportedBalance, setReportedBalance] = useState("");
   const [formError, setFormError] = useState("");
   const addInstitution = (event: FormEvent) => {
     event.preventDefault();
-    const accountDigits = accountNumber.replace(/\D/g, "").slice(-4);
+    const accountDigits = accountNumber.replace(/\D/g, "");
+    const routingDigits = routingNumber.replace(/\D/g, "");
     const value = Number(reportedBalance);
-    if (!institutionName.trim() || (accountDigits.length > 0 && accountDigits.length !== 4) || !Number.isFinite(value) || value < 0) {
-      setFormError("Enter an institution name, an optional four-digit account suffix, and a valid balance.");
+    const routingError = validateRoutingNumber(routingDigits);
+    if (!institutionName.trim() || accountDigits.length < 4 || accountDigits.length > 17 || routingError || !Number.isFinite(value) || value < 0) {
+      setFormError(routingError || "Enter an institution, a 4–17 digit account number, and a valid balance.");
       return;
     }
-    onAdd({ id: `ext-${crypto.randomUUID()}`, name: institutionName.trim().slice(0, 60), type: institutionType, maskedAccount: accountDigits ? `••${accountDigits}` : "Not provided", balance: Math.round(value * 100) / 100, asOf: new Date().toISOString().slice(0, 10), logoColor: "#147464" });
-    setInstitutionName(""); setAccountNumber(""); setReportedBalance(""); setShowAdd(false); setFormError("");
-    onNotify("Manual snapshot saved on this device. No external bank connection was created.");
+    onAdd({ id: `ext-${crypto.randomUUID()}`, name: institutionName.trim().slice(0, 60), type: institutionType, maskedAccount: `••${accountDigits.slice(-4)}`, maskedRoutingNumber: `•••••${routingDigits.slice(-4)}`, balance: Math.round(value * 100) / 100, asOf: new Date().toISOString().slice(0, 10), logoColor: "#4a5d7a" });
+    setInstitutionName(""); setAccountNumber(""); setRoutingNumber(""); setReportedBalance(""); setShowAdd(false); setFormError("");
+    onNotify("Account details validated; full account and routing numbers were discarded. Only masked digits are kept in this browser.");
   };
   return (
-    <div className="bank-aggregate bank-link-experience">
-      <div className="bank-link-overview">
-        <div className="bank-link-overview-top"><span className="bank-link-brand-mark"><Landmark size={22} /></span><span><strong>Connected financial picture</strong><small>{accounts.length} Bravera account{accounts.length === 1 ? "" : "s"} synced · updated from your account data</small></span><TrendingUp size={23} className="bank-link-trend" /></div>
-        <div className="bank-link-net-value">{money(nw.net)}</div>
-        <div className="bank-link-totals"><span><small>Assets</small><strong>{money(nw.assets)}</strong></span><span><small>Liabilities</small><strong>{money(nw.liabilities)}</strong></span></div>
+    <div className="bank-aggregate">
+      <div className="bank-rewards-hero bank-nw">
+        <div>
+          <span className="bank-web-kicker">Net worth across institutions</span>
+          <strong className={nw.net >= 0 ? "bank-credit" : ""}>{money(nw.net)}</strong>
+          <small>
+            {money(nw.assets)} assets • {money(nw.liabilities)} liabilities
+          </small>
+        </div>
+        <TrendingUp size={30} className="bank-rewards-spark" />
       </div>
-      <div className="bank-link-section-head"><div><h3>Your Bravera accounts</h3><p>Live account data from your secure banking profile.</p></div><span className="bank-link-live"><i /> LIVE</span></div>
-      {accounts.length ? <div className="bank-link-account-list">{accounts.map((account) => <article className="bank-link-account" key={account.id}><span className="bank-link-account-icon"><Landmark size={17} /></span><span className="bank-link-account-info"><strong>{account.name}</strong><small>{account.type.replace(/-/g, " ")} ··{account.number}</small></span><strong className="bank-link-account-balance">{money(balance(account.id))}</strong></article>)}</div> : <div className="bank-link-empty"><Landmark size={21} /><p>No Bravera accounts are available for this profile.</p></div>}
-      <div className="bank-link-section-head bank-link-external-head"><div><h3>External account snapshots</h3><p>Optional balances you enter manually; these are not connected to another bank.</p></div><span className="bank-link-count">{institutions.length} added</span></div>
-      {institutions.length === 0 && <div className="bank-link-empty"><Link2 size={21} /><p>No external accounts added yet. You can add a manual balance snapshot below.</p></div>}
+      <p className="bank-form-intro">
+        Connect multiple institutions to see everything in one place — checking, savings, loans,
+        cards and investments.
+      </p>
       {institutions.map((i) => (
-        <div className="bank-ext-item bank-link-external" key={i.id}>
+        <div className="bank-ext-item" key={i.id}>
           <span className="bank-ext-logo" style={{ background: i.logoColor }}>{i.name.slice(0, 1)}</span>
           <span className="bank-ext-info">
             <strong>{i.name}</strong>
-            <small>{i.type} ·· {i.maskedAccount} · manual snapshot from {i.asOf}</small>
+            <small>{i.type} • acct {i.maskedAccount}{i.maskedRoutingNumber ? ` • routing ${i.maskedRoutingNumber}` : ""} • entered {i.asOf}</small>
           </span>
           <span className={`bank-ext-bal ${["bank", "investment"].includes(i.type) ? "bank-credit" : ""}`}>
             {money(i.balance)}
@@ -992,25 +1000,27 @@ export function LinkedAccountsSheet({
           </button>
         </div>
       ))}
-      <button type="button" className="bank-link-add-button" onClick={() => setShowAdd((open) => !open)}>
-        <span><Link2 size={18} /></span><span><strong>{showAdd ? "Close manual entry" : "Add a manual account snapshot"}</strong><small>Keep a self-reported external balance alongside your Bravera accounts</small></span><Plus size={17} />
+      <button type="button" className="bank-secondary-button" onClick={() => setShowAdd((open) => !open)}>
+        <Link2 size={16} /> Add an institution
       </button>
       {showAdd && <form className="bank-form" onSubmit={addInstitution}>
-        <div className="bank-link-form-intro"><ShieldAlert size={18} /><p><strong>Manual snapshot only</strong><span>We do not connect to the external institution or verify its live balance. Enter only the last four digits if you want an account label; never enter a full account number, routing number, password, or login code.</span></p></div>
+        <p className="bank-form-intro">Enter account details to validate the routing number and add a manually reported balance. Full numbers are discarded immediately after validation; do not enter online banking credentials.</p>
         <label htmlFor="linked-name">Institution or account name</label>
         <input id="linked-name" value={institutionName} onChange={(e) => setInstitutionName(e.target.value)} maxLength={60} required placeholder="e.g. Community Credit Union" />
         <label htmlFor="linked-type">Account type</label>
         <select id="linked-type" value={institutionType} onChange={(e) => setInstitutionType(e.target.value as ExternalInstitution["type"])}>
           {(["bank", "credit", "loan", "investment", "card"] as const).map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}
         </select>
-        <label htmlFor="linked-account-number">Account suffix (optional)</label>
-        <input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={4} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="Last four digits only" />
+        <label htmlFor="linked-account-number">Full account number</label>
+        <input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={17} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 17))} required placeholder="Enter account number" />
+        <label htmlFor="linked-routing-number">9-digit routing number</label>
+        <input id="linked-routing-number" inputMode="numeric" autoComplete="off" pattern="[0-9]{9}" maxLength={9} value={routingNumber} onChange={(e) => setRoutingNumber(e.target.value.replace(/\D/g, "").slice(0, 9))} required placeholder="Enter routing number" />
         <label htmlFor="linked-balance">Reported balance</label>
         <input id="linked-balance" type="number" min="0" step="0.01" value={reportedBalance} onChange={(e) => setReportedBalance(e.target.value)} required placeholder="0.00" />
         {formError && <p role="alert" className="bank-error">{formError}</p>}
-        <button className="bank-primary-button" type="submit">Save manual snapshot</button>
+        <button className="bank-primary-button" type="submit">Add to net worth</button>
       </form>}
-      <BankNotice>Bravera balances above come from your live account data. External entries are manual snapshots saved only in this browser and do not sync with another financial institution.</BankNotice>
+      <BankNotice>Manually entered balances only; this is not a live account connection or balance refresh.</BankNotice>
     </div>
   );
 }

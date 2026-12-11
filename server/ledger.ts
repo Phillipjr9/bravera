@@ -3,7 +3,7 @@ import { ACCOUNT_BY_ID } from "./accounts.js";
 import type { Transaction, Ledger } from "./store.js";
 
 export type BankingOperation = {
-  kind: "transfer" | "deposit" | "pay";
+  kind: "transfer" | "deposit" | "pay" | "wire";
   sourceId: string;
   destinationId?: string;
   amount: number;
@@ -20,7 +20,7 @@ function roundMoney(value: number) {
 }
 
 export function validateOperation(operation: BankingOperation) {
-  if (!["transfer", "deposit", "pay"].includes(operation.kind)) {
+  if (!["transfer", "deposit", "pay", "wire"].includes(operation.kind)) {
     return "Unsupported operation.";
   }
   if (!Number.isFinite(operation.amount) || operation.amount <= 0) {
@@ -147,10 +147,10 @@ export function applyOperation(current: Ledger, operation: BankingOperation): Le
       description:
         kind === "transfer" && dest
           ? `INTERNAL TRANSFER TO ${dest.name.toUpperCase()}${freqSuffix}${memoNote}`
-          : `BILL PAYMENT TO ${payee || "PAYEE"}${memoNote}`,
-      category: kind === "transfer" ? "Transfer" : "Bill Pay",
+          : kind === "wire" ? `WIRE REQUEST TO ${payee || "PAYEE"}${memoNote}` : `BILL PAYMENT TO ${payee || "PAYEE"}${memoNote}`,
+      category: kind === "transfer" ? "Transfer" : kind === "wire" ? "Wire request" : "Bill Pay",
       status: "Posted",
-      method: kind === "transfer" ? "Internal Transfer" : "ACH Bill Pay",
+      method: kind === "transfer" ? "Internal Transfer" : kind === "wire" ? "Wire request" : "ACH Bill Pay",
       reference,
     });
     if (kind === "transfer" && dest) {

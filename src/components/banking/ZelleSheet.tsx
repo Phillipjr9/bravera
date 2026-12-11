@@ -22,8 +22,9 @@ import {
   type ZelleRequest,
 } from "../../data/mobileBanking";
 import { BankNotice, NativeSheet } from "./NativeUi";
+import { apiFindTransferRecipient, apiSendInternalTransfer } from "../../utils/api";
 
-export type ZelleTab = "send" | "request" | "activity" | "settings";
+export type ZelleTab = "send" | "request" | "activity" | "settings" | "internal";
 
 export type ZelleSendPayload = {
   sourceId: string;
@@ -105,6 +106,11 @@ export function ZelleSheet({
     enrollment.receiveAccountId,
   );
   const [enrollSavedMsg, setEnrollSavedMsg] = useState("");
+  const [internalIdentifier, setInternalIdentifier] = useState("");
+  const [internalAmount, setInternalAmount] = useState("");
+  const [internalRecipient, setInternalRecipient] = useState<{ userId: string; first: string; lastInitial: string } | null>(null);
+  const [internalMessage, setInternalMessage] = useState("");
+  const [internalBusy, setInternalBusy] = useState(false);
 
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -231,6 +237,20 @@ export function ZelleSheet({
     setTab("send");
   };
 
+  const findInternalRecipient = async (event: FormEvent) => {
+    event.preventDefault(); setInternalBusy(true); setInternalMessage(""); setInternalRecipient(null);
+    try { const result = await apiFindTransferRecipient(internalIdentifier); setInternalRecipient(result.recipient); }
+    catch (error) { setInternalMessage(error instanceof Error ? error.message : "Could not find that customer."); }
+    finally { setInternalBusy(false); }
+  };
+  const sendInternalTransfer = async (event: FormEvent) => {
+    event.preventDefault(); if (!internalRecipient) return;
+    setInternalBusy(true); setInternalMessage("");
+    try { const result = await apiSendInternalTransfer({ recipientId: internalRecipient.userId, amount: Number(internalAmount) }); setInternalMessage(result.message); setInternalRecipient(null); setInternalAmount(""); }
+    catch (error) { setInternalMessage(error instanceof Error ? error.message : "Transfer could not be completed."); }
+    finally { setInternalBusy(false); }
+  };
+
   const resetFormState = (nextTab: ZelleTab) => {
     setTab(nextTab);
     setError("");
@@ -249,6 +269,7 @@ export function ZelleSheet({
             ["request", "Request"],
             ["activity", "Activity"],
             ["settings", "Settings"],
+            ["internal", "Bravera customer"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -264,7 +285,7 @@ export function ZelleSheet({
         ))}
       </div>
 
-      {!enrollment.enrolled && tab !== "settings" && (
+      {!enrollment.enrolled && tab !== "settings" && tab !== "internal" && (
         <div className="bank-zelle-warn">
           <AlertTriangle size={17} />
           <div>
@@ -514,6 +535,24 @@ export function ZelleSheet({
             </BankNotice>
           </form>
         )}
+
+      {tab === "internal" && (
+        <section className="bank-zelle-section">
+          <div className="bank-zelle-warn"><AlertTriangle size={17} /><div><strong>Bravera account transfer only</strong><p>This internal app transfer does not use Zelle®, a bank network, or move real-world funds.</p></div></div>
+          <form onSubmit={findInternalRecipient}>
+            <label htmlFor="internal-recipient">Recipient email, phone, or Bravera handle</label>
+            <input id="internal-recipient" value={internalIdentifier} onChange={(event) => setInternalIdentifier(event.target.value)} autoComplete="off" required />
+            <button type="submit" className="bank-primary-button" disabled={internalBusy}>{internalBusy ? "Searching…" : "Find customer"}</button>
+          </form>
+          {internalRecipient && <form onSubmit={sendInternalTransfer}>
+            <p>Recipient: {internalRecipient.first} {internalRecipient.lastInitial}.</p>
+            <label htmlFor="internal-amount">Amount (USD)</label>
+            <input id="internal-amount" type="number" min="0.01" step="0.01" value={internalAmount} onChange={(event) => setInternalAmount(event.target.value)} required />
+            <button type="submit" className="bank-primary-button" disabled={internalBusy}>{internalBusy ? "Processing…" : "Complete internal transfer"}</button>
+          </form>}
+          {internalMessage && <p role="status">{internalMessage}</p>}
+        </section>
+      )}
 
       {tab === "activity" && (
         <div className="bank-zelle-activity">
