@@ -16,6 +16,7 @@ import {
   CalendarClock,
   Camera,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
@@ -1410,10 +1411,9 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   return (
     <div
       className={`bank-native ${isDesktop ? "bank-is-desktop" : "bank-stage"} ${
+        !isDesktop ||
         appSettings.theme === "dark" ||
-        (appSettings.theme === "system" &&
-          prefersDark &&
-          appSettings.theme === "system")
+        (appSettings.theme === "system" && prefersDark)
           ? "bank-dark"
           : ""
       }`}
@@ -1994,7 +1994,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <div className="bank-menu-user-footer">
                 <ProfileAvatar photo={profilePhoto} name={profileFullName} />
                 <strong>{profileFullName}</strong>
-                <ChevronRight size={18} />
+                <ChevronDown size={18} />
               </div>
               <button
                 onClick={() => {
