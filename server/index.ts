@@ -1510,6 +1510,32 @@ app.post("/api/staff/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
+// Account display preferences are user-scoped and never change ledger/account balances.
+app.get("/api/customer/account-preferences", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql) return res.json({ preferences: {} });
+  const rows = await staffSql`SELECT account_id AS "accountId", nickname, display_online AS visible, display_activity AS activity, alerts_enabled AS "alertsEnabled", low_balance_threshold AS "lowBalanceThreshold" FROM account_display_preferences WHERE user_id = ${user.userId}`;
+  return res.json({ preferences: Object.fromEntries(rows.map((row) => [String(row.accountId), { name: row.nickname || "", visible: Boolean(row.visible), activity: Boolean(row.activity), alertsEnabled: Boolean(row.alertsEnabled), lowBalanceThreshold: Number(row.lowBalanceThreshold) }])) });
+});
+
+app.put("/api/customer/account-preferences/:accountId", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  const accountId = String(req.params.accountId);
+  const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 32) : "";
+  const visible = req.body?.visible;
+  const activity = req.body?.activity;
+  const alertsEnabled = req.body?.alertsEnabled;
+  const lowBalanceThreshold = Number(req.body?.lowBalanceThreshold);
+  if (typeof visible !== "boolean" || typeof activity !== "boolean" || typeof alertsEnabled !== "boolean" || !Number.isFinite(lowBalanceThreshold) || lowBalanceThreshold < 0 || lowBalanceThreshold > 10000000) return res.status(400).json({ error: "Choose valid account display and alert settings." });
+  if (!staffSql) return res.status(503).json({ error: "Account preference storage is not configured." });
+  const owned = await staffSql`SELECT id FROM accounts WHERE id = ${accountId} AND user_id = ${user.userId} LIMIT 1`;
+  if (!owned.length) return res.status(404).json({ error: "Account not found." });
+  await staffSql`INSERT INTO account_display_preferences (user_id, account_id, nickname, display_online, display_activity, alerts_enabled, low_balance_threshold) VALUES (${user.userId}, ${accountId}, ${name || null}, ${visible}, ${activity}, ${alertsEnabled}, ${lowBalanceThreshold}) ON CONFLICT (user_id, account_id) DO UPDATE SET nickname = EXCLUDED.nickname, display_online = EXCLUDED.display_online, display_activity = EXCLUDED.display_activity, alerts_enabled = EXCLUDED.alerts_enabled, low_balance_threshold = EXCLUDED.low_balance_threshold, updated_at = now()`;
+  return res.json({ ok: true });
+});
+
 // Customer ledger operations record activity only; no external payment network is connected.
 app.get("/api/cards", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
@@ -1526,6 +1552,26 @@ app.patch("/api/cards/:id/status", async (req, res) => {
   const rows = await staffSql!`UPDATE cards SET is_active = ${req.body.active} WHERE id = ${String(req.params.id)} AND user_id = ${user.userId} RETURNING id, is_active AS active`;
   if (!rows.length) return res.status(404).json({ error: "Card not found for this account." });
   return res.json({ ok: true, active: Boolean(rows[0].active) });
+});
+
+app.post("/api/cards/:id/reissue", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql) return res.status(503).json({ error: "Card replacement service is unavailable." });
+  const id = String(req.params.id);
+  const issued = await staffSql.begin(async (tx) => {
+    const cards = await tx`SELECT c.user_id, c.account_id, c.label, c.product, c.network, c.holder, a.name AS account_name FROM cards c JOIN accounts a ON a.id = c.account_id WHERE c.id = ${id} AND c.user_id = ${user.userId} FOR UPDATE OF c`;
+    if (!cards.length) return null;
+    const old = cards[0];
+    await tx`UPDATE cards SET is_active = false WHERE id = ${id} AND user_id = ${user.userId}`;
+    const replacementId = randomUUID();
+    const last4 = String(Math.floor(1000 + Math.random() * 9000));
+    const expires = `12/${String(new Date().getFullYear() + 4).slice(-2)}`;
+    await tx`INSERT INTO cards (id, user_id, account_id, label, product, last4, network, holder, expires, is_active) VALUES (${replacementId}, ${user.userId}, ${old.account_id}, ${old.label}, ${old.product}, ${last4}, ${old.network}, ${old.holder}, ${expires}, true)`;
+    return { id: replacementId, accountId: String(old.account_id), label: String(old.label), product: String(old.product), last4, network: String(old.network), holder: String(old.holder), expires, active: true, accountName: String(old.account_name) };
+  });
+  if (!issued) return res.status(404).json({ error: "Card not found for this account." });
+  return res.status(201).json({ card: issued, simulated: true });
 });
 
 function externalAccountDto(row: any) {

@@ -181,6 +181,22 @@ try {
     `;
 
     await tx`
+      CREATE TABLE IF NOT EXISTS account_display_preferences (
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        account_id text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        nickname text,
+        display_online boolean NOT NULL DEFAULT true,
+        display_activity boolean NOT NULL DEFAULT true,
+        alerts_enabled boolean NOT NULL DEFAULT false,
+        low_balance_threshold numeric(12,2) NOT NULL DEFAULT 0,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, account_id)
+      )
+    `;
+    await tx`ALTER TABLE account_display_preferences ADD COLUMN IF NOT EXISTS alerts_enabled boolean NOT NULL DEFAULT false`;
+    await tx`ALTER TABLE account_display_preferences ADD COLUMN IF NOT EXISTS low_balance_threshold numeric(12,2) NOT NULL DEFAULT 0`;
+
+    await tx`
       CREATE TABLE IF NOT EXISTS card_settings (
         card_id text PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE,
         settings jsonb NOT NULL DEFAULT '{}'::jsonb,

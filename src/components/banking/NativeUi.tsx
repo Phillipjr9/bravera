@@ -45,12 +45,14 @@ export function NativeSheet({
   onClose,
   drawer = false,
   wide = false,
+  fullScreen = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   drawer?: boolean;
   wide?: boolean;
+  fullScreen?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -97,7 +99,7 @@ export function NativeSheet({
       />
       <div
         ref={panel}
-        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""}`}
+        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""} ${fullScreen ? "is-full-screen" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="bank-sheet-title"
@@ -224,7 +226,7 @@ export function TransactionRow({
       <span className="bank-transaction-top">
         <span className="bank-transaction-name">
           {transaction.name}
-          {!overview && transaction.status === "Pending" && (
+          {transaction.status === "Pending" && (
             <span className="bank-pending-pill">Pending</span>
           )}
         </span>

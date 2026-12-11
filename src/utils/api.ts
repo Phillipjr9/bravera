@@ -20,8 +20,12 @@ export type StaffBankingUser = {
 
 export type ApiAccount = { id: string; name: string; kind: "deposit" | "credit" | "loan" | "escrow" | "wealth"; type: "checking" | "savings" | "business" | "loans" | "mortgages" | "credit-cards" | "private-banking"; number: string; fullNumber: string; routingNumber?: string; balance: number; balanceLabel: string; description: string; canSpend?: boolean; isLocked?: boolean; };
 export type ApiCustomerCard = { id: string; accountId: string; label: string; product: string; last4: string; network: "Visa Debit" | "Visa Credit"; holder: string; expires: string; active: boolean; accountName: string };
+export type ApiAccountPreference = { name: string; visible: boolean; activity: boolean; alertsEnabled: boolean; lowBalanceThreshold: number };
+export async function apiGetAccountPreferences() { return request<{ preferences: Record<string, ApiAccountPreference> }>("/api/customer/account-preferences"); }
+export async function apiSetAccountPreferences(accountId: string, preferences: ApiAccountPreference) { return request<{ ok: true }>(`/api/customer/account-preferences/${encodeURIComponent(accountId)}`, { method: "PUT", body: JSON.stringify(preferences) }); }
 export async function apiGetCustomerCards() { try { return await request<{ cards: ApiCustomerCard[] }>("/api/cards"); } catch { return null; } }
 export async function apiSetCustomerCardStatus(cardId: string, active: boolean) { return request<{ ok: true; active: boolean }>(`/api/cards/${encodeURIComponent(cardId)}/status`, { method: "PATCH", body: JSON.stringify({ active }) }); }
+export async function apiReissueCustomerCard(cardId: string) { return request<{ card: ApiCustomerCard; simulated: true }>(`/api/cards/${encodeURIComponent(cardId)}/reissue`, { method: "POST" }); }
 
 export async function apiGetAccounts() {
   const controller = new AbortController();

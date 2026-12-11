@@ -95,6 +95,7 @@ import {
   type TaxDoc,
 } from "../data/mobileBanking";
 import { CardManagement } from "../components/banking/CardManagement";
+import { AccountPreferences } from "../components/banking/AccountPreferences";
 import { ProfileAvatar } from "../components/banking/ProfileAvatar";
 import { BankLoading } from "../components/BankLoading";
 import { SettingsPanel } from "../components/banking/SettingsPanel";
@@ -128,9 +129,10 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetCustomerCards, apiGetExternalAccounts, apiLinkExternalAccount, apiUnlinkExternalAccount, apiTransferExternal, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetAccountPreferences, apiSetAccountPreferences, apiGetCustomerCards, apiSetCustomerCardStatus, apiReissueCustomerCard, apiGetExternalAccounts, apiLinkExternalAccount, apiUnlinkExternalAccount, apiTransferExternal, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
+import { loadImageAttachments, saveImageAttachments } from "../utils/imageAttachmentStore";
 import "../styles/mobile-banking.css";
 
 export { DASHBOARD_TYPES };
@@ -163,6 +165,7 @@ type Sheet =
   | "menu"
   | "options"
   | "account-info"
+  | "account-settings"
   | "cards"
   | "statements"
   | "profile"
@@ -297,6 +300,7 @@ function TransactionDetails({
   onNote,
   attachment,
   onAttachment,
+  onRemoveAttachment,
   flagged,
   onToggleFlag,
   onOpenSheet,
@@ -309,11 +313,12 @@ function TransactionDetails({
   allTransactions: Transaction[];
   note: string;
   onNote: (note: string) => void;
-  attachment?: Attachment;
-  onAttachment: (value?: Attachment) => void;
+  attachment?: Attachment[];
+  onAttachment: (value: Attachment) => void;
+  onRemoveAttachment: (index: number) => void;
   flagged: boolean;
   onToggleFlag: () => void;
-  onOpenSheet?: (s: "checkimages" | "stop-payments") => void;
+  onOpenSheet?: (s: "checkimages" | "stop-payments" | "message") => void;
   embedded?: boolean;
   notify: (message: string) => void;
 }) {
@@ -366,7 +371,7 @@ function TransactionDetails({
           <h2>Details</h2>
         </header>
       ) : (
-        <NativeHeader title="Details" onBack={onBack} />
+        <NativeHeader title="Transaction details" onBack={onBack} />
       )}
       <div className="bank-detail-hero">
         <div className="bank-detail-coins" aria-hidden="true">
@@ -374,7 +379,7 @@ function TransactionDetails({
           <CircleDollarSign size={102} strokeWidth={1.1} />
         </div>
         <div className="bank-detail-summary">
-          <h2>{transaction.name}</h2>
+          <h2>{transaction.name}{transaction.status === "Pending" && <small>Pending transaction</small>}</h2>
           <div>
             <strong className={transaction.amount > 0 ? "bank-credit" : ""}>
               {transaction.amount > 0 ? "+" : ""}
@@ -463,21 +468,21 @@ function TransactionDetails({
           accept="image/jpeg,image/png,image/webp,image/gif"
           aria-label="Attach transaction image"
         />
-        {attachment && (
-          <figure className="bank-attachment-preview">
-            <img src={attachment.url} alt={`Attachment: ${attachment.name}`} />
-            <figcaption>
-              <span>{attachment.name}</span>
-              <button
-                className="bank-icon-button"
-                aria-label="Remove attachment"
-                onClick={() => onAttachment(undefined)}
-              >
-                <Trash2 size={17} />
-              </button>
-            </figcaption>
-          </figure>
-        )}
+        <div className="bank-transaction-images">
+          <h3><Camera size={18} /> Images</h3>
+          <div className="bank-transaction-image-grid">
+            {attachment?.map((image, index) => <figure className="bank-transaction-image-tile" key={`${image.name}-${index}`}><img src={image.url} alt={`Attachment: ${image.name}`} /><button className="bank-transaction-image-remove" aria-label={`Remove ${image.name}`} onClick={() => onRemoveAttachment(index)}><Trash2 size={16} /></button><span>{image.name}</span></figure>)}
+            <button type="button" className="bank-transaction-image-add" onClick={() => upload.current?.click()}><strong>+</strong><span>Add</span></button>
+          </div>
+        </div>
+        <button
+          className="bank-detail-action bank-attach-conversation-action"
+          onClick={() => onOpenSheet?.("message")}
+        >
+          <MessageSquarePlus size={23} strokeWidth={1.6} />
+          <span>Attach to a conversation</span>
+          <ChevronRight size={17} />
+        </button>
         <button
           className="bank-detail-action"
           onClick={() => {
@@ -495,21 +500,13 @@ function TransactionDetails({
         </button>
       </section>
       <section className="bank-similar-transactions">
-        <h2>Similar Transactions</h2>
-        {similar.length ? (
-          <div className="bank-similar-list">
-            {similar.map((item) => (
-              <div key={item.id}>
-                <span>{dateLabel(item.date, "full")}</span>
-                <span>{money(Math.abs(item.amount))}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="bank-no-similar">
-            No additional merchant activity is available.
-          </p>
-        )}
+        <h2>Details</h2>
+        <div className="bank-detail-description">
+          <span>Bravera Bank - {account.name}</span>
+          <p>{transaction.name}</p>
+          {transaction.description && <p>{transaction.description}</p>}
+          <p>Transaction category information is automatically generated.</p>
+        </div>
         <dl className="bank-detail-meta">
           <div>
             <dt>Status</dt>
@@ -534,13 +531,14 @@ function TransactionDetails({
             </div>
           )}
         </dl>
-        <div className="bank-detail-description">
-          <span>{account.name}</span>
-          <p>{transaction.description}</p>
-        </div>
+        <h3 className="bank-similar-heading">Similar transactions</h3>
+        {similar.length ? (
+          <div className="bank-similar-list">
+            {similar.map((item) => <div key={item.id}><span>{dateLabel(item.date, "full")}</span><span>{money(Math.abs(item.amount))}</span></div>)}
+          </div>
+        ) : <p className="bank-no-similar">No additional merchant activity is available.</p>}
         <BankNotice>
-          Notes stay on this device. Attached images stay in this app until
-          refresh.
+          Notes and attached images are saved privately on this device.
         </BankNotice>
       </section>
     </div>
@@ -581,16 +579,23 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
   const [remoteCards, setRemoteCards] = useState<ApiCustomerCard[]>([]);
+  const [accountPreferences, setAccountPreferences] = useLocalStore<Record<string, { name: string; visible: boolean; activity: boolean; alertsEnabled: boolean; lowBalanceThreshold: number }>>("bravera-mobile-account-preferences", {});
+  useEffect(() => {
+    let cancelled = false;
+    void apiGetAccountPreferences().then(({ preferences }) => {
+      if (!cancelled) setAccountPreferences((current) => ({ ...current, ...preferences }));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [setAccountPreferences]);
   useEffect(() => { let cancelled = false; void apiGetCustomerCards().then((result) => { if (!cancelled && result) setRemoteCards(result.cards); }); return () => { cancelled = true; }; }, []);
   useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
-  const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
-  const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
+  const allAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
+  const accountMap = useMemo(() => ({ ...ACCOUNT_BY_ID, ...Object.fromEntries(allAccounts.map((a) => [a.id, { ...a, name: accountPreferences[a.id]?.name || a.name }])) }), [allAccounts, accountPreferences]);
+  const displayAccounts = allAccounts.filter((item) => accountPreferences[item.id]?.visible !== false).map((item) => ({ ...item, name: accountPreferences[item.id]?.name || item.name }));
   const availableDashboardTypes = accountsLoaded
     ? DASHBOARD_TYPES.filter((dashboardType) => remoteAccounts.some((item) => item.type === dashboardType))
     : [type];
-  const visibleAccountIds = accountsLoaded
-    ? remoteAccounts.filter((item) => item.type === type).map((item) => item.id)
-    : ACCOUNT_GROUPS[type];
+  const visibleAccountIds = displayAccounts.filter((item) => item.type === type).map((item) => item.id);
   const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || remoteAccounts[0] || ACCOUNTS[0];
   useEffect(() => {
     if (!accountsLoaded || !remoteAccounts.length || availableDashboardTypes.includes(type)) return;
@@ -713,9 +718,24 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     "bravera-mobile-hidden",
     false,
   );
-  const [attachments, setAttachments] = useState<Record<string, Attachment>>(
-    {},
-  );
+  const [attachments, setAttachments] = useState<Record<string, Attachment[]>>({});
+  const [attachmentsLoaded, setAttachmentsLoaded] = useState(false);
+  const attachmentOwner = authSession.user?.userId || authSession.user?.email || "anonymous";
+  useEffect(() => {
+    let cancelled = false;
+    setAttachmentsLoaded(false);
+    void loadImageAttachments(attachmentOwner).then((saved) => {
+      if (!cancelled) setAttachments(saved);
+    }).catch(() => {
+      if (!cancelled) setAttachments({});
+    }).finally(() => {
+      if (!cancelled) setAttachmentsLoaded(true);
+    });
+    return () => { cancelled = true; };
+  }, [attachmentOwner]);
+  useEffect(() => {
+    if (attachmentsLoaded) void saveImageAttachments(attachmentOwner, attachments).catch(() => {});
+  }, [attachments, attachmentsLoaded, attachmentOwner]);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [toast, setToast] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -764,8 +784,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   }, []);
 
   const transactions = useMemo(
-    () => ledger.transactions,
-    [ledger.transactions],
+    () => ledger.transactions.filter((item) => accountPreferences[item.accountId]?.activity !== false),
+    [ledger.transactions, accountPreferences],
   );
   const selectedTransaction = transactions.find(
     (item) => item.id === params.get("transaction"),
@@ -971,6 +991,13 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
             `${a.name} x${a.number} is at ${money(bal)}, under your ${money(appSettings.lowBalanceThreshold)} alert threshold.`, todayIso);
       }
     }
+    for (const a of remoteAccounts) {
+      const pref = accountPreferences[a.id];
+      if (a.kind !== "deposit" || !pref?.alertsEnabled || !(pref.lowBalanceThreshold > 0)) continue;
+      const bal = balance(a.id);
+      if (bal < pref.lowBalanceThreshold) push(`acct-bal-${a.id}`, "balance", `Low balance in ${pref.name || a.name}`,
+        `${pref.name || a.name} x${a.number} is at ${money(bal)}, under your ${money(pref.lowBalanceThreshold)} account alert threshold.`, todayIso);
+    }
 
     const window = addDays(todayIso, -30);
     for (const t of transactions) {
@@ -986,7 +1013,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           `${money(t.amount)} from ${t.name.replace(/^ZELLE FROM /i, "")} was deposited to your account.`, t.date);
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
-  }, [appSettings, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso, accountsLoaded, remoteCards, remoteAccounts, accountMap, ledger.adjustments]);
+  }, [appSettings, accountPreferences, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso, accountsLoaded, remoteCards, remoteAccounts, accountMap, ledger.adjustments]);
 
   const dismissNotification = (id: string) =>
     setDismissedNotifs((cur) => ({
@@ -1179,7 +1206,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       transaction={item}
       account={accountMap[item.accountId]}
       note={notes[item.id]}
-      attached={Boolean(attachments[item.id])}
+      attached={Boolean(attachments[item.id]?.length)}
       flagged={Boolean(flags[item.id])}
       overview={inOverview}
       selected={!inOverview && isDesktop && item.id === activeInspectedId}
@@ -1247,6 +1274,20 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId] || DEFAULT_CARD_SETTINGS["debit-checking"];
       return { ...prev, [cardId]: { ...current, ...patch } };
     });
+    if (typeof patch.on === "boolean" && remoteCards.some((item) => item.id === cardId)) {
+      void apiSetCustomerCardStatus(cardId, patch.on).then(() => {
+        setRemoteCards((current) => current.map((item) => item.id === cardId ? { ...item, active: patch.on! } : item));
+      }).catch((error) => setToast(error instanceof Error ? error.message : "Card status could not be updated."));
+    }
+  };
+  const reissueCustomerCard = async (cardId: string) => {
+    const result = await apiReissueCustomerCard(cardId);
+    setRemoteCards((current) => [
+      ...current.map((item) => item.id === cardId ? { ...item, active: false } : item),
+      result.card,
+    ]);
+    setCardPrefs((current) => ({ ...current, [result.card.id]: { ...DEFAULT_CARD_SETTINGS["debit-checking"], on: true, reportedLost: false } }));
+    return result.card.id;
   };
 
   /* ---- Rewards: 1.5 pts per $1 on credit card purchases (Signature) ---- */
@@ -1319,11 +1360,18 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           [tx.id]: value,
         }))
       }
-      attachment={attachments[tx.id]}
+      attachment={attachments[tx.id] || []}
       onAttachment={(value) =>
+        setAttachments((current) => ({
+          ...current,
+          [tx.id]: [...(current[tx.id] || []), value],
+        }))
+      }
+      onRemoveAttachment={(index) =>
         setAttachments((current) => {
+          const remaining = (current[tx.id] || []).filter((_, i) => i !== index);
           const next = { ...current };
-          if (value) next[tx.id] = value;
+          if (remaining.length) next[tx.id] = remaining;
           else delete next[tx.id];
           return next;
         })
@@ -1512,6 +1560,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                   </div>
                 </section>
                 <div className="bank-overview-content">
+
+
                   <section className="bank-dashboard-promo bank-switchkit-card" aria-labelledby="switch-kit-card-title">
                     <div className="bank-dashboard-card-heading">
                       <h2 id="switch-kit-card-title">Switch Kit</h2>
@@ -1555,11 +1605,11 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                           )}
                           <button
                             type="button"
-                            className={`bank-icon-button ${txLoading ? "is-spinning" : ""}`}
-                            aria-label="Refresh transactions"
-                            onClick={() => triggerTxLoad(520)}
+                            className="bank-icon-button"
+                            aria-label="Search transactions"
+                            onClick={() => go("transactions", { account: activeAccount, search: "true" })}
                           >
-                            <RefreshCw size={18} strokeWidth={2} />
+                            <Search size={19} strokeWidth={1.9} />
                           </button>
                         </div>
                       }
@@ -1587,6 +1637,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                       See more
                     </button>
                   </section>
+
+
                   <BankNotice />
                 </div>
               </>
@@ -1822,8 +1874,22 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <LayoutDashboard size={19} />
               Dashboard
             </button>
-            <p className="bank-menu-label">ACCOUNT TYPES</p>
-            <nav aria-label="Account type dashboards">
+            <p className="bank-menu-label">BANKING</p>
+            <nav className="bank-menu-primary" aria-label="Banking navigation">
+              <button onClick={() => { closeSheet(); go("home"); }}><LayoutDashboard size={19} />Dashboard</button>
+              <button onClick={() => { closeSheet(); go("accounts"); }}><Wallet size={19} />Accounts</button>
+              <button onClick={() => setSheet("message")}><MessageSquarePlus size={19} />Messages</button>
+              <button onClick={() => setSheet("transfer")}><Repeat2 size={19} />Transfers</button>
+              <button onClick={() => setSheet("deposit")}><Download size={19} />Deposit checks</button>
+              <button onClick={() => setSheet("billpay")}><Banknote size={19} />Bill pay</button>
+              <button onClick={() => setSheet("zelle")}><CircleDollarSign size={19} />Send money with Zelle®</button>
+              <button onClick={() => setSheet("give")}><PiggyBank size={19} />Savings Center</button>
+              <button onClick={() => setSheet("give")}><Sparkles size={19} />Giving Center</button>
+              <button onClick={() => setSheet("switchkit")}><Repeat2 size={19} />Switch Kit</button>
+              <button onClick={() => setSheet("locations")}><ShieldAlertIcon size={19} />Support</button>
+            </nav>
+            <p className="bank-menu-label bank-menu-secondary-label">ACCOUNT TYPES</p>
+            <nav className="bank-menu-secondary-nav" aria-label="Account type dashboards">
               {availableDashboardTypes.map((group) => {
                 const Icon = ACCOUNT_ICONS[group];
                 return (
@@ -1841,8 +1907,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 );
               })}
             </nav>
-            <p className="bank-menu-label">TOOLS</p>
-            <div className="bank-menu-tools">
+            <p className="bank-menu-label bank-menu-tools-label">TOOLS</p>
+            <div className="bank-menu-tools bank-menu-tools-list">
               <button onClick={() => setSheet("zelle")}><Send size={18} />Send money with Zelle&reg;</button>
 
               <button onClick={() => setSheet("cards")}>
@@ -1925,6 +1991,11 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               </button>
             </div>
             <div className="bank-menu-bottom">
+              <div className="bank-menu-user-footer">
+                <ProfileAvatar photo={profilePhoto} name={profileFullName} />
+                <strong>{profileFullName}</strong>
+                <ChevronRight size={18} />
+              </div>
               <button
                 onClick={() => {
                   closeSheet();
@@ -2078,7 +2149,19 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
         )}
 
         {sheet === "account-info" && (
-          <NativeSheet title="Account information" onClose={closeSheet}>
+          <NativeSheet title="Details" onClose={closeSheet} wide fullScreen>
+            <nav className="bank-account-service-list" aria-label="Account services">
+              <button onClick={() => { closeSheet(); go("transactions", { account: infoAccount.id }); }}><FileText size={21} />Transactions</button>
+              <button onClick={() => setSheet("zelle")}><CircleDollarSign size={21} />Send money with Zelle®</button>
+              <button onClick={() => setSheet("deposit")}><Download size={21} />Deposit checks</button>
+              <button onClick={() => { setStatementAcctId(infoAccount.id); setSheet("statements"); }}><FileSpreadsheet size={21} />Documents</button>
+              <button onClick={() => setSheet("stop-payments")}><ScanLine size={21} />Stop payments</button>
+              {infoAccount.cardId && <button onClick={() => setSheet("cards")}><CreditCard size={21} />Card management</button>}
+              <button onClick={() => setSheet("notifications")}><BellRing size={21} />Alert preferences</button>
+              <button onClick={() => setSheet("account-settings")}><Settings size={21} />Settings</button>
+              <button onClick={() => setSheet("message")}><MessageSquarePlus size={21} />Attach to a conversation</button>
+            </nav>
+            <h3 className="bank-account-info-heading">Details</h3>
             <dl className="bank-account-information">
               <div>
                 <dt>Account</dt>
@@ -2241,12 +2324,21 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 View statements
               </button>
             </div>
+            <div className="bank-info-cta-row">
+              <button className="bank-primary-button" onClick={() => setSheet("account-settings")}>Account settings</button>
+            </div>
             <BankNotice>Balances reflect your current available funds.</BankNotice>
           </NativeSheet>
         )}
 
+        {sheet === "account-settings" && (
+          <NativeSheet title="Account settings" onClose={closeSheet} wide>
+            <AccountPreferences account={infoAccount} preferences={accountPreferences[infoAccount.id]} onSave={(patch) => { const saved = { name: patch.name || infoAccount.name, visible: patch.visible, activity: patch.activity, alertsEnabled: patch.alertsEnabled, lowBalanceThreshold: patch.lowBalanceThreshold }; setAccountPreferences((current) => ({ ...current, [infoAccount.id]: saved })); void apiSetAccountPreferences(infoAccount.id, saved).catch(() => setToast("Saved on this device only; server sync is unavailable.")); }} notify={setToast} onDocuments={() => { setStatementAcctId(infoAccount.id); setSheet("statements"); }} onAdvanced={() => setSheet("settings")} />
+          </NativeSheet>
+        )}
+
         {sheet === "cards" && (
-          <NativeSheet title="Card Management" onClose={closeSheet} wide>
+          <NativeSheet title="Manage card" onClose={closeSheet} wide>
             {remoteCards.filter((cardItem) => remoteAccounts.some((accountItem) => accountItem.id === cardItem.accountId)).length ? <CardManagement
               cards={remoteCards.filter((cardItem) => remoteAccounts.some((accountItem) => accountItem.id === cardItem.accountId))}
               accounts={remoteAccounts}
@@ -2254,6 +2346,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               prefs={cardPrefs}
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
+              onReorder={reissueCustomerCard}
               notify={setToast}
             /> : <p className="bank-empty-state">No cards are associated with your open accounts.</p>}
           </NativeSheet>
