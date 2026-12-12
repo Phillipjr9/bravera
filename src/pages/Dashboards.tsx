@@ -9,7 +9,6 @@ import {
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
-  AlertTriangle,
   BellRing,
   Banknote,
   BarChart3,
@@ -1851,7 +1850,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button className="is-active" aria-current="page" onClick={() => { closeSheet(); go("home"); }}><LayoutDashboard size={19} />Dashboard</button>
               <button onClick={() => setSheet("message")}><MessageSquarePlus size={19} />Messages</button>
               <button onClick={() => { closeSheet(); go("accounts"); }}><Wallet size={19} />Accounts</button>
-              <button onClick={() => setSheet("account-info")}><Landmark size={19} />Account numbers</button>
               <button onClick={() => setSheet("transfer")}><Repeat2 size={19} />Transfers</button>
               <button onClick={() => setSheet("deposit")}><Download size={19} />Deposit checks</button>
               <button onClick={() => setSheet("billpay")}><Banknote size={19} />Bill pay</button>
@@ -1860,13 +1858,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("give")}><Sparkles size={19} />Giving Center</button>
               <button onClick={() => setSheet("switchkit")}><CreditCard size={19} />Switch Kit</button>
               <button onClick={() => setSheet("support")}><ShieldAlertIcon size={19} />Support</button>
-              <button onClick={() => { closeSheet(); go("transactions", { account: activeAccount }); }}><NotebookPen size={19} />Transactions</button>
-              <button onClick={() => { setStatementAcctId(activeAccount); setSheet("statements"); }}><FileText size={19} />Documents</button>
-              <button onClick={() => setSheet("stop-payments")}><ScanLine size={19} />Stop payments</button>
-              <button onClick={() => setSheet("cards")}><CreditCard size={19} />Card management</button>
-              <button onClick={() => setSheet("notifications")}><AlertTriangle size={19} />Alert preferences</button>
-              <button onClick={() => setSheet("settings")}><Settings size={19} />Settings</button>
-              <button onClick={() => setSheet("message")}><MessageSquarePlus size={19} />Attach to a conversation</button>
             </nav>
             <div className="bank-menu-bottom">
               <div className="bank-menu-user-footer">
