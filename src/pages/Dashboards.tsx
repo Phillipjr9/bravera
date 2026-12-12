@@ -510,7 +510,7 @@ function TransactionDetails({
               <dd>{transaction.category}</dd>
             </div>
           )}
-          {transaction.method && (
+          {transaction.method && transaction.method !== "Staff Entry" && (
             <div>
               <dt>Method</dt>
               <dd>{transaction.method}</dd>
