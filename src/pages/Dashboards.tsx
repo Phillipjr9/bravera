@@ -84,7 +84,6 @@ import {
   type Transaction,
   type DepositSwitch,
   type ExternalInstitution,
-  type GivingDonation,
   type OverdraftConsent,
   type RewardItem,
   type RewardRedemption,
@@ -639,10 +638,13 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       clearedAt: string | null;
     },
   ) => setReadState((cur) => next(cur));
-  const [goals, setGoals] = useLocalStore<SavingsGoal[]>("bravera-mobile-goals", [
-    { id: "goal-1", name: "Emergency fund", accountId: "savings", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
-  ]);
-  const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
+  const [goals, setGoals] = useLocalStore<SavingsGoal[]>("bravera-mobile-goals", [], (saved) =>
+    Array.isArray(saved)
+      ? (saved as SavingsGoal[])
+          .filter((goal) => goal.id !== "goal-1")
+          .map((goal) => ({ ...goal, balance: 0, roundUpEnabled: false, roundUpSplitPct: 0 }))
+      : [],
+  );
   const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
   const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", [], (saved) =>
@@ -1027,34 +1029,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const updateGoal = (id: string, patch: Partial<SavingsGoal>) =>
     setGoals((cur) => cur.map((g) => (g.id === id ? { ...g, ...patch } : g)));
   const deleteGoal = (id: string) => setGoals((cur) => cur.filter((g) => g.id !== id));
-  const recordDonation = (d: Omit<GivingDonation, "id" | "date" | "receipt" | "type">) => {
-    const id = `give-${crypto.randomUUID()}`;
-    const receipt = `GR-${String(Math.floor(100000 + Math.random() * 900000))}`;
-    setDonations((cur) => [
-      { ...d, id, date: todayIso, receipt, type: "donation" as const }, ...cur,
-    ]);
-    setLedger((current) => {
-      const adjustments = { ...current.adjustments };
-      adjustments[d.accountId] =
-        Math.round(((adjustments[d.accountId] ?? 0) - d.amount) * 100) / 100;
-      const tx: Transaction = {
-        id, accountId: d.accountId,
-        name: `DONATION — ${d.charityName.toUpperCase()}`, amount: -d.amount, date: todayIso,
-        description: `GIVING CENTER DONATION TO ${d.charityName.toUpperCase()} (EIN ${d.charityEin})${d.anonymous ? " • ANONYMOUS" : ""}`,
-        category: "Charitable Giving", status: "Posted", method: "Spiral Giving Network",
-        reference: receipt,
-      };
-      return { adjustments, transactions: [tx, ...current.transactions] };
-    });
-    setRecentTxIds((prev) => [id, ...prev].slice(0, 10));
-    setTxGen((g) => g + 1);
-  };
-  const recordRoundUp = (d: Omit<GivingDonation, "id" | "date" | "receipt" | "type">) => {
-    setDonations((cur) => [
-      { ...d, id: `ru-${crypto.randomUUID()}`, date: todayIso, receipt: `RU-${String(Math.floor(1000 + Math.random() * 9000))}`, type: "roundup" as const },
-      ...cur,
-    ]);
-  };
 
   /* ---- Scheduler: recurring series recorded from transfers/payments ---- */
   const runScheduledNow = (item: ScheduledItem) => {
@@ -2314,15 +2288,10 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           <NativeSheet title="Giving and Savings Center" onClose={closeSheet} wide>
             <GivingSavingsSheet
               goals={goals}
-              donations={donations}
               sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
               onCreateGoal={createGoal}
               onUpdateGoal={updateGoal}
               onDeleteGoal={deleteGoal}
-              onDonate={(d) => {
-                recordDonation(d);
-                recordRoundUp(d);
-              }}
               onNotify={setToast}
             />
           </NativeSheet>

@@ -1166,8 +1166,6 @@ export type OverdraftConsent = {
 /*  Round-ups + Giving Center (Spiral)                                 */
 /* ================================================================== */
 
-export const GIVING_MIN_DONATION = 5;
-
 export type SavingsGoal = {
   id: string;
   name: string;
@@ -1178,17 +1176,6 @@ export type SavingsGoal = {
   roundUpSplitPct: number; // share of round-up that goes to savings (0-100)
   completedAt?: string;
 };
-
-export type Charity = { id: string; ein: string; name: string; city: string; partner?: boolean };
-
-export const CHARITIES: Charity[] = [
-  { id: "ch1", ein: "45-0359303", name: "Great Plains Food Bank", city: "Fargo", partner: true },
-  { id: "ch2", ein: "41-1348409", name: "United Way of Bismarck-Mandan", city: "Bismarck", partner: true },
-  { id: "ch3", ein: "45-0396963", name: "Dakota Boys and Girls Ranch", city: "Minot", partner: true },
-  { id: "ch4", ein: "47-0906764", name: "Roughrider Honor Flight", city: "Dickinson" },
-  { id: "ch5", ein: "36-4291372", name: "Billings Family Service", city: "Billings" },
-  { id: "ch6", ein: "41-1918261", name: "Kerkhoven Community Fund", city: "Kerkhoven" },
-];
 
 export type GivingDonation = {
   id: string;

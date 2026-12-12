@@ -6,15 +6,15 @@ import {
   Trash2, TrendingUp, Wallet, XCircle,
 } from "lucide-react";
 import {
-  ACCOUNT_BY_ID, BILL_SWITCH_SUGGESTIONS, CHARITIES, CHECK_IMAGE_FEE_NOTE, DAILY_WIRE_LIMIT,
-  DOMESTIC_WIRE_FEE, ESTATEMENT_STEPS, GIVING_MIN_DONATION, INTERNATIONAL_WIRE_FEE,
+  ACCOUNT_BY_ID, BILL_SWITCH_SUGGESTIONS, CHECK_IMAGE_FEE_NOTE, DAILY_WIRE_LIMIT,
+  DOMESTIC_WIRE_FEE, ESTATEMENT_STEPS, INTERNATIONAL_WIRE_FEE,
   OVERDRAFT_CONFIG, PAYEE_CATEGORIES, POINT_CENT_VALUE, REWARD_CATALOG, STOP_PAYMENT_FEE,
   WIRE_CALLBACK_THRESHOLD, buildStatementLines, checkImageSvg, dateLabel, money, netWorth,
   nextDueDate, nextOccurrence, paymentWindowEnd, pointsToValue, rewardsPointsForSpend,
   statementText, taxDocText, validateIban, validatePayeeAccount, validatePayeeName,
   validateRoutingNumber, validateSwift, wireFee,
   type BankNotification, type Account, type Transaction, type DepositSwitch,
-  type ExternalInstitution, type GivingDonation, type RewardRedemption, type RewardItem,
+  type ExternalInstitution, type RewardRedemption, type RewardItem,
   type Payee, type ScheduledPayment, type StatementDoc, type EstatementEnrollment,
   type WireBeneficiary, type WireTransfer,
   type SavingsGoal, type ScheduledItem, type StopPayment, type SwitchStep, type TaxDoc,
@@ -156,38 +156,24 @@ export function OverdraftPanel({
 
 export function GivingSavingsSheet({
   goals,
-  donations,
   sourceAccounts,
   onCreateGoal,
   onUpdateGoal,
   onDeleteGoal,
-  onDonate,
   onNotify,
 }: {
   goals: SavingsGoal[];
-  donations: GivingDonation[];
   sourceAccounts: Account[];
   onCreateGoal: (g: Omit<SavingsGoal, "id" | "balance">) => void;
   onUpdateGoal: (id: string, patch: Partial<SavingsGoal>) => void;
   onDeleteGoal: (id: string) => void;
-  onDonate: (d: Omit<GivingDonation, "id" | "date" | "receipt" | "type">) => void;
   onNotify: (m: string) => void;
 }) {
   const [tab, setTab] = useState<"savings" | "giving" | "roundups">("savings");
-  const [newGoal, setNewGoal] = useState({ name: "", target: "500", accountId: "savings", roundUp: true, split: 50 });
-  const [charityId, setCharityId] = useState(CHARITIES[0].id);
-  const [amount, setAmount] = useState("25");
-  const [recurring, setRecurring] = useState(false);
-  const [anonymous, setAnonymous] = useState(false);
-  const [search, setSearch] = useState("");
+  const [newGoal, setNewGoal] = useState({ name: "", target: "500", accountId: "savings", roundUp: false, split: 0 });
   const [error, setError] = useState("");
 
-  const charity = CHARITIES.find((c) => c.id === charityId)!;
-  const filtered = CHARITIES.filter(
-    (c) => !search || `${c.name} ${c.city} ${c.ein}`.toLowerCase().includes(search.toLowerCase()),
-  );
-  const roundUpTotal = donations.filter((d) => d.type === "roundup").reduce((s, d) => s + d.amount, 0);
-  const givenTotal = donations.filter((d) => d.type === "donation").reduce((s, d) => s + d.amount, 0);
+
 
   const createGoal = (e: FormEvent) => {
     e.preventDefault();
@@ -204,24 +190,6 @@ export function GivingSavingsSheet({
     });
     onNotify(`Goal "${newGoal.name.trim()}" created.`);
     setNewGoal({ ...newGoal, name: "", target: "500" });
-  };
-
-  const donate = (e: FormEvent) => {
-    e.preventDefault();
-    const amt = Math.round(Number(amount) * 100) / 100;
-    if (!(amt >= GIVING_MIN_DONATION))
-      return setError(`The minimum donation amount is $${GIVING_MIN_DONATION}.`);
-    setError("");
-    onDonate({
-      charityName: charity.name,
-      charityEin: charity.ein,
-      amount: amt,
-      accountId: sourceAccounts[0]?.id ?? "checking",
-      anonymous,
-      recurring,
-    });
-    onNotify(`$${amt.toFixed(2)} donation recorded. Tax receipt issued immediately.`);
-    setAmount("25");
   };
 
   return (
@@ -280,7 +248,7 @@ export function GivingSavingsSheet({
                 </div>
                 {done && (
                   <p className="bank-field-help">
-                    Funds stay in the goal unless you move them. Delete to transfer back to {ACCOUNT_BY_ID[g.accountId]?.name}.
+                    Goal tracking only. It does not move money between accounts.
                   </p>
                 )}
               </div>
@@ -298,16 +266,7 @@ export function GivingSavingsSheet({
                 <option key={a.id} value={a.id}>{a.name} x{a.number}</option>
               ))}
             </select>
-            <button type="button" role="switch" aria-checked={newGoal.roundUp} aria-label="Enable round-ups" className="bank-switch-row bank-control-row" onClick={() => setNewGoal({ ...newGoal, roundUp: !newGoal.roundUp })}>
-              <span className="bank-control-text"><span><strong>Round up purchases into this goal</strong></span></span>
-              <span className={`bank-switch-pill ${newGoal.roundUp ? "is-on" : ""}`}><span /></span>
-            </button>
-            {newGoal.roundUp && (
-              <label htmlFor="goal-split" className="bank-mt-sm">
-                Split: {newGoal.split}% to savings, {100 - newGoal.split}% to Giving Center
-              </label>
-            )}
-            {newGoal.roundUp && <input id="goal-split" type="range" min="0" max="100" step="25" value={newGoal.split} onChange={(e) => setNewGoal({ ...newGoal, split: Number(e.target.value) })} />}
+            <p className="bank-field-help">This is a savings goal tracker only. Automatic transfers and round-ups are not connected.</p>
             {error && <p className="bank-form-error" role="alert">{error}</p>}
             <button type="submit" className="bank-primary-button"><Plus size={16} /> Create goal</button>
           </form>
@@ -315,110 +274,20 @@ export function GivingSavingsSheet({
       )}
 
       {tab === "giving" && (
-        <>
-          <p className="bank-form-intro">
-            Send funds to over 1.5 million registered U.S. organizations, or choose one of
-            Bravera's nonprofit partners. The minimum donation is ${GIVING_MIN_DONATION}. Search by
-            charity name, city or EIN.
-          </p>
-          <div className="bank-search-tools">
-            <div>
-              <Search size={17} />
-              <input aria-label="Find your charity or cause" placeholder="Find Your Charity or Cause" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-          </div>
-          <div className="bank-charity-list">
-            {filtered.map((c) => (
-              <button type="button" key={c.id} className={`bank-charity ${c.id === charityId ? "is-selected" : ""}`} onClick={() => setCharityId(c.id)}>
-                <span>
-                  <strong>{c.name}</strong>
-                  <small>{c.city} • EIN {c.ein}</small>
-                </span>
-                {c.partner && <span className="bank-pending-pill">Partner</span>}
-              </button>
-            ))}
-          </div>
-          <form className="bank-control-group" onSubmit={donate}>
-            <h3><Landmark size={16} /> Donate to {charity.name}</h3>
-            <label htmlFor="give-amount">Amount</label>
-            <div className="bank-amount-field"><span>$</span><input id="give-amount" type="number" inputMode="decimal" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-            <button type="button" role="switch" aria-checked={recurring} aria-label="Make recurring" className="bank-switch-row bank-control-row" onClick={() => setRecurring(!recurring)}>
-              <span className="bank-control-text"><span><strong>Make this a recurring donation</strong></span></span>
-              <span className={`bank-switch-pill ${recurring ? "is-on" : ""}`}><span /></span>
-            </button>
-            <button type="button" role="switch" aria-checked={anonymous} aria-label="Donate anonymously" className="bank-switch-row bank-control-row" onClick={() => setAnonymous(!anonymous)}>
-              <span className="bank-control-text"><span><strong>Donate anonymously</strong><small>Your data won't be shared with the nonprofit</small></span></span>
-              <span className={`bank-switch-pill ${anonymous ? "is-on" : ""}`}><span /></span>
-            </button>
-            {error && <p className="bank-form-error" role="alert">{error}</p>}
-            <button type="submit" className="bank-primary-button"><Landmark size={16} /> Donate {money(Number(amount) || 0)}</button>
-          </form>
-          <div className="bank-give-faq">
-            <h3>How donations post</h3>
-            <p>
-              Funds reach our holding account within 1–2 days, then Spiral distributes them,
-              typically within 45 days. You receive a tax receipt immediately after donating.
-            </p>
-          </div>
-        </>
+        <div className="bank-empty-state">
+          <Landmark size={28} />
+          <h2>Giving partner not connected</h2>
+          <p>Giving is unavailable until a verified giving provider is connected. No donation or tax receipt will be generated here.</p>
+        </div>
       )}
 
       {tab === "roundups" && (
-        <>
-          <div className="bank-give-stats">
-            <div><strong>{money(roundUpTotal)}</strong><span>Rounded up to savings</span></div>
-            <div><strong>{money(givenTotal)}</strong><span>Given to nonprofits</span></div>
-          </div>
-          <p className="bank-form-intro">
-            Every debit purchase rounds up to the next dollar. You can split the spare change
-            between a savings goal and a nonprofit.
-          </p>
-          <button
-            type="button"
-            className="bank-secondary-button"
-            onClick={() => {
-              const eligible = goals.filter((g) => g.roundUpEnabled);
-              if (!eligible.length) return onNotify("Enable round-ups on a savings goal first.");
-              const g = eligible[0];
-              const donated = (g.roundUpSplitPct / 100) * 1;
-              const saved = 1 - donated;
-              onUpdateGoal(g.id, { balance: Math.round((g.balance + saved) * 100) / 100 });
-              onDonate({
-                charityName: charity.name,
-                charityEin: charity.ein,
-                amount: Math.max(GIVING_MIN_DONATION, Math.round(donated * 100) / 100),
-                accountId: g.accountId,
-                anonymous: true,
-                recurring: false,
-              });
-              onNotify(`Purchase round-up: ${money(saved)} to savings, ${money(Math.max(GIVING_MIN_DONATION, donated))} to ${charity.name}.`);
-            }}
-          >
-            <Sparkles size={16} /> Try a round-up purchase
-          </button>
-          {donations.length > 0 && (
-            <div className="bank-give-history">
-              <h3>Recent activity</h3>
-              {donations.slice(0, 6).map((d) => (
-                <div className="bank-zelle-item" key={d.id}>
-                  <div className="bank-zelle-item-top">
-                    <span className="bank-zelle-item-name">
-                      {d.type === "roundup" ? <Sparkles size={15} /> : <Landmark size={15} />}
-                      {d.type === "roundup" ? `Round-up — ${d.charityName}` : d.charityName}
-                    </span>
-                    <strong>{money(d.amount)}</strong>
-                  </div>
-                  <p className="bank-zelle-item-meta">
-                    Receipt #{d.receipt} • {d.anonymous ? "Anonymous" : "Donor info shared"}
-                    {d.recurring ? " • Recurring" : ""}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+        <div className="bank-callout bank-callout-info">
+          <Sparkles size={17} />
+          <div><strong>Round-ups are not connected</strong><p>This prototype does not transfer savings or make donations. A verified provider integration is needed to enable these features.</p></div>
+        </div>
       )}
-      <BankNotice>Round-ups, goals and donations apply to your selected accounts.</BankNotice>
+      <BankNotice>Savings goals are trackers only and do not move money.</BankNotice>
     </div>
   );
 }
