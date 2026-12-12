@@ -9,6 +9,7 @@ import {
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
+  AlertTriangle,
   BellRing,
   Banknote,
   BarChart3,
@@ -2001,10 +2002,10 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => { closeSheet(); go("transactions", { account: infoAccount.id }); }}><FileText size={21} />Transactions</button>
               <button onClick={() => setSheet("zelle")}><CircleDollarSign size={21} />Send money with Zelle®</button>
               <button onClick={() => setSheet("deposit")}><Download size={21} />Deposit checks</button>
-              <button onClick={() => { setStatementAcctId(infoAccount.id); setSheet("statements"); }}><FileSpreadsheet size={21} />Documents</button>
+              <button onClick={() => { setStatementAcctId(infoAccount.id); setSheet("statements"); }}><FileText size={21} />Documents</button>
               <button onClick={() => setSheet("stop-payments")}><ScanLine size={21} />Stop payments</button>
               {infoAccount.cardId && <button onClick={() => setSheet("cards")}><CreditCard size={21} />Card management</button>}
-              <button onClick={() => setSheet("notifications")}><BellRing size={21} />Alert preferences</button>
+              <button onClick={() => setSheet("notifications")}><AlertTriangle size={21} />Alert preferences</button>
               <button onClick={() => setSheet("account-settings")}><Settings size={21} />Settings</button>
               <button onClick={() => setSheet("message")}><MessageSquarePlus size={21} />Attach to a conversation</button>
             </nav>
