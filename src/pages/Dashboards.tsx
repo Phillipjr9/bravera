@@ -125,7 +125,7 @@ import {
   WireSheet, type BillSwitchItem,
 } from "../components/banking/Extras";
 import {
-  DEFAULT_ESTATEMENT_ENROLLMENT, DEFAULT_PAYEES, DEFAULT_WIRE_BENEFICIARIES,
+  DEFAULT_ESTATEMENT_ENROLLMENT, DEFAULT_WIRE_BENEFICIARIES,
   DOMESTIC_WIRE_FEE, INTERNATIONAL_WIRE_FEE, WIRE_CALLBACK_THRESHOLD,
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
@@ -653,7 +653,9 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const [institutions, setInstitutions] = useState<ExternalInstitution[]>(DEFAULT_INSTITUTIONS);
   const [odConsent, setOdConsent] = useLocalStore<OverdraftConsent>("bravera-mobile-odp", { optedIn: false });
   const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", "t2");
-  const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", DEFAULT_PAYEES);
+  const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", [], (saved) =>
+    Array.isArray(saved) ? saved.filter((payee) => !["py-1", "py-2", "py-3", "py-4"].includes(String((payee as Payee)?.id))) as Payee[] : [],
+  );
   const [billPayments, setBillPayments] = useLocalStore<ScheduledPayment[]>("bravera-mobile-billpay", []);
   const [wireBeneficiaries, setWireBeneficiaries] = useLocalStore<WireBeneficiary[]>("bravera-mobile-wire-benes", DEFAULT_WIRE_BENEFICIARIES);
   const [wires, setWires] = useLocalStore<WireTransfer[]>("bravera-mobile-wires", []);

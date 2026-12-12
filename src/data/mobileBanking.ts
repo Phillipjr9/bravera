@@ -1427,13 +1427,6 @@ export type ScheduledPayment = {
   paidAt?: string;
 };
 
-export const DEFAULT_PAYEES: Payee[] = [
-  { id: "py-1", name: "YOUR TOWN UTILITIES", nickname: "Electric & water", category: "Utilities", deliveryMethod: "electronic", accountNumber: "8891002341", paymentLeadDays: 2, createdAt: "2023-06-14" },
-  { id: "py-2", name: "MIDCO FIBER INTERNET", nickname: "Internet", category: "Internet", deliveryMethod: "electronic", accountNumber: "3320991188", paymentLeadDays: 2, createdAt: "2023-09-02" },
-  { id: "py-3", name: "GEICO AUTO INSURANCE", nickname: "Car insurance", category: "Insurance", deliveryMethod: "electronic", accountNumber: "7788440210", paymentLeadDays: 3, createdAt: "2022-04-19" },
-  { id: "py-4", name: "BISMARCK TRIBUNE", nickname: "Newspaper", category: "Subscriptions", deliveryMethod: "check", accountNumber: "SUB-4471", mailingAddress: "PO Box 1208, Bismarck, ND 58502", paymentLeadDays: 7, createdAt: "2024-01-08" },
-];
-
 export const PAYEE_CATEGORIES = [
   "Utilities", "Internet", "Insurance", "Subscriptions", "Credit Card",
   "Mortgage/Rent", "Loan", "Medical", "Education", "Government", "Other",
