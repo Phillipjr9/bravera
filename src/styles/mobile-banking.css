@@ -4959,8 +4959,8 @@ input[type="range"] {
 @media (max-width: 767px) {
   .bank-dashboard-topbar .bank-status-label { display: none; }
   .bank-account-card {
-    min-height: 136px;
-    padding: 22px 30px;
+    min-height: 19vw;
+    padding: 3vw 4vw;
     border-radius: 16px;
   }
   .bank-account-name,
@@ -4968,24 +4968,24 @@ input[type="range"] {
   .bank-account-number,
   .bank-account-available { font-size: 15px; }
   .bank-quick-actions {
-    gap: 14px;
+    gap: 2vw;
     grid-auto-columns: 21.5%;
-    margin-top: 38px;
+    margin-top: 5vw;
   }
   .bank-quick-actions > button {
-    height: 152px;
-    gap: 13px;
-    border-radius: 16px;
+    height: 21vw;
+    gap: 1.8vw;
+    border-radius: 2.2vw;
   }
-  .bank-quick-actions > button svg { width: 48px; height: 48px; }
-  .bank-quick-actions span { font-size: 15px; }
-  .bank-overview-content { padding-right: 30px; padding-left: 30px; }
+  .bank-quick-actions > button svg { width: 6.6vw; height: 6.6vw; }
+  .bank-quick-actions span { font-size: 2.05vw; }
+  .bank-overview-content { padding-right: 4vw; padding-left: 4vw; }
   .bank-switchkit-card {
-    min-height: 486px;
+    min-height: 66vw;
     grid-template-rows: auto auto 1fr auto auto;
-    gap: 22px;
-    padding: 28px 30px 20px;
-    border-radius: 18px;
+    gap: 3vw;
+    padding: 4vw 4.2vw 2.8vw;
+    border-radius: 2.5vw;
   }
   .bank-switchkit-card h3,
   .bank-bulletin-copy h3 { font-size: 18px; }
