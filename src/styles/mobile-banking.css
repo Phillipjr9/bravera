@@ -4947,3 +4947,11 @@ input[type="range"] {
   .bank-dark .bank-menu-primary > button { min-height: 48px; padding-top: 9px; padding-bottom: 9px; }
   .bank-dark .bank-menu-primary > button.is-active { min-height: 52px; }
 }
+.bank-account-numbers-heading {
+  margin: 0 -16px;
+  padding: 16px 20px 8px;
+  background: #141517;
+  color: #92969d;
+  font-size: 15px;
+  font-weight: 500;
+}

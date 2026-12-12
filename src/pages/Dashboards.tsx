@@ -2018,6 +2018,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("message")}><MessageSquarePlus size={21} />Attach to a conversation</button>
             </nav>
             <h3 className="bank-account-info-heading">Details</h3>
+            <h4 className="bank-account-numbers-heading">Account numbers</h4>
             <dl className="bank-account-information">
               <div>
                 <dt>Account</dt>
