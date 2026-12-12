@@ -1845,6 +1845,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button className="is-active" aria-current="page" onClick={() => { closeSheet(); go("home"); }}><LayoutDashboard size={19} />Dashboard</button>
               <button onClick={() => setSheet("message")}><MessageSquarePlus size={19} />Messages</button>
               <button onClick={() => { closeSheet(); go("accounts"); }}><Wallet size={19} />Accounts</button>
+              <button onClick={() => setSheet("account-info")}><Landmark size={19} />Account numbers</button>
               <button onClick={() => setSheet("transfer")}><Repeat2 size={19} />Transfers</button>
               <button onClick={() => setSheet("deposit")}><Download size={19} />Deposit checks</button>
               <button onClick={() => setSheet("billpay")}><Banknote size={19} />Bill pay</button>
