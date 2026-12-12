@@ -4995,3 +4995,65 @@ input[type="range"] {
   .bank-bulletin-card { border-radius: 18px; }
   .bank-bulletin-card .bank-dashboard-card-heading { padding: 24px 30px 16px; }
 }
+/* Refreshed account settings workspace */
+.bank-settings { display: grid; gap: 12px; color: #24272b; }
+.bank-settings-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 18px 20px; border: 1px solid #e7e9ed; border-radius: 14px;
+  background: linear-gradient(135deg,#fff 0%,#f4f6f8 100%);
+}
+.bank-settings-hero h2 { margin: 3px 0 4px; font-size: 23px; line-height: 1.2; }
+.bank-settings-hero p { margin: 0; color: #737b84; font-size: 13px; }
+.bank-settings-eyebrow { color: #9c7a36; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+.bank-settings-secure { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; padding: 8px 10px; border: 1px solid #dce9df; border-radius: 999px; background: #eef7f0; color: #386447; font-size: 11px; font-weight: 700; }
+.bank-settings-nav { display: flex; gap: 7px; overflow-x: auto; padding: 1px 0 5px; scrollbar-width: none; }
+.bank-settings-nav::-webkit-scrollbar { display:none; }
+.bank-settings-nav a { flex: 0 0 auto; padding: 8px 12px; border: 1px solid #e1e4e8; border-radius: 999px; background: #fff; color: #49515a; font-size: 12px; font-weight: 650; text-decoration: none; }
+.bank-settings-nav a:hover,.bank-settings-nav a:focus-visible { border-color:#d7b35f; background:#fffaf0; color:#684c17; }
+.bank-settings .bank-control-group { margin: 0 0 10px; padding: 17px; border: 1px solid #e5e7eb; border-radius: 13px; background: #fff; box-shadow: 0 4px 16px #10182008; }
+.bank-settings .bank-control-group > h3 { display:flex; align-items:center; gap:9px; margin:0 0 13px; padding-bottom:11px; border-bottom:1px solid #eceef1; color:#242a30; font-size:15px; font-weight:750; }
+.bank-settings .bank-control-group > h3 svg { color:#b08a3c; }
+.bank-settings .bank-settings-profile { padding:11px 12px; border:1px solid #eceef1; border-radius:10px; background:#f8f9fa; }
+.bank-settings .bank-inline-field { display:grid; grid-template-columns:1fr auto; gap:7px 10px; margin-top:14px; }
+.bank-settings .bank-inline-field label { grid-column:1/-1; color:#58616b; font-size:12px; font-weight:700; }
+.bank-settings .bank-inline-field input,.bank-settings .bank-form-grid input,.bank-settings .bank-select-block select { min-height:42px; border:1px solid #d9dde2; border-radius:8px; background:#fff; padding:9px 11px; color:#20252a; }
+.bank-settings .bank-switch-row { min-height:54px; border-bottom:1px solid #f0f1f3; }
+.bank-settings .bank-control-text { gap:10px; }
+.bank-settings .bank-control-text strong { font-size:13px; }
+.bank-settings .bank-control-text small { margin-top:3px; color:#7b838c; font-size:11px; }
+.bank-settings .bank-segment-block,.bank-settings .bank-select-block { margin:13px 0; }
+.bank-settings .bank-segment-label,.bank-settings .bank-select-block>span { display:block; margin-bottom:7px; color:#56606a; font-size:12px; font-weight:700; }
+.bank-settings .bank-segment { padding:4px; border:1px solid #e3e6e9; border-radius:10px; background:#f4f5f6; }
+.bank-settings .bank-segment button { min-height:34px; border-radius:7px; color:#59616a; font-size:12px; }
+.bank-settings .bank-segment button.is-active { background:#fff; color:#33291a; box-shadow:0 1px 5px #10182020; }
+.bank-settings .bank-secondary-button { min-height:40px; padding:8px 12px; border:1px solid #d7dbe0; border-radius:8px; background:#f7f8f9; color:#30363c; font-weight:700; }
+.bank-settings .bank-control-group-lost { border-color:#f0dddd; }
+.bank-settings .bank-control-group-lost > h3 svg,.bank-settings .bank-control-group-lost .bank-secondary-button { color:#a94646; }
+@media (min-width:768px) {
+  .bank-settings-hero,.bank-settings-nav { grid-column:1/-1; }
+  .bank-settings .bank-control-group { padding:20px; }
+}
+@media (max-width:767px) {
+  .bank-settings-hero { align-items:flex-start; padding:15px; }
+  .bank-settings-hero h2 { font-size:20px; }
+  .bank-settings-hero p { max-width:230px; font-size:12px; }
+  .bank-settings-secure { padding:7px 8px; font-size:10px; }
+  .bank-settings .bank-control-group { padding:14px; }
+}
+.bank-dark .bank-settings { color:#eceef1; }
+.bank-dark .bank-settings-hero { border-color:#383a3f; background:linear-gradient(135deg,#252629,#1b1c1e); }
+.bank-dark .bank-settings-hero p { color:#aeb3bb; }
+.bank-dark .bank-settings-secure { border-color:#34483a; background:#202c24; color:#b5d5bc; }
+.bank-dark .bank-settings-nav a { border-color:#393b40; background:#202124; color:#d0d3d8; }
+.bank-dark .bank-settings-nav a:hover,.bank-dark .bank-settings-nav a:focus-visible { border-color:#80682f; background:#302a1e; color:#f1d17c; }
+.bank-dark .bank-settings .bank-control-group { border-color:#35373b; background:#1d1e20; box-shadow:0 4px 16px #0003; }
+.bank-dark .bank-settings .bank-control-group > h3 { border-color:#35373b; color:#f0f1f3; }
+.bank-dark .bank-settings .bank-settings-profile { border-color:#37393d; background:#242528; }
+.bank-dark .bank-settings .bank-inline-field label,.bank-dark .bank-settings .bank-segment-label,.bank-dark .bank-settings .bank-select-block>span { color:#c2c6cc; }
+.bank-dark .bank-settings .bank-switch-row { border-color:#333538; }
+.bank-dark .bank-settings .bank-control-text small { color:#a3a8af; }
+.bank-dark .bank-settings .bank-inline-field input,.bank-dark .bank-settings .bank-form-grid input,.bank-dark .bank-settings .bank-select-block select { border-color:#414348; background:#111214; color:#eceef1; }
+.bank-dark .bank-settings .bank-segment { border-color:#3a3c41; background:#151618; }
+.bank-dark .bank-settings .bank-segment button.is-active { background:#37332a; color:#f4d37e; }
+.bank-dark .bank-settings .bank-secondary-button { border-color:#414348; background:#28292c; color:#e3e5e8; }
+.bank-dark .bank-settings .bank-control-group-lost { border-color:#543737; }

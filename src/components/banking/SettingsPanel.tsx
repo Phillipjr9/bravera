@@ -94,9 +94,16 @@ export function SettingsPanel({
 
   return (
     <div className="bank-settings">
+      <header className="bank-settings-hero">
+        <div><span className="bank-settings-eyebrow">ACCOUNT CENTER</span><h2>Settings</h2><p>Manage your profile, security, alerts and banking preferences.</p></div>
+        <span className="bank-settings-secure"><LockKeyhole size={15} /> Secure settings</span>
+      </header>
+      <nav className="bank-settings-nav" aria-label="Settings sections">
+        <a href="#settings-profile">Profile</a><a href="#settings-security">Security</a><a href="#settings-alerts">Alerts</a><a href="#settings-statements">Accounts</a><a href="#settings-communications">Preferences</a><a href="#settings-data">Data</a>
+      </nav>
       <aside className="bank-settings-side">
       {/* Profile */}
-      <section className="bank-control-group">
+      <section id="settings-profile" className="bank-control-group">
         <h3><UserRound size={16} /> Profile</h3>
         <div className="bank-settings-profile">
           <ProfileAvatar photo={profilePhoto} name={firstName} className="bank-settings-avatar" />
@@ -115,7 +122,7 @@ export function SettingsPanel({
       </aside>
       <div className="bank-settings-main">
       {/* Security */}
-      <section className="bank-control-group">
+      <section id="settings-security" className="bank-control-group">
         <h3><ShieldAlert size={16} /> Security</h3>
         <button type="button" className="bank-settings-link" onClick={onPasscode}>
           <LockKeyhole size={17} /> Lock session
@@ -141,7 +148,7 @@ export function SettingsPanel({
       </section>
 
       {/* Alerts */}
-      <section className="bank-control-group">
+      <section id="settings-alerts" className="bank-control-group">
         <h3><BellRing size={16} /> Alerts &amp; notifications</h3>
         <Toggle label="Transaction alerts" description="Push for every posted transaction" checked={settings.txAlerts} icon={Receipt} onChange={(v) => { onChange({ txAlerts: v }); notify(v ? "Transaction alerts on." : "Transaction alerts off."); }} />
         <Toggle label="Large purchase alert" description={`Purchases over ${settings.largePurchaseThreshold >= 0 ? "$" + settings.largePurchaseThreshold.toFixed(2) : "$0.00"}`} checked={settings.largePurchaseAlert} icon={CreditCard} onChange={(v) => { onChange({ largePurchaseAlert: v }); notify(v ? "Large purchase alerts on." : "Large purchase alerts off."); }} />
@@ -163,7 +170,7 @@ export function SettingsPanel({
       </section>
 
       {/* Statements */}
-      <section className="bank-control-group">
+      <section id="settings-statements" className="bank-control-group">
         <h3><FileText size={16} /> Statements &amp; documents</h3>
         <Segment label="Statement delivery" value={settings.statements} options={[{ value: "electronic", label: "E-statements" }, { value: "paper", label: "Paper by mail" }]} onChange={(v) => { onChange({ statements: v }); notify(v === "electronic" ? "E-statements selected." : "Paper statements selected."); }} />
         <label className="bank-select-block" htmlFor="settings-default-acct">
@@ -177,7 +184,7 @@ export function SettingsPanel({
       </section>
 
       {/* Communications & appearance */}
-      <section className="bank-control-group">
+      <section id="settings-communications" className="bank-control-group">
         <h3><Mail size={16} /> Communications</h3>
         <Toggle label="Promotional emails" description="Offers, product news and financial tips" checked={settings.marketingEmails} icon={Mail} onChange={(v) => { onChange({ marketingEmails: v }); notify(v ? "Promotional emails on." : "Promotional emails off."); }} />
         <div className="bank-select-block">
@@ -200,7 +207,7 @@ export function SettingsPanel({
       </section>
 
       {/* Data */}
-      <section className="bank-control-group bank-control-group-lost">
+      <section id="settings-data" className="bank-control-group bank-control-group-lost">
         <h3><Trash2 size={16} /> Account data</h3>
         <p className="bank-form-intro">Reset this app’s displayed balances, notes, card controls, Zelle® activity and preferences to their defaults.</p>
         <button type="button" className="bank-secondary-button" onClick={onReset}><Trash2 size={15} /> Reset app data</button>
