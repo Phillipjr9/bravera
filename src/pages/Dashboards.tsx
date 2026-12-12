@@ -1466,12 +1466,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           onVerifyPin={verifyPin}
           hasPin={authSession.hasPin !== false}
           onUnlockPasscode={unlockSession}
-          onLockSession={lockNow}
-          notificationCount={notifications.length}
-          scheduledCount={scheduled.length}
-          givingCount={goals.length + donations.length}
-          linkedCount={institutions.length}
-          stopsCount={stops.length}
           rewardsPoints={rewardsPoints}
         />
       ) : (

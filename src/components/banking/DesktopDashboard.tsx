@@ -1,31 +1,20 @@
 import { type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowUpRight,
-  BriefcaseBusiness,
-  Check,
   ChevronLeft,
   Copy,
   CreditCard,
+  CircleDollarSign,
   Download,
   Eye,
   EyeOff,
   FileSpreadsheet,
-  BarChart3,
-  BellRing,
-  CalendarClock,
-  House,
   Info,
   Banknote,
-  FileText,
-  Landmark,
-  Link2,
   LayoutDashboard,
-  MapPin,
-  ScanLine,
   ShieldAlert,
   Sparkles,
-  LockKeyhole,
   MessageSquarePlus,
   MoreHorizontal,
   PiggyBank,
@@ -33,8 +22,6 @@ import {
   Repeat2,
   Search,
   Send,
-  Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Wallet,
   X,
@@ -65,17 +52,6 @@ import {
 import { PasscodeGate } from "./PasscodeGate";
 import { ProfileAvatar } from "./ProfileAvatar";
 
-const ACCOUNT_ICONS = {
-  "business-checking": BriefcaseBusiness,
-  "business-savings": PiggyBank,
-  checking: Wallet,
-  savings: PiggyBank,
-  loans: Landmark,
-  mortgages: House,
-  "credit-cards": CreditCard,
-  "private-banking": ShieldCheck,
-};
-
 type View = "home" | "accounts" | "transactions" | "details" | "passcode";
 type DesktopSheet =
   | "transfer"
@@ -93,6 +69,7 @@ type DesktopSheet =
   | "scheduled"
   | "reports"
   | "locations"
+  | "support"
   | "overdraft"
   | "give"
   | "switchkit"
@@ -137,18 +114,12 @@ export function DesktopDashboard({
   onCopyText,
   cardPrefs,
   onToggleCardLock,
-  notificationCount,
-  scheduledCount,
-  givingCount,
-  linkedCount,
-  stopsCount,
   rewardsPoints,
   onGo,
   onOpenAccount,
   onOpenSheet,
   onUnlockPasscode,
   onVerifyPin,
-  onLockSession,
   hasPin = true,
 }: {
   type: DashboardType;
@@ -191,11 +162,6 @@ export function DesktopDashboard({
     CardSettings
   >;
   onToggleCardLock: (cardId: string) => void;
-  notificationCount: number;
-  scheduledCount: number;
-  givingCount: number;
-  linkedCount: number;
-  stopsCount: number;
   rewardsPoints: number;
   onGo: (next: View, extra?: Record<string, string>) => void;
   onOpenAccount: (acct: Account) => void;
@@ -203,7 +169,6 @@ export function DesktopDashboard({
   
   onUnlockPasscode: () => void;
   onVerifyPin: (pin: string) => Promise<boolean>;
-  onLockSession: () => void;
   hasPin?: boolean;
 }) {
   const navigate = useNavigate();
@@ -253,136 +218,17 @@ export function DesktopDashboard({
 
         <div className="bank-web-sidebar-scroll">
           <nav className="bank-web-primary-nav" aria-label="Primary banking menu">
-            <button
-              type="button"
-              className={view === "home" ? "is-active" : ""}
-              onClick={() => onGo("home")}
-            >
-              <LayoutDashboard size={18} />
-              <span>Dashboard</span>
-            </button>
-            <button
-              type="button"
-              className={view === "accounts" ? "is-active" : ""}
-              onClick={() => onGo("accounts")}
-            >
-              <Wallet size={18} />
-              <span>Accounts</span>
-            </button>
-            <button
-              type="button"
-              className={
-                view === "transactions" || view === "details" ? "is-active" : ""
-              }
-              onClick={() =>
-                onGo("transactions", { account: focusedAcct.id })
-              }
-            >
-              <FileSpreadsheet size={18} />
-              <span>Transactions</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("transfer")}>
-              <Repeat2 size={18} />
-              <span>Transfers</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("deposit")}>
-              <Download size={18} />
-              <span>Deposit checks</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("pay")}>
-              <ReceiptDollar size={18} strokeWidth={1.8} />
-              <span>Bill pay &amp; loans</span>
-            </button>
-
-            <button type="button" onClick={() => onOpenSheet("zelle")}>
-              <Send size={18} />
-              <span>Send money with Zelle&reg;</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("message")}>
-              <MessageSquarePlus size={18} />
-              <span>Messages</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("cards")}>
-              <CreditCard size={18} />
-              <span>Card management</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("settings")}>
-              <Settings size={18} />
-              <span>Settings</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("statements")}>
-              <FileSpreadsheet size={18} />
-              <span>Documents &amp; statements</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("notifications")}>
-              <BellRing size={18} />
-              <span>Alerts</span>
-              {notificationCount > 0 && <span className="bank-menu-count">{notificationCount}</span>}
-            </button>
-            <button type="button" onClick={() => onOpenSheet("scheduled")}>
-              <CalendarClock size={18} />
-              <span>Scheduled &amp; recurring</span>
-              {scheduledCount > 0 && <span className="bank-menu-count">{scheduledCount}</span>}
-            </button>
-            <button type="button" onClick={() => onOpenSheet("reports")}>
-              <BarChart3 size={18} />
-              <span>Reports &amp; export</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("locations")}>
-              <MapPin size={18} />
-              <span>Branch &amp; ATM locator</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("give")}>
-              <Sparkles size={18} />
-              <span>Giving &amp; Savings Center</span>
-              {givingCount > 0 && <span className="bank-menu-count">{givingCount}</span>}
-            </button>
-            <button type="button" onClick={() => onOpenSheet("switchkit")}>
-              <Link2 size={18} />
-              <span>Switch Kit</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("linked")}>
-              <Landmark size={18} />
-              <span>Linked institutions</span>
-              {linkedCount > 0 && <span className="bank-menu-count">{linkedCount}</span>}
-            </button>
-            <button type="button" onClick={() => onOpenSheet("taxdocs")}>
-              <FileText size={18} />
-              <span>Tax documents</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("idtheft")}>
-              <ShieldAlert size={18} />
-              <span>ID Theft Smart</span>
-            </button>
-            <button type="button" onClick={() => onOpenSheet("stop-payments")}>
-              <ScanLine size={18} />
-              <span>Stop payment</span>
-              {stopsCount > 0 && <span className="bank-menu-count">{stopsCount}</span>}
-            </button>
-            <button type="button" onClick={() => onOpenSheet("overdraft")}>
-              <Banknote size={18} />
-              <span>Overdraft coverage</span>
-            </button>
-          </nav>
-
-          <p className="bank-web-nav-heading">Account Dashboards</p>
-          <nav className="bank-web-type-nav" aria-label="Account type dashboards">
-            {dashboardTypes.map((group) => {
-              const Icon = ACCOUNT_ICONS[group];
-              const active = group === type;
-              return (
-                <Link
-                  key={group}
-                  to={`/dashboards/${group}`}
-                  className={active ? "is-active" : ""}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <Icon size={17} />
-                  <span>{ACCOUNT_LABELS[group]}</span>
-                  {active && <Check size={15} />}
-                </Link>
-              );
-            })}
+            <button type="button" className={view === "home" ? "is-active" : ""} onClick={() => onGo("home")}><LayoutDashboard size={18} /><span>Dashboard</span></button>
+            <button type="button" onClick={() => onOpenSheet("message")}><MessageSquarePlus size={18} /><span>Messages</span></button>
+            <button type="button" className={view === "accounts" ? "is-active" : ""} onClick={() => onGo("accounts")}><Wallet size={18} /><span>Accounts</span></button>
+            <button type="button" onClick={() => onOpenSheet("transfer")}><Repeat2 size={18} /><span>Transfers</span></button>
+            <button type="button" onClick={() => onOpenSheet("deposit")}><Download size={18} /><span>Deposit checks</span></button>
+            <button type="button" onClick={() => onOpenSheet("pay")}><Banknote size={18} /><span>Bill pay</span></button>
+            <button type="button" onClick={() => onOpenSheet("zelle")}><CircleDollarSign size={18} /><span>Send money with Zelle®</span></button>
+            <button type="button" onClick={() => onOpenSheet("give")}><PiggyBank size={18} /><span>Savings Center</span></button>
+            <button type="button" onClick={() => onOpenSheet("give")}><Sparkles size={18} /><span>Giving Center</span></button>
+            <button type="button" onClick={() => onOpenSheet("switchkit")}><CreditCard size={18} /><span>Switch Kit</span></button>
+            <button type="button" onClick={() => onOpenSheet("support")}><ShieldAlert size={18} /><span>Support</span></button>
           </nav>
         </div>
 
@@ -399,15 +245,6 @@ export function DesktopDashboard({
               <span>Online banking</span>
             </div>
           </button>
-          <div className="bank-web-footer-links">
-            <button
-              type="button"
-              onClick={onLockSession}
-            >
-              <LockKeyhole size={14} />
-              {view === "passcode" ? "Locked" : "Lock session"}
-            </button>
-          </div>
         </div>
       </aside>
 
