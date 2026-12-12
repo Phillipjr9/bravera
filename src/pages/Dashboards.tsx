@@ -66,7 +66,6 @@ import {
   DEFAULT_CARD_SETTINGS,
   DEFAULT_INSTITUTIONS,
   DEFAULT_STOP_PAYMENTS,
-  DEFAULT_TAX_DOCS,
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
   addDays,
@@ -646,7 +645,9 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
   const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
   const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
-  const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", DEFAULT_TAX_DOCS);
+  const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", [], (saved) =>
+    Array.isArray(saved) ? saved.filter((doc) => !["tax1", "tax2", "tax3", "tax4", "tax5"].includes(String((doc as TaxDoc)?.id))) as TaxDoc[] : [],
+  );
   const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
   const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", []);
   const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS);

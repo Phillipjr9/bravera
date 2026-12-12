@@ -1253,14 +1253,6 @@ export type TaxDoc = {
   enrolled: boolean;
 };
 
-export const DEFAULT_TAX_DOCS: TaxDoc[] = [
-  { id: "tax1", form: "1098", label: "1098 — Mortgage Interest Statement", accountId: "mortgage", year: "2025", amount: 12864.52, enrolled: false },
-  { id: "tax2", form: "1099-INT", label: "1099-INT — Interest Income", accountId: "high-yield", year: "2025", amount: 987.31, enrolled: false },
-  { id: "tax3", form: "1099-INT", label: "1099-INT — Interest Income", accountId: "savings", year: "2025", amount: 184.2, enrolled: false },
-  { id: "tax4", form: "1099-DIV", label: "1099-DIV — Dividends and Distributions", accountId: "portfolio", year: "2025", amount: 9750.6, enrolled: false },
-  { id: "tax5", form: "1099-MISC", label: "1099-MISC — Miscellaneous Income", accountId: "business", year: "2025", amount: 42150.0, enrolled: false },
-];
-
 /* ================================================================== */
 /*  Rewards (Scorecard) — redeem for cash, gift cards, travel          */
 /* ================================================================== */
