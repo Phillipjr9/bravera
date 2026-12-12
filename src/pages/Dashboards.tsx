@@ -94,6 +94,8 @@ import {
   type TaxDoc,
 } from "../data/mobileBanking";
 import { CardManagement } from "../components/banking/CardManagement";
+import { CustomerSupportChat } from "../components/CustomerSupportChat";
+import "../styles/customer-dashboard.css";
 import { AccountPreferences } from "../components/banking/AccountPreferences";
 import { ProfileAvatar } from "../components/banking/ProfileAvatar";
 import { BankLoading } from "../components/BankLoading";
@@ -163,6 +165,7 @@ type Sheet =
   | "scheduled"
   | "reports"
   | "locations"
+  | "support"
   | "overdraft"
   | "give"
   | "switchkit"
@@ -1853,7 +1856,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("give")}><PiggyBank size={19} />Savings Center</button>
               <button onClick={() => setSheet("give")}><Sparkles size={19} />Giving Center</button>
               <button onClick={() => setSheet("switchkit")}><CreditCard size={19} />Switch Kit</button>
-              <button onClick={() => setSheet("locations")}><ShieldAlertIcon size={19} />Support</button>
+              <button onClick={() => setSheet("support")}><ShieldAlertIcon size={19} />Support</button>
               <button onClick={() => { closeSheet(); go("transactions", { account: activeAccount }); }}><NotebookPen size={19} />Transactions</button>
               <button onClick={() => { setStatementAcctId(activeAccount); setSheet("statements"); }}><FileText size={19} />Documents</button>
               <button onClick={() => setSheet("stop-payments")}><ScanLine size={19} />Stop payments</button>
@@ -2613,6 +2616,17 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           </NativeSheet>
         )}
 
+        {sheet === "support" && (
+          <NativeSheet title="Support" onClose={closeSheet} wide>
+            <div className="bank-support-sheet">
+              <p>Message your account team or find a nearby branch or ATM.</p>
+              <CustomerSupportChat embedded />
+              <button type="button" className="bank-support-locator" onClick={() => setSheet("locations")}>
+                <MapPin size={18} /> Branch &amp; ATM locator
+              </button>
+            </div>
+          </NativeSheet>
+        )}
         {sheet === "locations" && (
           <NativeSheet title="Branch & ATM locator" onClose={closeSheet} wide>
             <LocationsSheet />

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CustomerSupportChat } from "../components/CustomerSupportChat";
 import { BankLoading } from "../components/BankLoading";
 import { apiSession, type ApiUser } from "../utils/api";
 import { DashboardPage, type DashboardType } from "./Dashboards";
@@ -46,5 +45,5 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
   }
   if (loading) return <BankLoading title="Signing in" detail="Verifying your secure session." />;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><DashboardPage key={session.user?.userId} type={type} onSignOut={() => void signOut()} signingOut={signingOut} signOutError={error} /><CustomerSupportChat /></>;
+  return <DashboardPage key={session.user?.userId} type={type} onSignOut={() => void signOut()} signingOut={signingOut} signOutError={error} />;
 }
