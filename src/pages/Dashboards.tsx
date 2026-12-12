@@ -1545,9 +1545,9 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                       <button type="button" className="bank-icon-button" aria-label="Open Switch Kit" onClick={() => setSheet("switchkit")}><MoreHorizontal size={20} /></button>
                     </div>
                     <h3>Move Paychecks and Auto Payments with Ease</h3>
-                    <p>Easily organize direct deposit and recurring payments in one place. The Switch Kit guides you through each step—securely and on your timeline. Less juggling. More simplicity.</p>
+                    <p>Easily transfer your direct deposit and recurring payments to one place. The Switch Kit walks you through each step—securely and on your timeline. Less juggling. More simplicity.</p>
                     <button type="button" className="bank-dashboard-promo-button" onClick={() => setSheet("switchkit")}>Switch Now</button>
-                    <span className="bank-dashboard-card-footnote"><Repeat2 size={15} /> Bravera Switch Kit</span>
+                    <span className="bank-dashboard-card-footnote"><Repeat2 size={15} /> Switch Kit</span>
                   </section>
 
                   <section className="bank-dashboard-promo bank-bulletin-card" aria-labelledby="bulletin-card-title">

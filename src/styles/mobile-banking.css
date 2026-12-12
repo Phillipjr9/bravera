@@ -4955,3 +4955,43 @@ input[type="range"] {
   font-size: 15px;
   font-weight: 500;
 }
+/* Dashboard home blocks: align spacing and proportions with the supplied mobile reference. */
+@media (max-width: 767px) {
+  .bank-dashboard-topbar .bank-status-label { display: none; }
+  .bank-account-card {
+    min-height: 136px;
+    padding: 22px 30px;
+    border-radius: 16px;
+  }
+  .bank-account-name,
+  .bank-account-balance { font-size: 18px; }
+  .bank-account-number,
+  .bank-account-available { font-size: 15px; }
+  .bank-quick-actions {
+    gap: 14px;
+    grid-auto-columns: 21.5%;
+    margin-top: 38px;
+  }
+  .bank-quick-actions > button {
+    height: 152px;
+    gap: 13px;
+    border-radius: 16px;
+  }
+  .bank-quick-actions > button svg { width: 48px; height: 48px; }
+  .bank-quick-actions span { font-size: 15px; }
+  .bank-overview-content { padding-right: 30px; padding-left: 30px; }
+  .bank-switchkit-card {
+    min-height: 486px;
+    grid-template-rows: auto auto 1fr auto auto;
+    gap: 22px;
+    padding: 28px 30px 20px;
+    border-radius: 18px;
+  }
+  .bank-switchkit-card h3,
+  .bank-bulletin-copy h3 { font-size: 18px; }
+  .bank-switchkit-card > p,
+  .bank-bulletin-copy p { font-size: 15px; line-height: 1.4; }
+  .bank-dashboard-promo-button { min-height: 60px; font-size: 16px; }
+  .bank-bulletin-card { border-radius: 18px; }
+  .bank-bulletin-card .bank-dashboard-card-heading { padding: 24px 30px 16px; }
+}
