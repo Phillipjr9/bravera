@@ -27,12 +27,9 @@ import {
   X,
 } from "lucide-react";
 import { FdicMark } from "../SmartLink";
+import type { ApiCustomerCard } from "../../utils/api";
 import {
-  ACCOUNTS,
-  ACCOUNT_BY_ID,
   ACCOUNT_LABELS,
-  BRAVERA_ROUTING,
-  CARDS,
   MOBILE_ASSETS,
   dateLabel,
   formatAccountDetails,
@@ -84,6 +81,8 @@ export function DesktopDashboard({
   type,
   view,
   accountIds,
+  accounts,
+  cards,
   dashboardTypes,
   activeAccount,
   onSelectActiveAccount,
@@ -125,6 +124,8 @@ export function DesktopDashboard({
   type: DashboardType;
   view: View;
   accountIds: string[];
+  accounts: Account[];
+  cards: ApiCustomerCard[];
   dashboardTypes: DashboardType[];
   activeAccount: string;
   onSelectActiveAccount: (id: string) => void;
@@ -172,12 +173,11 @@ export function DesktopDashboard({
   hasPin?: boolean;
 }) {
   const navigate = useNavigate();
-  const focusedAcct = ACCOUNT_BY_ID[activeAccount] || account;
-  const linkedCard = CARDS.find(
-    (c) => c.id === (view === "home" ? focusedAcct.cardId : account.cardId),
-  );
+  const accountById = Object.fromEntries(accounts.map((item) => [item.id, item]));
+  const focusedAcct = accountById[activeAccount] || account;
+  const linkedCard = cards.find((card) => card.accountId === (view === "home" ? focusedAcct.id : account.id));
   const linkedCardFrozen = linkedCard
-    ? Boolean(cardPrefs[linkedCard.id]) && !cardPrefs[linkedCard.id].on
+    ? (cardPrefs[linkedCard.id] ? !cardPrefs[linkedCard.id].on : !linkedCard.active)
     : false;
 
   const inspectorTx = selectedTransaction || history[0];
@@ -276,9 +276,7 @@ export function DesktopDashboard({
                     )}
                   </div>
                   <div className="bank-web-topbar-actions">
-                    <span className="bank-web-routing-pill">
-                      Routing #{BRAVERA_ROUTING}
-                    </span>
+                    {focusedAcct.routingNumber && <span className="bank-web-routing-pill">Routing #{focusedAcct.routingNumber}</span>}
                     <button
                       type="button"
                       className="bank-web-ghost-btn"
@@ -326,7 +324,7 @@ export function DesktopDashboard({
                   aria-label="Accounts in this dashboard"
                 >
                   {accountIds.map((id) => {
-                    const acct = ACCOUNT_BY_ID[id];
+                    const acct = accountById[id];
                     const isFocused = acct.id === focusedAcct.id;
                     return (
                       <div
@@ -488,7 +486,7 @@ export function DesktopDashboard({
 
                     <div className="bank-web-acct-pills">
                       {accountIds.map((id) => {
-                        const a = ACCOUNT_BY_ID[id];
+                        const a = accountById[id];
                         return (
                           <button
                             key={id}
@@ -582,13 +580,13 @@ export function DesktopDashboard({
                         <div>
                           <dt>Routing number</dt>
                           <dd className="bank-inline-actions">
-                            <span>{BRAVERA_ROUTING}</span>
+                            <span>{focusedAcct.routingNumber}</span>
                             <button
                               type="button"
                               className="bank-mini-btn"
                               aria-label="Copy routing number"
                               onClick={() =>
-                                onCopyText(BRAVERA_ROUTING, "Routing number")
+                                onCopyText(focusedAcct.routingNumber || "", "Routing number")
                               }
                             >
                               <Copy size={14} />
@@ -655,7 +653,7 @@ export function DesktopDashboard({
                               {linkedCard.label} ••{linkedCard.last4}
                             </strong>
                             <span>
-                              {linkedCard.network} • Exp {linkedCard.expires}
+                              {linkedCard.network} • {linkedCard.accountName}
                             </span>
                           </div>
                           <span
@@ -721,7 +719,7 @@ export function DesktopDashboard({
                   className="bank-web-acct-select"
                   value={account.id}
                   onChange={(e) => {
-                    const target = ACCOUNT_BY_ID[e.target.value];
+                    const target = accountById[e.target.value];
                     if (target) {
                       navigate(
                         `/dashboards/${target.type}?view=transactions&account=${target.id}`,
@@ -729,7 +727,7 @@ export function DesktopDashboard({
                     }
                   }}
                 >
-                  {ACCOUNTS.map((a) => (
+                  {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name} x{a.number}
                     </option>
@@ -898,7 +896,7 @@ export function DesktopDashboard({
                   <section key={group} className="bank-web-acct-group">
                     <h2>{ACCOUNT_LABELS[group]}</h2>
                     <div className="bank-web-accounts-grid">
-                      {ACCOUNTS.filter((item) => item.type === group).map(
+                      {accounts.filter((item) => item.type === group).map(
                         (item) => (
                           <AccountSummary
                             key={item.id}

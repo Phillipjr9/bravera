@@ -10,9 +10,6 @@ import {
   Upload,
 } from "lucide-react";
 import {
-  ACCOUNTS,
-  DAILY_MOBILE_DEPOSIT_LIMIT,
-  EXTERNAL_PAYEES,
   money,
   type Account,
 } from "../../data/mobileBanking";
@@ -141,9 +138,8 @@ function SupportMessages() {
 export function ActionSheet({
   kind,
   initialAccount,
-  accounts = ACCOUNTS,
+  accounts = [],
   balance,
-  depositedToday = 0,
   onRecord,
   onOpenZelle,
   onClose,
@@ -152,7 +148,6 @@ export function ActionSheet({
   initialAccount: string;
   accounts?: Account[];
   balance: (id: string) => number;
-  depositedToday?: number;
   onRecord: (operation: BankingOperation) => void | Promise<void>;
   onOpenZelle?: () => void;
   onClose: () => void;
@@ -188,26 +183,21 @@ export function ActionSheet({
     focusedAccount?.kind === "deposit" ||
     (focusedAccount?.kind === "credit" && (focusedAccount.creditLimit ?? 0) >= 50000)
       ? initialAccount
-      : "checking";
+      : (depositAccounts[0]?.id || creditLines[0]?.id || "");
 
   const [source, setSource] = useState(
     kind === "transfer" ? initialTransferSource : initialDepositSource,
   );
   const [destination, setDestination] = useState(() => {
-    if (kind === "transfer") {
-      if (accountMap[initialTransferSource]?.kind === "credit") {
-        return initialTransferSource === "business-credit"
-          ? "business"
-          : "checking";
-      }
-      return initialTransferSource === "savings" ? "checking" : "savings";
-    }
-    return "savings";
+    const candidates = accountMap[initialTransferSource]?.kind === "credit"
+      ? depositAccounts
+      : depositAccounts.filter((candidate) => candidate.id !== initialTransferSource);
+    return candidates[0]?.id || internalPayableAccounts[0]?.id || "";
   });
 
   const [payTarget, setPayTarget] = useState<string>(() => {
     if (focusedIsPayable) return `acct:${focusedAccount.id}`;
-    return `ext:${EXTERNAL_PAYEES[0].name}`;
+    return "ext:custom";
   });
   const [customPayee, setCustomPayee] = useState("");
   const [amount, setAmount] = useState("");
@@ -247,41 +237,25 @@ export function ActionSheet({
     ? accountMap[payTarget.slice(5)]
     : undefined;
 
-  const remainingDepositLimit = Math.max(
-    0,
-    Math.round((DAILY_MOBILE_DEPOSIT_LIMIT - depositedToday) * 100) / 100,
-  );
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (kind === "deposit") {
+      setError("Mobile check deposit is unavailable until a verified banking provider is connected. No deposit was submitted.");
+      return;
+    }
     const value = Math.round(Number(amount) * 100) / 100;
     if (!Number.isFinite(value) || value <= 0) {
       setError("Enter an amount greater than $0.00.");
       return;
     }
 
-    if (kind === "deposit") {
-      if (value > remainingDepositLimit) {
-        setError(
-          `Exceeds your ${money(remainingDepositLimit)} remaining daily mobile deposit limit.`,
-        );
-        return;
-      }
-      if (!front || !back) {
-        setError(
-          "Add both sides of the check image, or attach an illustrative check image.",
-        );
-        return;
-      }
-    } else {
-      if (value > sourceAvailable) {
-        setError(
-          sourceAcc.kind === "credit"
-            ? "The amount exceeds this line's available credit."
-            : "The amount exceeds this account's available balance.",
-        );
-        return;
-      }
+    if (value > sourceAvailable) {
+      setError(
+        sourceAcc.kind === "credit"
+          ? "The amount exceeds this line's available credit."
+          : "The amount exceeds this account's available balance.",
+      );
+      return;
     }
 
     if (kind === "transfer") {
@@ -333,7 +307,7 @@ export function ActionSheet({
     if (kind === "message") return;
 
     if (submitting) return;
-    const reference = `BRV-${String(Math.floor(100000 + Math.random() * 900000))}`;
+    const reference = `BRV-${crypto.randomUUID()}`;
     const op: BankingOperation = {
       kind,
       sourceId: source,
@@ -423,13 +397,9 @@ export function ActionSheet({
               const nextSrc = accountMap[next];
               if (kind === "transfer") {
                 if (nextSrc?.kind === "credit") {
-                  setDestination(
-                    next === "business-credit" ? "business" : "checking",
-                  );
+                  setDestination(depositAccounts[0]?.id || "");
                 } else if (destination === next) {
-                  setDestination(
-                    depositAccounts.find((a) => a.id !== next)?.id || "savings",
-                  );
+                  setDestination(depositAccounts.find((a) => a.id !== next)?.id || internalPayableAccounts[0]?.id || "");
                 }
               }
               setError("");
@@ -495,13 +465,8 @@ export function ActionSheet({
                     </option>
                   ))}
                 </optgroup>
-                <optgroup label="Bills & Utilities">
-                  {EXTERNAL_PAYEES.map((p) => (
-                    <option key={p.id} value={`ext:${p.name}`}>
-                      {p.name}
-                    </option>
-                  ))}
-                  <option value="ext:custom">+ Custom payee</option>
+                <optgroup label="External recipient">
+                  <option value="ext:custom">Enter recipient</option>
                 </optgroup>
               </select>
 
@@ -602,10 +567,7 @@ export function ActionSheet({
             />
           </div>
           {kind === "deposit" && (
-            <p className="bank-field-help">
-              Daily mobile deposit limit remaining: {money(remainingDepositLimit)} of{" "}
-              {money(DAILY_MOBILE_DEPOSIT_LIMIT)}
-            </p>
+            <p className="bank-field-help">Mobile deposit provider integration is not configured. This form cannot submit a deposit.</p>
           )}
 
           {kind === "transfer" && (

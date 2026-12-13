@@ -82,57 +82,13 @@ export type ZelleEnrollment = {
 };
 
 export const DEFAULT_ZELLE_ENROLLMENT: ZelleEnrollment = {
-  enrolled: true,
-  email: "michael.anderson@example.com",
-  phone: "(701) 555-0148",
-  receiveAccountId: "checking",
+  enrolled: false,
+  email: "",
+  phone: "",
+  receiveAccountId: "",
 };
 
-export const ZELLE_CONTACTS: ZelleContact[] = [
-  {
-    id: "zc-nguyen",
-    name: "J. Nguyen",
-    handle: "(701) 555-0192",
-    kind: "mobile",
-    enrolled: true,
-    note: "Enrolled with Zelle®",
-  },
-  {
-    id: "zc-sarah",
-    name: "Sarah Miller",
-    handle: "sarah.miller@example.com",
-    kind: "email",
-    enrolled: true,
-    note: "Enrolled with Zelle®",
-  },
-  {
-    id: "zc-lawn",
-    name: "Dakota Lawn Care",
-    handle: "billing@dakotalawn.example.com",
-    kind: "email",
-    enrolled: true,
-    note: "Small business • Enrolled",
-  },
-  {
-    id: "zc-alex",
-    name: "Alex Rivera",
-    handle: "alex.rivera@example.com",
-    kind: "email",
-    enrolled: false,
-    note: "Not yet enrolled (cancellable while pending)",
-  },
-];
-
-export type BankCard = {
-  id: string;
-  accountId: string;
-  label: string;
-  product: string;
-  last4: string;
-  network: "Visa Debit" | "Visa Credit";
-  holder: string;
-  expires: string;
-};
+export const ZELLE_CONTACTS: ZelleContact[] = [];
 
 export type TravelNotice = { id: string; destination: string; start: string; end: string };
 
@@ -152,37 +108,29 @@ export type CardSettings = {
   reportedLost: boolean;
 };
 
-export const DEFAULT_CARD_SETTINGS: Record<string, CardSettings> = {
-  "debit-checking": { on: true, contactless: true, alerts: true, international: false, online: true, atm: true, wallet: false, perTransactionLimit: 500, monthlyLimit: 3000, parentalControls: false, parentalWeeklyCap: 100, travelNotices: [], reportedLost: false },
-  "debit-business": { on: true, contactless: true, alerts: true, international: false, online: true, atm: true, wallet: true, perTransactionLimit: 2500, monthlyLimit: 15000, parentalControls: false, parentalWeeklyCap: 500, travelNotices: [], reportedLost: false },
-  "credit-rewards": { on: true, contactless: true, alerts: true, international: true, online: true, atm: true, wallet: true, perTransactionLimit: 2500, monthlyLimit: 5000, parentalControls: false, parentalWeeklyCap: 250, travelNotices: [], reportedLost: false },
-  "credit-business": { on: true, contactless: true, alerts: true, international: true, online: true, atm: false, wallet: false, perTransactionLimit: 5000, monthlyLimit: 10000, parentalControls: false, parentalWeeklyCap: 500, travelNotices: [], reportedLost: false },
-  "debit-private": { on: true, contactless: true, alerts: true, international: true, online: true, atm: true, wallet: true, perTransactionLimit: 10000, monthlyLimit: 50000, parentalControls: false, parentalWeeklyCap: 1000, travelNotices: [{ id: "travel-sample", destination: "Montana", start: "2024-11-20", end: "2024-11-30" }], reportedLost: false },
-};
+export const DEFAULT_CARD_SETTINGS: Record<string, CardSettings> = {};
 
 /** Migrate the earlier {frozen, travel, contactless, international} shape into CardSettings. */
 export function normalizeCardSettings(raw: unknown): Record<string, CardSettings> {
   const out: Record<string, CardSettings> = {};
   const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, Partial<CardSettings> & { frozen?: boolean; travel?: boolean }>;
-  for (const id of Object.keys(DEFAULT_CARD_SETTINGS)) {
-    const d = DEFAULT_CARD_SETTINGS[id];
+  for (const id of Object.keys(src)) {
     const r = src[id] || {};
     const legacy = "frozen" in r || "travel" in r;
     out[id] = {
-      ...d,
-      on: legacy ? !(r.frozen ?? false) : (r.on ?? d.on),
-      contactless: r.contactless ?? d.contactless,
-      international: r.international ?? d.international,
-      alerts: r.alerts ?? d.alerts,
-      online: r.online ?? d.online,
-      atm: r.atm ?? d.atm,
-      wallet: r.wallet ?? d.wallet,
-      perTransactionLimit: r.perTransactionLimit ?? d.perTransactionLimit,
-      monthlyLimit: r.monthlyLimit ?? d.monthlyLimit,
-      parentalControls: r.parentalControls ?? d.parentalControls,
-      parentalWeeklyCap: r.parentalWeeklyCap ?? d.parentalWeeklyCap,
-      travelNotices: legacy ? (r.travel ? [{ id: "travel-legacy", destination: "Travel notice", start: "2024-11-20", end: "2024-12-05" }] : []) : (r.travelNotices ?? d.travelNotices),
-      reportedLost: r.reportedLost ?? d.reportedLost,
+      on: legacy ? !(r.frozen ?? false) : r.on ?? false,
+      contactless: r.contactless ?? false,
+      international: r.international ?? false,
+      alerts: r.alerts ?? false,
+      online: r.online ?? false,
+      atm: r.atm ?? false,
+      wallet: r.wallet ?? false,
+      perTransactionLimit: r.perTransactionLimit ?? 0,
+      monthlyLimit: r.monthlyLimit ?? 0,
+      parentalControls: r.parentalControls ?? false,
+      parentalWeeklyCap: r.parentalWeeklyCap ?? 0,
+      travelNotices: legacy ? (r.travel ? [] : []) : (r.travelNotices ?? []),
+      reportedLost: r.reportedLost ?? false,
     };
   }
   return out;
@@ -219,7 +167,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   depositAlerts: true,
   securityAlerts: true,
   statements: "electronic",
-  defaultAccountId: "checking",
+  defaultAccountId: "",
   marketingEmails: false,
   theme: "system",
 };
@@ -237,9 +185,6 @@ export const CARD_IMAGES = {
   personalHero: "/images/cards/personal-hero.jpg",
 };
 
-export const BRAVERA_ROUTING = "091310615";
-export const DAILY_MOBILE_DEPOSIT_LIMIT = 5000;
-
 export const ACCOUNT_LABELS: Record<DashboardType, string> = {
   "business-checking": "Business Checking",
   "business-savings": "Business Savings",
@@ -250,800 +195,6 @@ export const ACCOUNT_LABELS: Record<DashboardType, string> = {
   "credit-cards": "Credit Cards",
   "private-banking": "Private Banking",
 };
-
-export const CARDS: BankCard[] = [
-  {
-    id: "debit-checking",
-    accountId: "checking",
-    label: "Personal Debit Card",
-    product: "Bravera Visa® Debit",
-    last4: "1234",
-    network: "Visa Debit",
-    holder: "Michael Anderson",
-    expires: "09/28",
-  },
-  {
-    id: "debit-business",
-    accountId: "business",
-    label: "Business Debit Card",
-    product: "Bravera Business Visa® Debit",
-    last4: "6620",
-    network: "Visa Debit",
-    holder: "Dakota Ag & Home",
-    expires: "11/27",
-  },
-  {
-    id: "credit-rewards",
-    accountId: "rewards-card",
-    label: "Bravera Rewards Visa",
-    product: "BRAVE Visa Signature®",
-    last4: "5567",
-    network: "Visa Credit",
-    holder: "Michael Anderson",
-    expires: "04/28",
-  },
-  {
-    id: "credit-business",
-    accountId: "business-card",
-    label: "Bravera Business Visa",
-    product: "BRAVE Visa Platinum® Business",
-    last4: "8842",
-    network: "Visa Credit",
-    holder: "Dakota Ag & Home",
-    expires: "08/27",
-  },
-  {
-    id: "debit-private",
-    accountId: "private-checking",
-    label: "Private Banking Debit",
-    product: "Bravera Private Visa® Debit",
-    last4: "0001",
-    network: "Visa Debit",
-    holder: "Michael Anderson",
-    expires: "01/29",
-  },
-];
-
-export const ACCOUNTS: Account[] = [
-  {
-    id: "checking",
-    type: "checking",
-    kind: "deposit",
-    name: "Checking",
-    number: "1234",
-    fullNumber: "8010011234",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 1175.01,
-    pendingHold: 13.98,
-    balanceLabel: "Available",
-    description: "Personal checking",
-    canSpend: true,
-    apy: "0.05%",
-    cardId: "debit-checking",
-  },
-  {
-    id: "savings",
-    type: "savings",
-    kind: "deposit",
-    name: "Savings",
-    number: "5678",
-    fullNumber: "8020045678",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 4630.25,
-    balanceLabel: "Available",
-    description: "Personal savings",
-    canSpend: true,
-    apy: "0.45%",
-  },
-  {
-    id: "rewards-card",
-    type: "credit-cards",
-    kind: "credit",
-    name: "Rewards Visa",
-    number: "5567",
-    fullNumber: "4147000000005567",
-    balance: 1284.32,
-    balanceLabel: "Current balance",
-    description: "Rewards credit card",
-    apr: "19.24%",
-    creditLimit: 5000,
-    minimumPayment: 35,
-    statementBalance: 1196.89,
-    dueDate: "Dec 20",
-    cardId: "credit-rewards",
-  },
-  {
-    id: "business",
-    type: "business-checking",
-    kind: "deposit",
-    name: "Business Checking",
-    number: "6620",
-    fullNumber: "8110096620",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 48215.9,
-    pendingHold: 842.12,
-    balanceLabel: "Available",
-    description: "Dakota Ag & Home",
-    canSpend: true,
-    apy: "0.10%",
-    cardId: "debit-business",
-  },
-  {
-    id: "business-savings",
-    type: "business-savings",
-    kind: "deposit",
-    name: "Business Savings",
-    number: "1187",
-    fullNumber: "8120031187",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 86340.22,
-    balanceLabel: "Available",
-    description: "Operating reserve",
-    canSpend: true,
-    apy: "3.85%",
-  },
-  {
-    id: "business-credit",
-    type: "credit-cards",
-    kind: "credit",
-    name: "Line of Credit",
-    number: "3305",
-    fullNumber: "7010083305",
-    balance: 55000,
-    balanceLabel: "Current balance",
-    description: "Revolving business credit line",
-    apr: "8.50%",
-    creditLimit: 150000,
-    minimumPayment: 1250,
-    statementBalance: 55000,
-    dueDate: "Dec 15",
-  },
-  {
-    id: "high-yield",
-    type: "savings",
-    kind: "deposit",
-    name: "High-Yield Savings",
-    number: "7742",
-    fullNumber: "8020087742",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 24118.02,
-    balanceLabel: "Available",
-    description: "4.10% APY • High-Yield",
-    canSpend: true,
-    apy: "4.10%",
-  },
-  {
-    id: "vacation",
-    type: "savings",
-    kind: "deposit",
-    name: "Vacation Savings",
-    number: "3310",
-    fullNumber: "8020023310",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 3480.75,
-    balanceLabel: "Available",
-    description: "$6,000.00 savings goal",
-    canSpend: true,
-    apy: "1.25%",
-  },
-  {
-    id: "auto-loan",
-    type: "loans",
-    kind: "loan",
-    name: "Auto Loan",
-    number: "2210",
-    fullNumber: "6010042210",
-    balance: 14220.44,
-    balanceLabel: "Remaining",
-    description: "Next payment: $342.18",
-    apr: "6.49%",
-    nextPayment: 342.18,
-    dueDate: "Dec 5",
-    originalPrincipal: 23000,
-  },
-  {
-    id: "personal-loan",
-    type: "loans",
-    kind: "loan",
-    name: "Personal Loan",
-    number: "8834",
-    fullNumber: "6010078834",
-    balance: 6120,
-    balanceLabel: "Remaining",
-    description: "Next payment: $265.00",
-    apr: "8.99%",
-    nextPayment: 265,
-    dueDate: "Dec 12",
-    originalPrincipal: 13600,
-  },
-  {
-    id: "heloc",
-    type: "loans",
-    kind: "credit",
-    name: "Home Equity Line",
-    number: "7018",
-    fullNumber: "6040017018",
-    balance: 21500,
-    balanceLabel: "Current balance",
-    description: "Revolving home equity line",
-    apr: "8.25%",
-    creditLimit: 60000,
-    minimumPayment: 195.5,
-    statementBalance: 21500,
-    dueDate: "Dec 18",
-  },
-  {
-    id: "mortgage",
-    type: "mortgages",
-    kind: "loan",
-    name: "Home Mortgage",
-    number: "0912",
-    fullNumber: "5010090912",
-    balance: 214508.32,
-    balanceLabel: "Principal balance",
-    description: "Next payment: $1,687.44",
-    apr: "5.875%",
-    nextPayment: 1687.44,
-    dueDate: "Dec 1",
-    originalPrincipal: 241800,
-    escrowBalance: 1832.07,
-  },
-  {
-    id: "escrow",
-    type: "mortgages",
-    kind: "escrow",
-    name: "Escrow",
-    number: "0913",
-    fullNumber: "5020090913",
-    balance: 1832.07,
-    balanceLabel: "Current balance",
-    description: "Tax and insurance reserve",
-  },
-  {
-    id: "business-card",
-    type: "credit-cards",
-    kind: "credit",
-    name: "Business Visa",
-    number: "8842",
-    fullNumber: "4147000000008842",
-    balance: 2310.18,
-    balanceLabel: "Current balance",
-    description: "Business credit card",
-    apr: "17.99%",
-    creditLimit: 10000,
-    minimumPayment: 60,
-    statementBalance: 1991.68,
-    dueDate: "Dec 20",
-    cardId: "credit-business",
-  },
-  {
-    id: "private-checking",
-    type: "private-banking",
-    kind: "deposit",
-    name: "Private Checking",
-    number: "0001",
-    fullNumber: "8910000001",
-    routingNumber: BRAVERA_ROUTING,
-    balance: 84215.44,
-    balanceLabel: "Available",
-    description: "Private banking",
-    canSpend: true,
-    apy: "0.75%",
-    cardId: "debit-private",
-  },
-  {
-    id: "portfolio",
-    type: "private-banking",
-    kind: "wealth",
-    name: "Core Portfolio",
-    number: "4402",
-    fullNumber: "9100024402",
-    balance: 1942880.18,
-    balanceLabel: "Portfolio value",
-    description: "Bravera Wealth • +7.8% YTD",
-  },
-  {
-    id: "trust",
-    type: "private-banking",
-    kind: "wealth",
-    name: "Family Legacy Trust",
-    number: "7781",
-    fullNumber: "9200017781",
-    balance: 391204.38,
-    balanceLabel: "Account value",
-    description: "Trust administration",
-  },
-];
-
-export const ACCOUNT_BY_ID = Object.fromEntries(
-  ACCOUNTS.map((a) => [a.id, a]),
-) as Record<string, Account>;
-
-export const ACCOUNT_GROUPS: Record<DashboardType, string[]> = {
-  checking: ["checking", "savings", "rewards-card"],
-  savings: ["savings", "high-yield", "vacation"],
-  "business-checking": ["business"],
-  "business-savings": ["business-savings"],
-  loans: ["auto-loan", "personal-loan", "heloc"],
-  mortgages: ["mortgage", "escrow", "heloc"],
-  "credit-cards": ["rewards-card", "business-card", "business-credit"],
-  "private-banking": ["private-checking", "portfolio", "trust"],
-};
-
-export const EXTERNAL_PAYEES = [
-  { id: "payee-utilities", name: "YOUR TOWN UTILITIES", category: "Utilities" },
-  { id: "payee-nd-energy", name: "ND ENERGY", category: "Utilities" },
-  { id: "payee-plains-power", name: "NORTHERN PLAINS POWER", category: "Utilities" },
-  { id: "payee-midco", name: "MIDCO FIBER INTERNET", category: "Internet" },
-];
-
-export const SAMPLE_TRANSACTIONS: Transaction[] = [
-  {
-    id: "cinema",
-    accountId: "checking",
-    name: "YOUR TOWN CINEMA",
-    amount: -7.5,
-    date: "2024-11-25",
-    description: "YOURTOWNCINEMA #4321 YOUR TOWN ST",
-    category: "Entertainment",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241125-4321",
-  },
-  {
-    id: "bbq",
-    accountId: "checking",
-    name: "GEORGES BBQ & PUB",
-    amount: -37.25,
-    date: "2024-11-25",
-    description: "GEORGESBBQ&PUB YOUR TOWN ST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241125-4319",
-  },
-  {
-    id: "savings-deposit",
-    accountId: "savings",
-    name: "ATM Deposit",
-    amount: 37.25,
-    date: "2024-11-25",
-    description: "ATM DEPOSIT BRAVERA BANK",
-    category: "Deposit",
-    status: "Posted",
-    method: "Bravera ATM",
-    reference: "BRV-241125-8801",
-  },
-  {
-    id: "utilities",
-    accountId: "checking",
-    name: "YOUR TOWN UTILITIES",
-    amount: -76.46,
-    date: "2024-11-25",
-    description: "YOURTOWNUTILITIES ACH PAYMENT",
-    category: "Utilities",
-    status: "Posted",
-    method: "ACH Debit",
-    reference: "BRV-241125-4302",
-  },
-  {
-    id: "restaurant",
-    accountId: "checking",
-    name: "EL GRAN RESTAURANTE",
-    amount: -13.98,
-    date: "2024-11-25",
-    description: "ELGRANREST#1298461YOURTOWNST",
-    category: "Dining",
-    status: "Pending",
-    method: "Debit Card ••1234",
-    reference: "BRV-241125-4290",
-  },
-  {
-    id: "cafe",
-    accountId: "checking",
-    name: "LE PETITE CAFE",
-    amount: -2.61,
-    date: "2024-11-24",
-    description: "LEPETITECAFE YOUR TOWN ST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241124-3911",
-  },
-  {
-    id: "atm",
-    accountId: "checking",
-    name: "ATM DEPOSIT",
-    amount: 128.52,
-    date: "2024-11-24",
-    description: "ATM DEPOSIT BRAVERA BANK MAIN ST",
-    category: "Deposit",
-    status: "Posted",
-    method: "Bravera ATM",
-    reference: "BRV-241124-3844",
-  },
-  {
-    id: "pastries",
-    accountId: "checking",
-    name: "HOMETOWN PASTERIES",
-    amount: -1.57,
-    date: "2024-11-24",
-    description: "HOMETOWNPASTERIES YOUR TOWN ST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241124-3802",
-  },
-  {
-    id: "gas",
-    accountId: "checking",
-    name: "FILLR UP GAS STATION",
-    amount: -29.31,
-    date: "2024-11-23",
-    description: "FILLRUPGAS YOUR TOWN ST",
-    category: "Fuel",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241123-2901",
-  },
-  {
-    id: "bbq-previous",
-    accountId: "checking",
-    name: "GEORGE'S BBQ & PUB",
-    amount: -18.36,
-    date: "2024-11-23",
-    description: "GEORGESBBQ&PUB YOUR TOWN ST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241123-2877",
-  },
-  {
-    id: "gas-previous",
-    accountId: "checking",
-    name: "Fill'r Up Gas Station",
-    amount: -16.04,
-    date: "2024-11-23",
-    description: "FILLRUPGAS YOUR TOWN ST",
-    category: "Fuel",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241123-2810",
-  },
-  {
-    id: "pets",
-    accountId: "checking",
-    name: "PAMPERED PETS SHOP",
-    amount: -219.12,
-    date: "2024-11-23",
-    description: "PAMPEREDPETS YOUR TOWN ST",
-    category: "Shopping",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-241123-2790",
-  },
-  {
-    id: "restaurant-previous",
-    accountId: "checking",
-    name: "EL GRAN RESTAURANTE",
-    amount: -104.8,
-    date: "2024-02-04",
-    description: "ELGRANREST#1298461YOURTOWNST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-240204-1102",
-  },
-  {
-    id: "restaurant-older",
-    accountId: "checking",
-    name: "EL GRAN RESTAURANTE",
-    amount: -9.54,
-    date: "2023-11-02",
-    description: "ELGRANREST#1298461YOURTOWNST",
-    category: "Dining",
-    status: "Posted",
-    method: "Debit Card ••1234",
-    reference: "BRV-231102-0488",
-  },
-  {
-    id: "savings-interest",
-    accountId: "savings",
-    name: "INTEREST PAYMENT",
-    amount: 15.36,
-    date: "2024-11-24",
-    description: "MONTHLY INTEREST CREDIT",
-    category: "Interest",
-    status: "Posted",
-    method: "Interest Credit",
-  },
-  {
-    id: "savings-transfer",
-    accountId: "savings",
-    name: "TRANSFER FROM CHECKING",
-    amount: 250,
-    date: "2024-11-23",
-    description: "SCHEDULED SAVINGS TRANSFER",
-    category: "Transfer",
-    status: "Posted",
-    method: "Internal Transfer",
-  },
-  {
-    id: "yield-interest",
-    accountId: "high-yield",
-    name: "INTEREST PAYMENT",
-    amount: 82.44,
-    date: "2024-11-25",
-    description: "MONTHLY INTEREST CREDIT",
-    category: "Interest",
-    status: "Posted",
-    method: "Interest Credit",
-  },
-  {
-    id: "holiday-transfer",
-    accountId: "vacation",
-    name: "AUTOMATIC TRANSFER",
-    amount: 150,
-    date: "2024-11-24",
-    description: "VACATION FUND SAVINGS",
-    category: "Transfer",
-    status: "Posted",
-    method: "Recurring Transfer",
-  },
-  {
-    id: "invoice",
-    accountId: "business",
-    name: "VER-TECH LABS",
-    amount: 4250,
-    date: "2024-11-25",
-    description: "ACH INVOICE PAYMENT #1042",
-    category: "Receivables",
-    status: "Posted",
-    method: "ACH Credit",
-  },
-  {
-    id: "supplier",
-    accountId: "business",
-    name: "RED RIVER INDUSTRIAL",
-    amount: -3180.45,
-    date: "2024-11-25",
-    description: "ACH SUPPLIER PAYMENT",
-    category: "Payables",
-    status: "Posted",
-    method: "ACH Debit",
-  },
-  {
-    id: "business-deposit",
-    accountId: "business",
-    name: "BRANCH DEPOSIT",
-    amount: 6900,
-    date: "2024-11-24",
-    description: "CASH AND CHECK DEPOSIT",
-    category: "Deposit",
-    status: "Posted",
-    method: "Branch Deposit",
-  },
-  {
-    id: "business-power",
-    accountId: "business",
-    name: "NORTHERN PLAINS POWER",
-    amount: -842.12,
-    date: "2024-11-24",
-    description: "AUTOMATIC UTILITY PAYMENT",
-    category: "Utilities",
-    status: "Pending",
-    method: "ACH Debit",
-  },
-  {
-    id: "fleet",
-    accountId: "business",
-    name: "FLEETCO",
-    amount: -1264.9,
-    date: "2024-11-23",
-    description: "FLEET OPERATING EXPENSE",
-    category: "Operations",
-    status: "Posted",
-    method: "Business Debit ••6620",
-  },
-  {
-    id: "reserve-interest",
-    accountId: "business-savings",
-    name: "INTEREST PAYMENT",
-    amount: 272.45,
-    date: "2024-11-23",
-    description: "OPERATING RESERVE INTEREST",
-    category: "Interest",
-    status: "Posted",
-    method: "Interest Credit",
-  },
-  {
-    id: "credit-payment",
-    accountId: "business-credit",
-    name: "LINE OF CREDIT PAYMENT",
-    amount: 1250,
-    date: "2024-11-22",
-    description: "PAYMENT FROM BUSINESS CHECKING",
-    category: "Loan Payment",
-    status: "Posted",
-    method: "Internal Payment",
-  },
-  {
-    id: "auto-pay",
-    accountId: "auto-loan",
-    name: "AUTO LOAN PAYMENT",
-    amount: 342.18,
-    date: "2024-11-25",
-    description: "AUTOMATIC PAYMENT FROM CHECKING",
-    category: "Loan Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "auto-pay-previous",
-    accountId: "auto-loan",
-    name: "AUTO LOAN PAYMENT",
-    amount: 342.18,
-    date: "2024-10-25",
-    description: "AUTOMATIC PAYMENT FROM CHECKING",
-    category: "Loan Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "personal-pay",
-    accountId: "personal-loan",
-    name: "PERSONAL LOAN PAYMENT",
-    amount: 265,
-    date: "2024-11-24",
-    description: "AUTOMATIC PAYMENT FROM CHECKING",
-    category: "Loan Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "equity-pay",
-    accountId: "heloc",
-    name: "HOME EQUITY PAYMENT",
-    amount: 195.5,
-    date: "2024-11-23",
-    description: "MONTHLY HOME EQUITY PAYMENT",
-    category: "Loan Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "mortgage-pay",
-    accountId: "mortgage",
-    name: "MORTGAGE PAYMENT",
-    amount: 1687.44,
-    date: "2024-11-25",
-    description: "PRINCIPAL, INTEREST AND ESCROW",
-    category: "Mortgage Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "mortgage-pay-previous",
-    accountId: "mortgage",
-    name: "MORTGAGE PAYMENT",
-    amount: 1687.44,
-    date: "2024-10-25",
-    description: "PRINCIPAL, INTEREST AND ESCROW",
-    category: "Mortgage Payment",
-    status: "Posted",
-    method: "Autopay",
-  },
-  {
-    id: "escrow-pay",
-    accountId: "escrow",
-    name: "ESCROW CONTRIBUTION",
-    amount: 245.34,
-    date: "2024-11-25",
-    description: "TAX AND INSURANCE RESERVE",
-    category: "Escrow",
-    status: "Posted",
-    method: "Mortgage Split",
-  },
-  {
-    id: "card-market",
-    accountId: "rewards-card",
-    name: "HARVEST MARKET",
-    amount: -87.43,
-    date: "2024-11-25",
-    description: "GROCERY PURCHASE",
-    category: "Groceries",
-    status: "Posted",
-    method: "Rewards Visa ••5567",
-  },
-  {
-    id: "card-flight",
-    accountId: "rewards-card",
-    name: "DELTA AIR LINES",
-    amount: -412.6,
-    date: "2024-11-24",
-    description: "AIRLINE TICKET PURCHASE",
-    category: "Travel",
-    status: "Posted",
-    method: "Rewards Visa ••5567",
-  },
-  {
-    id: "card-amazon",
-    accountId: "rewards-card",
-    name: "AMAZON",
-    amount: -96.12,
-    date: "2024-11-24",
-    description: "ONLINE PURCHASE",
-    category: "Shopping",
-    status: "Posted",
-    method: "Rewards Visa ••5567",
-  },
-  {
-    id: "card-fuel",
-    accountId: "rewards-card",
-    name: "SHELL",
-    amount: -54.2,
-    date: "2024-11-23",
-    description: "FUEL PURCHASE",
-    category: "Fuel",
-    status: "Posted",
-    method: "Rewards Visa ••5567",
-  },
-  {
-    id: "business-card-charge",
-    accountId: "business-card",
-    name: "OFFICE SUPPLY CO",
-    amount: -318.5,
-    date: "2024-11-23",
-    description: "BUSINESS CARD PURCHASE",
-    category: "Office Supplies",
-    status: "Posted",
-    method: "Business Visa ••8842",
-  },
-  {
-    id: "private-deposit",
-    accountId: "private-checking",
-    name: "TRUST DISTRIBUTION",
-    amount: 5000,
-    date: "2024-11-25",
-    description: "FAMILY LEGACY TRUST DISTRIBUTION",
-    category: "Distribution",
-    status: "Posted",
-    method: "Trust Transfer",
-  },
-  {
-    id: "private-charity",
-    accountId: "private-checking",
-    name: "COMMUNITY FOUNDATION",
-    amount: -250,
-    date: "2024-11-24",
-    description: "CHARITABLE CONTRIBUTION",
-    category: "Charitable Giving",
-    status: "Posted",
-    method: "ACH Debit",
-  },
-  {
-    id: "portfolio-dividend",
-    accountId: "portfolio",
-    name: "US EQUITY FUND DIVIDEND",
-    amount: 812.55,
-    date: "2024-11-25",
-    description: "DIVIDEND REINVESTMENT",
-    category: "Dividend",
-    status: "Posted",
-    method: "Reinvested",
-  },
-  {
-    id: "trust-distribution",
-    accountId: "trust",
-    name: "FAMILY DISTRIBUTION",
-    amount: -5000,
-    date: "2024-11-25",
-    description: "SCHEDULED TRUST DISTRIBUTION",
-    category: "Distribution",
-    status: "Posted",
-    method: "Trust Transfer",
-  },
-];
 
 export const money = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
@@ -1145,17 +296,7 @@ export function addDays(iso: string, days: number): string {
 /*  Overdraft / NSF + Reg E opt-in                                     */
 /* ================================================================== */
 
-export const OVERDRAFT_CONFIG = {
-  /** Bravera's published overdraft / returned item fee. */
-  feePerItem: 35,
-  /** Consumer accounts are capped at 4 overdraft fees per day. */
-  maxFeesPerDay: 4,
-  /** No fee if the shortfall is under this amount. */
-  deMinimis: 5,
-  /** Days overdrawn before a daily sustained-overdraft fee starts. */
-  graceDays: 4,
-  dailySustainedFee: 6,
-};
+
 
 export type OverdraftConsent = {
   optedIn: boolean;
@@ -1219,12 +360,7 @@ export type BillSwitch = {
   switchedAt?: string;
 };
 
-export const BILL_SWITCH_SUGGESTIONS = [
-  { biller: "YOUR TOWN UTILITIES", amount: 76.46, frequency: "Monthly" as const, oldAccountLast4: "8891" },
-  { biller: "MIDCO FIBER INTERNET", amount: 84.99, frequency: "Monthly" as const, oldAccountLast4: "3320" },
-  { biller: "GEICO AUTO INSURANCE", amount: 132.4, frequency: "Monthly" as const, oldAccountLast4: "7788" },
-  { biller: "PLANET FITNESS MEMBERSHIP", amount: 24.99, frequency: "Monthly" as const, oldAccountLast4: "5541" },
-];
+export const BILL_SWITCH_SUGGESTIONS: { biller: string; amount: number; frequency: "Monthly" | "Weekly" | "Quarterly"; oldAccountLast4: string }[] = [];
 
 /* ================================================================== */
 /*  Tax documents (1098 / 1099 enrollment + download)                  */
@@ -1250,15 +386,7 @@ export type RewardItem = { id: string; name: string; points: number; category: R
 /** 1 point = $0.01; Signature earns 1.5 pts per $1 on purchases. */
 export const POINT_CENT_VALUE = 1;
 
-export const REWARD_CATALOG: RewardItem[] = [
-  { id: "rw-cash-25", name: "Statement credit — $25", points: 2500, category: "cash", value: 25 },
-  { id: "rw-cash-50", name: "Deposit to Bravera account — $50", points: 5000, category: "cash", value: 50 },
-  { id: "rw-cash-100", name: "Deposit to Bravera account — $100", points: 10000, category: "cash", value: 100 },
-  { id: "rw-gift-amazon", name: "Amazon gift card — $25", points: 2500, category: "giftcard", value: 25 },
-  { id: "rw-gift-target", name: "Target gift card — $50", points: 5000, category: "giftcard", value: 50 },
-  { id: "rw-travel-100", name: "Travel credit — $100", points: 10000, category: "travel", value: 100 },
-  { id: "rw-charity", name: "Donate $25 to Great Plains Food Bank", points: 2500, category: "charity", value: 25 },
-];
+export const REWARD_CATALOG: RewardItem[] = [];
 
 export type RewardRedemption = {
   id: string;
@@ -1294,79 +422,8 @@ export type StopPayment = {
   expires: string;
 };
 
-export const STOP_PAYMENT_FEE = 30;
-export const CHECK_IMAGE_FEE_NOTE = "Check images are free to view for 18 months.";
 
 export const DEFAULT_STOP_PAYMENTS: StopPayment[] = [];
-
-/* ================================================================== */
-/*  Multi-institution aggregation                                      */
-/* ================================================================== */
-
-export type ExternalInstitution = {
-  id: string;
-  name: string;
-  bankName: string;
-  accountType: "checking" | "savings";
-  type: "bank" | "credit" | "loan" | "investment" | "card";
-  maskedAccount: string;
-  maskedRoutingNumber: string;
-  balance: number;
-  asOf: string;
-  logoColor: string;
-};
-
-// Linked external accounts belong to the signed-in customer; never seed sample institutions.
-export const DEFAULT_INSTITUTIONS: ExternalInstitution[] = [];
-
-export function netWorth(
-  accounts: Account[],
-  balance: (id: string) => number,
-  institutions: ExternalInstitution[],
-) {
-  const assets = accounts
-    .filter((a) => a.kind === "deposit" || a.kind === "wealth")
-    .reduce((s, a) => s + balance(a.id), 0)
-    + institutions.filter((i) => i.type === "bank" || i.type === "investment").reduce((s, i) => s + i.balance, 0);
-  const liabilities = accounts
-    .filter((a) => a.kind === "credit" || a.kind === "loan")
-    .reduce((s, a) => s + balance(a.id), 0)
-    + institutions.filter((i) => i.type === "loan" || i.type === "card").reduce((s, i) => s + i.balance, 0);
-  return { assets, liabilities, net: assets - liabilities };
-}
-
-/* ================================================================== */
-/*  Check-image + statement helpers (deterministic SVG mock images)    */
-/* ================================================================== */
-
-export function checkImageSvg(opts: {
-  payee: string; amount: number; checkNumber: string; date: string; memo?: string; back?: boolean;
-}) {
-  const { payee, amount, checkNumber, date, memo, back } = opts;
-  const num = money(amount);
-  if (back) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 130"><rect width="300" height="130" fill="#f4f2ec"/><line x1="0" y1="42" x2="300" y2="42" stroke="#c9c3b4"/><line x1="0" y1="88" x2="300" y2="88" stroke="#c9c3b4"/><rect x="14" y="50" width="70" height="30" fill="#fff" stroke="#9a9484"/><text x="49" y="70" font-family="monospace" font-size="9" text-anchor="middle" fill="#555">&#10003;</text><text x="150" y="66" text-anchor="middle" font-family="monospace" font-size="10" fill="#444">&#8689;${"0".repeat(9)}${checkNumber.slice(-4)}&#8689; ${checkNumber} ${checkNumber}</text><text x="150" y="118" text-anchor="middle" font-family="sans-serif" font-size="9" fill="#888">ENDORSE HERE &mdash; For mobile deposit only at Bravera Bank</text></svg>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 130"><rect width="300" height="130" fill="#fbf9f3"/><rect x="8" y="8" width="284" height="114" fill="none" stroke="#d8d2c0"/><text x="24" y="28" font-family="sans-serif" font-size="10" font-weight="600" fill="#3b3836">BRAVERA BANK</text><text x="276" y="28" text-anchor="end" font-family="monospace" font-size="11" fill="#3b3836">${date}</text><text x="24" y="52" font-family="sans-serif" font-size="9" fill="#777">PAY TO THE ORDER OF</text><text x="24" y="66" font-family="sans-serif" font-size="12" fill="#222">${payee}</text><text x="276" y="66" text-anchor="end" font-family="sans-serif" font-size="13" font-weight="600" fill="#222">${num}</text><rect x="24" y="76" width="36" height="20" fill="#e8dfc0" stroke="#b9a95c"/><text x="24" y="106" font-family="monospace" font-size="9" fill="#666">&#8689;091310615&#8689; ${checkNumber} ${checkNumber}</text><text x="276" y="106" text-anchor="end" font-family="sans-serif" font-size="8" fill="#999">${memo || "CHECK IMAGE"}</text><text x="24" y="118" font-family="sans-serif" font-size="7" fill="#aaa">SAMPLE IMAGE &mdash; NOT A REAL NEGOTIABLE INSTRUMENT</text></svg>`;
-}
-
-export function taxDocText(t: TaxDoc, holder: string, routing: string) {
-  return [
-    `BRAVERA BANK — ${t.label}`,
-    `Tax Year: ${t.year}`,
-    `Recipient: ${holder}`,
-    `Account: x${t.accountId ? "" : ""}`,
-    `Form: ${t.form}`,
-    ``,
-    `Reported amount: ${money(t.amount)}`,
-    ``,
-    `Payer: Bravera Bank, 220 1st Ave. W, Dickinson, ND 58601`,
-    `Routing Number: ${routing}`,
-    ``,
-    `This statement was generated for your records.`,
-    `It is not a real IRS information return and carries no tax validity.`,
-  ].join("\n");
-}
 
 export function rewardsPointsForSpend(spend: number, multiplier = 1.5) {
   return Math.round(spend * multiplier);
@@ -1466,7 +523,7 @@ export type EstatementEnrollment = {
 export const DEFAULT_ESTATEMENT_ENROLLMENT: EstatementEnrollment = {
   enrolled: false,
   accountIds: [],
-  email: "michael.anderson@example.com",
+  email: "",
 };
 
 export const ESTATEMENT_STEPS = [
@@ -1505,7 +562,7 @@ export function statementText(opts: {
   const credits = lines.filter((l) => l.amount > 0).reduce((s, l) => s + l.amount, 0);
   const debits = lines.filter((l) => l.amount < 0).reduce((s, l) => s + Math.abs(l.amount), 0);
   return [
-    "BRAVERA BANK — PERIODIC STATEMENT",
+    "BRAVERA BANK — CUSTOMER ACTIVITY SUMMARY (NOT A BANK STATEMENT)",
     `Account: ${account.name} x${account.number}`,
     `Statement period: ${monthName} ${year}`,
     `Account holder: ${holder}`,
@@ -1525,7 +582,7 @@ export function statementText(opts: {
     ``,
     "NOTICES",
     `  Electronic delivery enabled for this account.`,
-    `  Routing number: 091310615`,
+    `  Routing number: ${account.routingNumber || "Unavailable"}`,
     ``,
     "This statement was generated for your records.",
     "It is not a real account statement.",
@@ -1573,37 +630,6 @@ export type WireTransfer = {
   confirmation?: string;
 };
 
-export const DOMESTIC_WIRE_FEE = 25;
-export const INTERNATIONAL_WIRE_FEE = 45;
-export const DAILY_WIRE_LIMIT = 100000;
-
-/** Sample beneficiary directory. Recipient bank details are fictional. */
-export const DEFAULT_WIRE_BENEFICIARIES: WireBeneficiary[] = [
-  {
-    id: "wb-1", name: "Carter Equipment Supply", bankName: "First National Bank of Omaha",
-    routingNumber: "104000016", accountNumber: "5512098844", accountType: "Business",
-    beneficiaryAddress: "1140 Dodge St, Omaha, NE 68179", currency: "USD", domestic: true,
-    createdAt: "2023-11-20",
-  },
-  {
-    id: "wb-2", name: "Hannah Bergstrom", bankName: "Wells Fargo Bank, N.A.",
-    routingNumber: "121000248", accountNumber: "9920174455", accountType: "Checking",
-    beneficiaryAddress: "901 3rd Ave N, Minneapolis, MN 55402", currency: "USD", domestic: true,
-    createdAt: "2024-02-11",
-  },
-  {
-    id: "wb-3", name: "Krause Maschinen GmbH", bankName: "Deutsche Bank AG",
-    routingNumber: "50070010", accountNumber: "DE07370400440532013000", accountType: "Business",
-    beneficiaryAddress: "Taunusanlage 12, 60325 Frankfurt am Main", swiftCode: "DEUTDEFF",
-    iban: "DE07370400440532013000", country: "Germany", currency: "EUR", domestic: false,
-    createdAt: "2024-05-30",
-  },
-];
-
-export function wireFee(beneficiary: WireBeneficiary) {
-  return beneficiary.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
-}
-
 export function validateRoutingNumber(routing: string): string {
   const digits = routing.replace(/\D/g, "");
   if (digits.length !== 9) return "Routing numbers are exactly 9 digits.";
@@ -1635,4 +661,3 @@ export function validateSwift(swift: string): string {
 }
 
 /** Wires over this threshold require an out-of-band callback before release. */
-export const WIRE_CALLBACK_THRESHOLD = 5000;

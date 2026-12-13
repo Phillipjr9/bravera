@@ -280,7 +280,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
       subtitle={
         done
           ? "Your application is on file. A Full Administrator must assign your PIN before online banking opens."
-          : "Three quick steps. You can open an account online 24/7."
+          : "Submit your details for review. This application does not open or fund a bank account."
       }
       onClose={onClose}
     >
@@ -302,12 +302,8 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
           <div className="auth-callout auth-callout-ok">
             <CheckCircle2 size={17} />
             <div>
-              <strong>Welcome, {f.first}.</strong>
-              <p>
-                A {f.accountType} is open with an opening deposit of $
-                {Number(f.initialDeposit || 0).toLocaleString()}. Sign in, then enter the PIN
-                assigned by a Full Administrator to open online banking.
-              </p>
+              <strong>Application received, {f.first}.</strong>
+              <p>Your application is on file. A Full Administrator must assign your PIN before online banking opens.</p>
             </div>
           </div>
           <button type="button" className="auth-submit" onClick={() => navigate("/dashboards/checking")}>
@@ -436,12 +432,9 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
               </label>
               {error && <p className="auth-error" role="alert">{error}</p>}
               <button type="submit" className="auth-submit">
-                <CheckCircle2 size={16} /> Open my account
+                <CheckCircle2 size={16} /> Submit application
               </button>
-              <p className="auth-hint">
-                Not a real application. In production this submits to Bravera's account-opening
-                system and identity verification.
-              </p>
+              <p className="auth-hint">Account applications are recorded for administrator review; online banking remains unavailable until account provisioning and identity verification are completed.</p>
             </>
           )}
 

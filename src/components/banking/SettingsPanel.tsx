@@ -3,7 +3,7 @@ import {
   BellRing, CreditCard, FileText, Fingerprint, LockKeyhole, Mail, Palette,
   Receipt, Save, ShieldAlert, Trash2, UserRound, Wallet,
 } from "lucide-react";
-import { ACCOUNTS, type Account, type AppSettings } from "../../data/mobileBanking";
+import { type Account, type AppSettings } from "../../data/mobileBanking";
 import { BankNotice } from "./NativeUi";
 import { ProfileAvatar } from "./ProfileAvatar";
 
@@ -43,7 +43,7 @@ function Segment<T extends string>({
 }
 
 export function SettingsPanel({
-  settings, onChange, firstName, profilePhoto, accounts = ACCOUNTS, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
+  settings, onChange, firstName, profilePhoto, accounts = [], onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
 }: {
   settings: AppSettings;
   accounts?: Account[];
@@ -175,7 +175,7 @@ export function SettingsPanel({
         <Segment label="Statement delivery" value={settings.statements} options={[{ value: "electronic", label: "E-statements" }, { value: "paper", label: "Paper by mail" }]} onChange={(v) => { onChange({ statements: v }); notify(v === "electronic" ? "E-statements selected." : "Paper statements selected."); }} />
         <label className="bank-select-block" htmlFor="settings-default-acct">
           <span>Default account for transfers &amp; Zelle®</span>
-          <select id="settings-default-acct" value={settings.defaultAccountId} onChange={(e) => { onChange({ defaultAccountId: e.target.value }); notify("Default account updated."); }}>
+          <select id="settings-default-acct" value={accounts.some((account) => account.id === settings.defaultAccountId) ? settings.defaultAccountId : accounts[0]?.id ?? ""} onChange={(e) => { onChange({ defaultAccountId: e.target.value }); notify("Default account updated."); }}>
             {accounts.filter((a) => a.kind === "deposit").map((a) => (
               <option key={a.id} value={a.id}>{a.name} x{a.number}</option>
             ))}

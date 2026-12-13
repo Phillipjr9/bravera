@@ -17,11 +17,3 @@ export const EMPTY_SESSION: AuthSession = {
   hasPin: false,
   user: null,
 };
-
-export const SEED_USER = {
-  first: "Michael",
-  last: "Anderson",
-  email: "michael.anderson@example.com",
-  memberSince: "2019",
-  userId: "michael.anderson",
-};

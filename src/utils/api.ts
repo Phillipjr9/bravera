@@ -25,7 +25,6 @@ export async function apiGetAccountPreferences() { return request<{ preferences:
 export async function apiSetAccountPreferences(accountId: string, preferences: ApiAccountPreference) { return request<{ ok: true }>(`/api/customer/account-preferences/${encodeURIComponent(accountId)}`, { method: "PUT", body: JSON.stringify(preferences) }); }
 export async function apiGetCustomerCards() { try { return await request<{ cards: ApiCustomerCard[] }>("/api/cards"); } catch { return null; } }
 export async function apiSetCustomerCardStatus(cardId: string, active: boolean) { return request<{ ok: true; active: boolean }>(`/api/cards/${encodeURIComponent(cardId)}/status`, { method: "PATCH", body: JSON.stringify({ active }) }); }
-export async function apiReissueCustomerCard(cardId: string) { return request<{ card: ApiCustomerCard; simulated: true }>(`/api/cards/${encodeURIComponent(cardId)}/reissue`, { method: "POST" }); }
 
 export async function apiGetAccounts() {
   const controller = new AbortController();
@@ -33,19 +32,6 @@ export async function apiGetAccounts() {
   try { return await request<{ accounts: ApiAccount[] }>("/api/accounts", { signal: controller.signal }); }
   catch { return null; }
   finally { window.clearTimeout(timeout); }
-}
-
-export type ExternalBankAccount = {
-  id: string; name: string; bankName: string; accountType: "checking" | "savings"; type: "bank";
-  maskedAccount: string; maskedRoutingNumber: string; balance: number; asOf: string; logoColor: string;
-};
-export async function apiGetExternalAccounts() { return request<{ accounts: ExternalBankAccount[] }>("/api/customer/external-accounts"); }
-export async function apiLinkExternalAccount(input: { name: string; bankName: string; accountType: "checking" | "savings"; accountNumber: string; routingNumber: string; openingBalance: number }) {
-  return request<{ account: ExternalBankAccount }>("/api/customer/external-accounts", { method: "POST", body: JSON.stringify(input) });
-}
-export async function apiUnlinkExternalAccount(id: string) { return request<{ ok: true }>(`/api/customer/external-accounts/${encodeURIComponent(id)}`, { method: "DELETE" }); }
-export async function apiTransferExternal(input: { externalAccountId: string; internalAccountId: string; direction: "into_bravera" | "out_of_bravera"; amount: number; memo?: string }) {
-  return request<{ ok: true; account: ExternalBankAccount }>("/api/customer/external-transfers", { method: "POST", body: JSON.stringify(input) });
 }
 
 export type ApiLedger = {
@@ -223,7 +209,7 @@ export async function apiSetCustomerPin(userId: string, pin: string) {
   return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/pin`, { method: "POST", body: JSON.stringify({ pin }) });
 }
 
-export async function apiCreateCustomer(input: { first: string; last: string; email: string; userId?: string; password: string }) { return request<{ user: StaffBankingUser; accountId: string }>("/api/staff/users", { method: "POST", body: JSON.stringify(input) }); }
+export async function apiCreateCustomer(input: { first: string; last: string; email: string; userId?: string; password: string }) { return request<{ user: StaffBankingUser }>("/api/staff/users", { method: "POST", body: JSON.stringify(input) }); }
 export async function apiUpdateCustomerProfile(userId: string, input: { first: string; last: string; email: string }) { return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/profile`, { method: "PATCH", body: JSON.stringify(input) }); }
 export async function apiSetCustomerOwner(userId: string, ownerStaffId: string | null) { return request<{ ok: true; ownerStaffId: string | null }>(`/api/staff/users/${encodeURIComponent(userId)}/owner`, { method: "PATCH", body: JSON.stringify({ ownerStaffId }) }); }
 export async function apiResetCustomerPassword(userId: string, password: string) { return request<{ ok: true; sessionsRevoked: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/password`, { method: "POST", body: JSON.stringify({ password }) }); }
@@ -233,15 +219,9 @@ export async function apiStaffBulkLockAccounts(userId: string, accountIds: strin
 export async function apiStaffAccounts(userId: string) { return request<{ accounts: StaffAccount[] }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`); }
 export async function apiStaffUpdateAccount(userId: string, accountId: string, input: { name: string; balanceCents: number; reason: string }) { return request<{ ok: true; balanceCents: number }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: JSON.stringify(input) }); }
 export async function apiStaffDeleteAccount(userId: string, accountId: string) { return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}`, { method: "DELETE" }); }
-export type StaffAccountStatement = { account: { id: string; name: string; kind: string; maskedNumber: string }; from: string; to: string; openingBalanceCents: number; netCents: number; closingBalanceCents: number; transactions: Array<{ id: string; name: string; amountCents: string | number; date: string; description: string | null; category: string | null; status: string; method: string | null }> };
-export async function apiStaffAccountStatement(userId: string, accountId: string, from?: string, to?: string) {
-  const params = new URLSearchParams(); if (from) params.set("from", from); if (to) params.set("to", to);
-  return request<StaffAccountStatement>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}/statement?${params.toString()}`);
-}
 export async function apiCreateCustomerAccount(userId: string, name: string, productType: string) { return request<StaffAccount>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`, { method: "POST", body: JSON.stringify({ name, productType }) }); }
 export async function apiFundCustomer(userId: string, amount: number, accountId?: string) { return request<{ ok: true; accountId: string; transactionId: string }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, ...(accountId ? { accountId } : {}) }) }); }
 export async function apiAddCustomerTransaction(userId: string, input: { amount: number; direction: "credit" | "debit"; name: string; description?: string; category?: string; date?: string; accountId?: string }) { return request<{ ok: true; id: string }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`, { method: "POST", body: JSON.stringify(input) }); }
-export async function apiGenerateCustomerTransactions(userId: string, input: { count?: number; accountId: string; startDate?: string; endDate?: string; cadence?: "daily" | "weekly" | "monthly" | "yearly"; perPeriod?: number; randomize?: boolean }) { return request<{ ok: true; count: number; eventsGenerated?: number }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions/generate`, { method: "POST", body: JSON.stringify(input) }); }
 export type StaffTransaction = { id: string; name: string; amountCents: string | number; date: string; description: string | null; category: string | null; status: string; method: string | null; accountName: string };
 export async function apiStaffTransactions(userId: string) { return request<{ transactions: StaffTransaction[] }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`); }
 export type StaffChatMessage = { id: string; staffId: string | null; staffName: string; sender: "staff" | "customer"; body: string; createdAt: string };
@@ -257,7 +237,6 @@ export async function apiSetCustomerAccess(userId: string, restricted: boolean) 
 export type StaffCard = { id: string; userId: string; accountId: string; label: string; product: string; last4: string; network: string; holder: string; expires: string; active: boolean };
 export async function apiStaffCards() { return request<{ cards: StaffCard[] }>("/api/staff/cards"); }
 export async function apiSetCardActive(id: string, active: boolean) { return request<{ ok: true }>(`/api/staff/cards/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ active }) }); }
-export async function apiReissueCard(id: string) { return request<{ id: string; last4: string }>(`/api/staff/cards/${encodeURIComponent(id)}/reissue`, { method: "POST" }); }
 export async function apiBulkSetCards(cardIds: string[], active: boolean) { return request<{ ok: true; count: number; active: boolean }>("/api/staff/cards/bulk", { method: "POST", body: JSON.stringify({ cardIds, active }) }); }
 
 export type ProductControl = { productId: string; dailyLimitCents: string | number; transferFeeCents: string | number; updatedBy: string | null; updatedAt: string };
@@ -296,16 +275,6 @@ export async function apiPostOperation(operation: ApiOperation) {
   return request<{ ledger: ApiLedger; scheduleId?: string }>("/api/operations", { method: "POST", body: JSON.stringify(operation) });
 }
 
-export async function apiResetLedger() {
-  try {
-    const data = await request<{ ledger: ApiLedger }>("/api/ledger/reset", {
-      method: "POST",
-    });
-    return data.ledger;
-  } catch {
-    return null;
-  }
-}
 
 export async function apiChangePassword(currentPassword: string, newPassword: string) {
   return request<{ ok: true }>('/api/auth/password', {

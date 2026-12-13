@@ -1,21 +1,19 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
-  ArrowDownLeft, ArrowUpRight, Banknote, BellRing, CalendarClock, CheckCircle2, ChevronDown,
-  Download, ExternalLink, FileDown, FileText, Landmark, Link2, Mail, MapPin, Pencil, Phone,
-  PiggyBank, Plus, Repeat2, Repeat2 as RepeatIcon, ScanLine, Search, ShieldAlert, Sparkles,
+  ArrowDownLeft, ArrowUpRight, Banknote, BellRing, CalendarClock, CheckCircle2,
+  Download, ExternalLink, FileDown, FileText, Landmark, Link2, MapPin, Pencil, Phone,
+  PiggyBank, Plus, Repeat2, Repeat2 as RepeatIcon, Search, ShieldAlert, Sparkles,
   Trash2, TrendingUp, Wallet, XCircle,
 } from "lucide-react";
 import {
-  ACCOUNT_BY_ID, BILL_SWITCH_SUGGESTIONS, CHECK_IMAGE_FEE_NOTE, DAILY_WIRE_LIMIT,
-  DOMESTIC_WIRE_FEE, ESTATEMENT_STEPS, INTERNATIONAL_WIRE_FEE,
-  OVERDRAFT_CONFIG, PAYEE_CATEGORIES, POINT_CENT_VALUE, REWARD_CATALOG, STOP_PAYMENT_FEE,
-  WIRE_CALLBACK_THRESHOLD, buildStatementLines, checkImageSvg, dateLabel, money, netWorth,
+  PAYEE_CATEGORIES, POINT_CENT_VALUE, REWARD_CATALOG,
+  dateLabel, money,
   nextDueDate, nextOccurrence, paymentWindowEnd, pointsToValue, rewardsPointsForSpend,
-  statementText, taxDocText, validateIban, validatePayeeAccount, validatePayeeName,
-  validateRoutingNumber, validateSwift, wireFee,
+  validateIban, validatePayeeAccount, validatePayeeName,
+  validateRoutingNumber, validateSwift,
   type BankNotification, type Account, type Transaction, type DepositSwitch,
-  type ExternalInstitution, type RewardRedemption, type RewardItem,
-  type Payee, type ScheduledPayment, type StatementDoc, type EstatementEnrollment,
+  type RewardRedemption, type RewardItem,
+  type Payee, type ScheduledPayment, type EstatementEnrollment,
   type WireBeneficiary, type WireTransfer,
   type SavingsGoal, type ScheduledItem, type StopPayment, type SwitchStep, type TaxDoc,
 } from "../../data/mobileBanking";
@@ -27,125 +25,21 @@ import { BankNotice } from "./NativeUi";
 /*  1. Overdraft & NSF + Reg E opt-in                                  */
 /* ================================================================== */
 
-export function OverdraftPanel({
-  consent,
-  onChange,
-  accounts,
-  balance,
-  onNotify,
-}: {
+export function OverdraftPanel({ accounts, balance }: {
   consent: { optedIn: boolean; acknowledgedAt?: string };
   onChange: (c: { optedIn: boolean; acknowledgedAt?: string }) => void;
   accounts: Account[];
   balance: (id: string) => number;
   onNotify: (m: string) => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const checking = accounts.filter((a) => a.kind === "deposit" && a.type === "checking");
-  const overdrawn = checking.filter((a) => balance(a.id) < 0);
-
+  const overdrawn = accounts.filter((account) => account.kind === "deposit" && balance(account.id) < 0);
   return (
     <div className="bank-odp">
       <div className="bank-callout bank-callout-warn">
         <ShieldAlert size={17} />
-        <div>
-          <strong>How overdrafts work at Bravera</strong>
-          <p>
-            An overdraft fee of ${OVERDRAFT_CONFIG.feePerItem}.00 is charged per item for covering
-            overdrafts created by check, draft, in-person withdrawal or other electronic means. A
-            return (RTN) item fee of ${OVERDRAFT_CONFIG.feePerItem}.00 is charged per item for
-            non-sufficient funds. Consumer accounts are capped at {OVERDRAFT_CONFIG.maxFeesPerDay}{" "}
-            fees per day, and no fee is charged when the shortfall is under $
-            {OVERDRAFT_CONFIG.deMinimis}.00.
-          </p>
-        </div>
+        <div><strong>Overdraft options are unavailable</strong><p>Current overdraft terms and elections are not connected to the banking provider. This screen cannot change your overdraft coverage; contact the bank for current terms.</p></div>
       </div>
-
-      <div className="bank-odp-status">
-        <div>
-          <span className="bank-web-kicker">Debit card &amp; ATM overdraft coverage</span>
-          <strong>{consent.optedIn ? "Opted in" : "Not opted in"}</strong>
-          {consent.acknowledgedAt && (
-            <small>Acknowledged {consent.acknowledgedAt}</small>
-          )}
-        </div>
-        <span className={`bank-card-status ${consent.optedIn ? "" : "is-frozen"}`}>
-          {consent.optedIn ? "Opted in" : "Declined"}
-        </span>
-      </div>
-
-      <p className="bank-form-intro">
-        Federal law (Regulation E) requires your written opt-in before we may charge an overdraft
-        fee on an ATM withdrawal or one-time debit card purchase. Checks, ACH and recurring debit
-        card payments can be paid into overdraft with a fee without an opt-in. You can change your
-        election at any time.
-      </p>
-
-      {!consent.optedIn && !confirming && (
-        <button type="button" className="bank-secondary-button" onClick={() => setConfirming(true)}>
-          <ShieldAlert size={15} /> Opt in to debit card overdraft coverage
-        </button>
-      )}
-
-      {confirming && (
-        <div className="bank-odp-confirm">
-          <p>
-            If you opt in, an ATM withdrawal or one-time debit card purchase that overdraws your
-            account may be paid, and a ${OVERDRAFT_CONFIG.feePerItem}.00 fee will apply per item.
-            If you decline, those transactions are simply declined and no fee is charged — but
-            checks and recurring payments can still overdraw your account and incur a fee.
-          </p>
-          <div className="bank-chip-row">
-            <button
-              type="button"
-              className="bank-primary-button"
-              onClick={() => {
-                onChange({ optedIn: true, acknowledgedAt: new Date().toLocaleDateString() });
-                setConfirming(false);
-                onNotify("You are opted in to debit card overdraft coverage.");
-              }}
-            >
-              <CheckCircle2 size={16} /> Yes, opt in
-            </button>
-            <button type="button" className="bank-chip" onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {consent.optedIn && (
-        <button
-          type="button"
-          className="bank-secondary-button"
-          onClick={() => {
-            onChange({ optedIn: false });
-            onNotify("Overdraft coverage declined. ATM and one-time debit purchases will be declined.");
-          }}
-        >
-          Change election to decline
-        </button>
-      )}
-
-      {overdrawn.length > 0 && (
-        <div className="bank-callout bank-callout-danger">
-          <Banknote size={17} />
-          <div>
-            <strong>Account currently overdrawn</strong>
-            {overdrawn.map((a) => (
-              <p key={a.id}>
-                {a.name} x{a.number}: {money(balance(a.id))}
-              </p>
-            ))}
-            <p>
-              Bring the balance positive within {OVERDRAFT_CONFIG.graceDays} business days to avoid
-              a sustained overdraft fee of ${OVERDRAFT_CONFIG.dailySustainedFee}.00 per day.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <BankNotice>Fee amounts follow published bank fee schedules.</BankNotice>
+      {overdrawn.length > 0 && <div className="bank-callout bank-callout-danger"><Banknote size={17} /><div><strong>Account balance below zero</strong>{overdrawn.map((account) => <p key={account.id}>{account.name} x{account.number}: {money(balance(account.id))}</p>)}</div></div>}
     </div>
   );
 }
@@ -158,19 +52,17 @@ export function GivingSavingsSheet({
   goals,
   sourceAccounts,
   onCreateGoal,
-  onUpdateGoal,
   onDeleteGoal,
   onNotify,
 }: {
   goals: SavingsGoal[];
   sourceAccounts: Account[];
   onCreateGoal: (g: Omit<SavingsGoal, "id" | "balance">) => void;
-  onUpdateGoal: (id: string, patch: Partial<SavingsGoal>) => void;
   onDeleteGoal: (id: string) => void;
   onNotify: (m: string) => void;
 }) {
   const [tab, setTab] = useState<"savings" | "giving" | "roundups">("savings");
-  const [newGoal, setNewGoal] = useState({ name: "", target: "500", accountId: "savings", roundUp: false, split: 0 });
+  const [newGoal, setNewGoal] = useState({ name: "", target: "", accountId: sourceAccounts[0]?.id ?? "", roundUp: false, split: 0 });
   const [error, setError] = useState("");
 
 
@@ -189,7 +81,7 @@ export function GivingSavingsSheet({
       roundUpSplitPct: newGoal.split,
     });
     onNotify(`Goal "${newGoal.name.trim()}" created.`);
-    setNewGoal({ ...newGoal, name: "", target: "500" });
+    setNewGoal({ ...newGoal, name: "", target: "" });
   };
 
   return (
@@ -208,15 +100,14 @@ export function GivingSavingsSheet({
         <>
           {goals.map((g) => {
             const pct = Math.min(100, Math.round((g.balance / g.target) * 100));
-            const done = g.balance >= g.target;
             return (
               <div className="bank-goal" key={g.id}>
                 <div className="bank-goal-head">
                   <div>
                     <strong>{g.name}</strong>
-                    <small>{ACCOUNT_BY_ID[g.accountId]?.name} x{ACCOUNT_BY_ID[g.accountId]?.number}</small>
+                    <small>{sourceAccounts.find((account) => account.id === g.accountId)?.name || "Account unavailable"}</small>
                   </div>
-                  {done && <span className="bank-card-status">{done ? "Goal reached" : ""}</span>}
+
                 </div>
                 <div className="bank-report-row">
                   <div className="bank-report-row-top">
@@ -229,28 +120,11 @@ export function GivingSavingsSheet({
                     </span>
                   </div>
                   <div className="bank-web-meter-track">
-                    <div className={`bank-web-meter-fill ${done ? "is-positive" : ""}`} style={{ width: `${Math.max(3, pct)}%` }} />
+                    <div className="bank-web-meter-fill" style={{ width: `${Math.max(3, pct)}%` }} />
                   </div>
                 </div>
-                <div className="bank-chip-row">
-                  <button type="button" className="bank-chip" onClick={() => onUpdateGoal(g.id, { roundUpEnabled: !g.roundUpEnabled })}>
-                    {g.roundUpEnabled ? "Pause round-ups" : "Resume round-ups"}
-                  </button>
-                  <button type="button" className="bank-chip" onClick={() => onUpdateGoal(g.id, { roundUpSplitPct: g.roundUpSplitPct === 100 ? 50 : Math.min(100, g.roundUpSplitPct + 25) })}>
-                    Split {g.roundUpSplitPct}%
-                  </button>
-                  <button type="button" className="bank-chip" onClick={() => onUpdateGoal(g.id, { balance: Math.min(g.target, g.balance + 25) })}>
-                    + $25
-                  </button>
-                  <button type="button" className="bank-zelle-cancel-btn" onClick={() => onDeleteGoal(g.id)}>
-                    <Trash2 size={13} /> Delete
-                  </button>
-                </div>
-                {done && (
-                  <p className="bank-field-help">
-                    Goal tracking only. It does not move money between accounts.
-                  </p>
-                )}
+                <p className="bank-field-help">Tracker only; no money has been moved or saved by the app.</p>
+                <button type="button" className="bank-zelle-cancel-btn" onClick={() => onDeleteGoal(g.id)}>Delete tracker</button>
               </div>
             );
           })}
@@ -309,15 +183,13 @@ export type BillSwitchItem = {
 
 export function SwitchKitSheet({
   deposit,
-  bills,
+  accounts,
   onSaveDeposit,
-  onAddBill,
-  onSwitchBill,
-  onRemoveBill,
   onNotify,
 }: {
   deposit: DepositSwitch | null;
   bills: BillSwitchItem[];
+  accounts: Account[];
   onSaveDeposit: (d: Omit<DepositSwitch, "status" | "submittedAt">) => void;
   onAddBill: (b: BillSwitchItem) => void;
   onSwitchBill: (id: string) => void;
@@ -327,31 +199,30 @@ export function SwitchKitSheet({
   const [step, setStep] = useState<SwitchStep>("payroll");
   const [form, setForm] = useState({
     employer: deposit?.employer ?? "",
-    accountNumber: deposit?.accountNumber ?? "",
+    accountNumber: deposit?.accountNumber ?? accounts.find((account) => account.kind === "deposit")?.fullNumber ?? "",
     accountType: deposit?.accountType ?? "Checking",
     allocationPct: deposit?.allocationPct ?? 100,
     payrollPortal: deposit?.payrollPortal ?? "ADP Workforce Now",
   });
   const [error, setError] = useState("");
+  const selectedAccount = accounts.find((account) => account.fullNumber === form.accountNumber);
 
   const submitDeposit = (e: FormEvent) => {
     e.preventDefault();
     if (!form.employer.trim()) return setError("Enter your employer or payroll provider.");
-    if (form.accountNumber.replace(/\D/g, "").length < 4) return setError("Enter the Bravera account number receiving your pay.");
+    if (!selectedAccount?.routingNumber) return setError("Account routing details are unavailable.");
     setError("");
     onSaveDeposit({
       employer: form.employer.trim(),
-      routingNumber: "091310615",
-      accountNumber: form.accountNumber.trim(),
-      accountType: form.accountType,
+      routingNumber: selectedAccount.routingNumber,
+      accountNumber: selectedAccount.fullNumber,
+      accountType: selectedAccount.type === "savings" ? "Savings" : "Checking",
       allocationPct: form.allocationPct,
       remainingPayPct: 100 - form.allocationPct,
       payrollPortal: form.payrollPortal,
     });
-    onNotify("Deposit Switch submitted. Update your payroll portal to finish.");
+    onNotify("Switch details saved locally as a draft. No payroll change was sent.");
   };
-
-  const switchedCount = bills.filter((b) => b.status === "switched").length;
 
   return (
     <div className="bank-switch">
@@ -366,13 +237,12 @@ export function SwitchKitSheet({
       {step === "payroll" && (
         <>
           <p className="bank-form-intro">
-            Log into your payroll platform through online or mobile banking and update where your
-            direct deposit goes — no forms, no paperwork. Free to use.
+            Save a personal reminder only. No payroll connection or direct-deposit change is available here; update your employer's payroll system directly.
           </p>
           <dl className="bank-account-information">
-            <div><dt>Routing number</dt><dd>091310615</dd></div>
+            <div><dt>Routing number</dt><dd>{selectedAccount?.routingNumber || "Unavailable"}</dd></div>
             <div><dt>Bank name</dt><dd>Bravera Bank</dd></div>
-            <div><dt>Account type</dt><dd>{form.accountType}</dd></div>
+            <div><dt>Account</dt><dd>{selectedAccount?.name || "Select an account below"}</dd></div>
           </dl>
           <form className="bank-control-group" onSubmit={submitDeposit}>
             <h3><Wallet size={16} /> Deposit Switch details</h3>
@@ -384,29 +254,23 @@ export function SwitchKitSheet({
                 <option key={p} value={p}>{p}</option>
               ))}
             </select>
-            <label htmlFor="sw-acct">Bravera account number</label>
-            <input id="sw-acct" value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} placeholder="8010011234" inputMode="numeric" />
-            <label htmlFor="sw-type">Account type</label>
-            <select id="sw-type" value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value as "Checking" | "Savings" })}>
-              <option>Checking</option><option>Savings</option>
+            <label htmlFor="sw-acct">Bravera account</label>
+            <select id="sw-acct" value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} required>
+              {accounts.filter((account) => account.kind === "deposit").map((account) => <option key={account.id} value={account.fullNumber}>{account.name} x{account.number}</option>)}
             </select>
             <label htmlFor="sw-split" className="bank-mt-sm">
               {form.allocationPct}% of each paycheck to Bravera • {100 - form.allocationPct}% stays at your old bank
             </label>
             <input id="sw-split" type="range" min="0" max="100" step="10" value={form.allocationPct} onChange={(e) => setForm({ ...form, allocationPct: Number(e.target.value) })} />
             {error && <p className="bank-form-error" role="alert">{error}</p>}
-            <button type="submit" className="bank-primary-button"><Link2 size={16} /> Submit deposit switch</button>
+            <button type="submit" className="bank-primary-button"><Link2 size={16} /> Save draft</button>
           </form>
-          {deposit?.status === "submitted" && (
+          {deposit && (
             <div className="bank-callout bank-callout-ok">
               <CheckCircle2 size={17} />
               <div>
-                <strong>Deposit switch submitted</strong>
-                <p>
-                  {deposit.allocationPct}% of pay to Bravera {deposit.accountType} •
-                  {" "}{deposit.remainingPayPct}% remaining at your old bank. Log into{" "}
-                  {deposit.payrollPortal} to confirm the change.
-                </p>
+                <strong>Switch details saved as a draft</strong>
+                <p>No payroll changes were sent. Log in to {deposit.payrollPortal} and update your direct deposit manually.</p>
               </div>
             </div>
           )}
@@ -414,65 +278,15 @@ export function SwitchKitSheet({
       )}
 
       {step === "bills" && (
-        <>
-          <p className="bank-form-intro">
-            Move recurring payments — utilities, subscriptions, loan payments or memberships — from
-            an old account to Bravera in a few minutes.
-          </p>
-          <h3 className="bank-reports-heading">Suggested from your transactions</h3>
-          {BILL_SWITCH_SUGGESTIONS.map((b) => {
-            const exists = bills.some((x) => x.biller === b.biller);
-            return (
-              <div className="bank-travel-item" key={b.biller}>
-                <span>
-                  <strong>{b.biller}</strong>
-                  <small>{money(b.amount)} • {b.frequency} • from ••{b.oldAccountLast4}</small>
-                </span>
-                {!exists ? (
-                  <button type="button" className="bank-chip" onClick={() => { onAddBill({ id: `bill-${crypto.randomUUID()}`, biller: b.biller, oldAccountLast4: b.oldAccountLast4, amount: b.amount, frequency: b.frequency, nextDue: "2024-12-15", status: "pending" }); onNotify(`${b.biller} added to your switch list.`); }}>
-                    <Plus size={13} /> Add
-                  </button>
-                ) : (
-                  <span className="bank-pending-pill">Added</span>
-                )}
-              </div>
-            );
-          })}
-          {bills.length > 0 && (
-            <div className="bank-control-group">
-              <h3>Your switch list ({switchedCount}/{bills.length} switched)</h3>
-              {bills.map((b) => (
-                <div className="bank-travel-item" key={b.id}>
-                  <span>
-                    <strong>{b.biller}</strong>
-                    <small>{money(b.amount)} • {b.frequency}</small>
-                  </span>
-                  {b.status === "switched" ? (
-                    <span className="bank-card-status">Switched</span>
-                  ) : (
-                    <button type="button" className="bank-chip" onClick={() => { onSwitchBill(b.id!); onNotify(`${b.biller} switched to Bravera.`); }}>
-                      Switch
-                    </button>
-                  )}
-                  <button type="button" className="bank-icon-button" aria-label={`Remove ${b.biller}`} onClick={() => onRemoveBill(b.id!)}>
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+        <div className="bank-callout bank-callout-warn"><Link2 size={17} /><div><strong>Bill switching is not connected</strong><p>No bill-payment instructions can be sent or verified here. Update each biller directly until a bill-switch provider is integrated.</p></div></div>
       )}
 
       {step === "transfers" && (
         <div className="bank-callout bank-callout-ok">
           <Repeat2 size={17} />
           <div>
-            <strong>Recurring transfers</strong>
-            <p>
-              Once your paycheck lands at Bravera, set up recurring transfers and round-ups from
-              Scheduled &amp; recurring and the Giving and Savings Center.
-            </p>
+            <strong>Recurring transfers are not connected</strong>
+            <p>Recurring money movement requires a verified banking provider integration. No transfer will be scheduled from this screen.</p>
           </div>
         </div>
       )}
@@ -485,66 +299,14 @@ export function SwitchKitSheet({
 /*  4. Tax documents — 1098 / 1099 enrollment + download               */
 /* ================================================================== */
 
-export function TaxDocumentsSheet({
-  docs,
-  holder,
-  onToggle,
-  onNotify,
-}: {
+export function TaxDocumentsSheet(_props: {
   docs: TaxDoc[];
   holder: string;
+  accounts: Account[];
   onToggle: (id: string) => void;
   onNotify: (m: string) => void;
 }) {
-  const download = (t: TaxDoc) => {
-    const blob = new Blob([taxDocText(t, holder, "091310615")], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `bravera-document-${t.form}-${t.year}-${t.accountId}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-    onNotify(`Illustrative ${t.form} document downloaded for ${t.year}.`);
-  };
-
-  return (
-    <div className="bank-tax">
-      <p className="bank-form-intro">
-        Receive your tax statements electronically — no more waiting for the mail. Accounts are not
-        automatically enrolled, even if you already get eStatements. Enroll each account you want
-        tax documents for.
-      </p>
-      <div className="bank-callout bank-callout-info">
-        <FileText size={17} />
-        <div><strong>Available tax statements</strong><p>1098 Mortgage Interest • 1099-INT Interest Income • 1099-DIV Dividends and Distributions • 1099-MISC Miscellaneous Income</p></div>
-      </div>
-      {docs.map((t) => (
-        <div className="bank-tax-item" key={t.id}>
-          <div className="bank-tax-head">
-            <span>
-              <strong>{t.label}</strong>
-              <small>
-                {t.year} • {ACCOUNT_BY_ID[t.accountId]?.name ?? t.accountId} •{" "}
-                {money(t.amount)}
-              </small>
-            </span>
-            <span className={`bank-card-status ${t.enrolled ? "" : "is-frozen"}`}>
-              {t.enrolled ? "Enrolled" : "By mail"}
-            </span>
-          </div>
-          <div className="bank-chip-row">
-            <button type="button" className="bank-chip" onClick={() => { onToggle(t.id); onNotify(t.enrolled ? `${t.form} will be mailed for ${t.year}.` : `${t.form} enrolled for electronic delivery.`); }}>
-              {t.enrolled ? "Unenroll" : "Enroll in eTax statements"}
-            </button>
-            <button type="button" className="bank-chip" onClick={() => download(t)}>
-              <Download size={13} /> View illustrative document
-            </button>
-          </div>
-        </div>
-      ))}
-      <BankNotice>These documents are provided for your records.</BankNotice>
-    </div>
-  );
+  return <div className="bank-tax"><div className="bank-callout bank-callout-warn"><FileText size={17} /><div><strong>Tax documents unavailable</strong><p>Official tax forms and electronic delivery settings must come from the banking provider. No sample tax document is generated here.</p></div></div></div>;
 }
 
 /* ================================================================== */
@@ -570,6 +332,8 @@ export function RewardsSheet({
   const [cat, setCat] = useState<"all" | "cash" | "giftcard" | "travel" | "charity">("all");
   const earned = rewardsPointsForSpend(cardSpend);
   const list = REWARD_CATALOG.filter((r) => cat === "all" || r.category === cat);
+
+  if (REWARD_CATALOG.length === 0) return <div className="bank-empty-state"><Sparkles size={28} /><h2>Rewards are not connected</h2><p>A verified rewards provider is required before points or redemptions can be shown.</p></div>;
 
   const redeem = (item: RewardItem) => {
     if (points < item.points) {
@@ -650,351 +414,36 @@ export function RewardsSheet({
 /*  6. Check images + stop payments                                    */
 /* ================================================================== */
 
-export function CheckImagesSheet({
-  transaction,
-  onNotify,
-}: {
-  transaction: Transaction;
-  onNotify: (m: string) => void;
-}) {
-  const front = checkImageSvg({
-    payee: transaction.name, amount: Math.abs(transaction.amount),
-    checkNumber: (transaction.reference || "BRV-000000").replace(/\D/g, "").slice(-6) || "1042",
-    date: transaction.date, memo: transaction.description.slice(0, 28),
-  });
-  const back = checkImageSvg({
-    payee: transaction.name, amount: Math.abs(transaction.amount),
-    checkNumber: (transaction.reference || "BRV-000000").replace(/\D/g, "").slice(-6) || "1042",
-    date: transaction.date, back: true,
-  });
-  return (
-    <div className="bank-checkimg">
-      <p className="bank-form-intro">{CHECK_IMAGE_FEE_NOTE}</p>
-      {(["front", "back"] as const).map((side) => (
-        <figure className="bank-checkimg-figure" key={side}>
-          <figcaption>{side === "front" ? "Check front" : "Check back — endorsement"}</figcaption>
-          <img src={`data:image/svg+xml;utf8,${encodeURIComponent(side === "front" ? front : back)}`} alt={`Illustrative check ${side} for ${transaction.name}`} />
-        </figure>
-      ))}
-      <div className="bank-chip-row">
-        <button type="button" className="bank-chip" onClick={() => { navigator.clipboard?.writeText(transaction.reference || ""); onNotify("Reference copied."); }}>
-          Copy reference
-        </button>
-        <button type="button" className="bank-chip" onClick={() => onNotify("Image is available in this app only. Nothing was uploaded.")}>
-          Save image
-        </button>
-      </div>
-      <BankNotice>Check images are shown for your records.</BankNotice>
-    </div>
-  );
+export function CheckImagesSheet(_: { transaction: Transaction; onNotify: (m: string) => void }) {
+  return <div className="bank-checkimg"><div className="bank-callout bank-callout-warn"><FileText size={17} /><div><strong>Check images are unavailable</strong><p>Official check images must be provided by the banking system. No illustrative or generated check image is shown.</p></div></div></div>;
 }
 
-export function StopPaymentsSheet({
-  stops,
-  accounts,
-  balance,
-  onCreate,
-  onCancel,
-  onNotify,
-}: {
-  stops: StopPayment[];
-  accounts: Account[];
-  balance: (id: string) => number;
+export function StopPaymentsSheet(props: {
+  stops: StopPayment[]; accounts: Account[]; balance: (id: string) => number;
   onCreate: (s: Omit<StopPayment, "id" | "date" | "fee" | "expires">) => void;
-  onCancel: (id: string) => void;
-  onNotify: (m: string) => void;
+  onCancel: (id: string) => void; onNotify: (m: string) => void;
 }) {
-  const [form, setForm] = useState({ checkNumber: "", payee: "", amount: "", accountId: "checking", reason: "" });
-  const [error, setError] = useState("");
-  const [confirming, setConfirming] = useState(false);
-
-  const create = (e: FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{3,8}$/.test(form.checkNumber)) return setError("Enter a check number of 3-8 digits.");
-    if (!form.payee.trim()) return setError("Enter the payee name exactly as written on the check.");
-    const amt = Math.round(Number(form.amount) * 100) / 100;
-    if (!(amt > 0)) return setError("Enter the check amount.");
-    setError("");
-    onCreate({
-      checkNumber: form.checkNumber, payee: form.payee.trim(), amount: amt,
-      accountId: form.accountId, reason: form.reason.trim() || undefined,
-    });
-    onNotify(`Stop payment placed on check ${form.checkNumber}. ${money(STOP_PAYMENT_FEE)} fee applies.`);
-    setForm({ checkNumber: "", payee: "", amount: "", accountId: "checking", reason: "" });
-    setConfirming(false);
-  };
-
-  const acct = ACCOUNT_BY_ID[form.accountId];
-
-  return (
-    <div className="bank-stop">
-      <div className="bank-callout bank-callout-warn">
-        <ShieldAlert size={17} />
-        <div>
-          <strong>Before you place a stop payment</strong>
-          <p>
-            A stop payment order is effective for 6 months and carries a ${STOP_PAYMENT_FEE}.00 fee.
-            We may charge a fee for each re-submission or re-presentment of an item, resulting in
-            multiple fees if an item is returned more than once. For lost or stolen cards, use Card
-            Management instead.
-          </p>
-        </div>
-      </div>
-
-      {stops.length > 0 && (
-        <div className="bank-control-group">
-          <h3>Active stop payments</h3>
-          {stops.map((s) => (
-            <div className="bank-travel-item" key={s.id}>
-              <span>
-                <strong>Check {s.checkNumber} — {s.payee}</strong>
-                <small>
-                  {money(s.amount)} • {ACCOUNT_BY_ID[s.accountId]?.name} • placed {s.date} • expires {s.expires}
-                </small>
-              </span>
-              <button type="button" className="bank-zelle-cancel-btn" onClick={() => { onCancel(s.id); onNotify("Stop payment removed."); }}>
-                Remove
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <form className="bank-control-group" onSubmit={create}>
-        <h3><ScanLine size={16} /> Place a stop payment</h3>
-        <label htmlFor="sp-acct">Account</label>
-        <select id="sp-acct" value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
-          {accounts.filter((a) => a.kind === "deposit").map((a) => (
-            <option key={a.id} value={a.id}>{a.name} x{a.number}</option>
-          ))}
-        </select>
-        <p className="bank-field-help">{money(balance(form.accountId))} available in {acct?.name}</p>
-        <label htmlFor="sp-check">Check number</label>
-        <input id="sp-check" inputMode="numeric" value={form.checkNumber} onChange={(e) => { setForm({ ...form, checkNumber: e.target.value }); setError(""); }} placeholder="1042" />
-        <label htmlFor="sp-payee">Payee</label>
-        <input id="sp-payee" value={form.payee} onChange={(e) => { setForm({ ...form, payee: e.target.value }); setError(""); }} placeholder="George's BBQ & Pub" />
-        <label htmlFor="sp-amount">Check amount</label>
-        <div className="bank-amount-field"><span>$</span><input id="sp-amount" type="number" inputMode="decimal" step="0.01" value={form.amount} onChange={(e) => { setForm({ ...form, amount: e.target.value }); setError(""); }} /></div>
-        <label htmlFor="sp-reason">Reason (optional)</label>
-        <input id="sp-reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Never received goods" />
-        {error && <p className="bank-form-error" role="alert">{error}</p>}
-        {!confirming ? (
-          <button type="submit" className="bank-primary-button"><ScanLine size={16} /> Place stop payment ({money(STOP_PAYMENT_FEE)})</button>
-        ) : (
-          <div className="bank-chip-row">
-            <button type="submit" className="bank-primary-button">Confirm stop payment</button>
-            <button type="button" className="bank-chip" onClick={() => setConfirming(false)}>Cancel</button>
-          </div>
-        )}
-        {!confirming && form.checkNumber && form.payee && form.amount && (
-          <button type="button" className="bank-text-button bank-mt-sm" onClick={() => setConfirming(true)}>
-            Review before placing
-          </button>
-        )}
-      </form>
-      <BankNotice>Stop payments can be placed from this account.</BankNotice>
-    </div>
-  );
+  return <div className="bank-stop"><div className="bank-callout bank-callout-warn"><ShieldAlert size={17} /><div><strong>Stop-payment service unavailable</strong><p>No stop-payment order was placed. This action and its applicable fees must be confirmed through a connected banking provider. Contact the bank to place or cancel an order.</p>{props.stops.length > 0 && <p>Previously saved local entries are not verified as active bank orders.</p>}</div></div></div>;
 }
 
 /* ================================================================== */
 /*  7. Multi-institution aggregation + net worth                       */
 /* ================================================================== */
 
-export function LinkedAccountsSheet({
-  institutions, accounts, balance, onRemove, onAdd, onTransfer, onNotify,
-}: {
-  institutions: ExternalInstitution[];
-  accounts: Account[];
-  balance: (id: string) => number;
-  onRemove: (id: string) => void | Promise<void>;
-  onAdd: (input: { name: string; bankName: string; accountType: "checking" | "savings"; accountNumber: string; routingNumber: string; openingBalance: number }) => Promise<ExternalInstitution>;
-  onTransfer: (input: { externalAccountId: string; internalAccountId: string; direction: "into_bravera" | "out_of_bravera"; amount: number; memo?: string }) => Promise<ExternalInstitution>;
-  onNotify: (m: string) => void;
-}) {
-  const nw = netWorth(accounts, balance, institutions);
-  const depositAccounts = accounts.filter((account) => account.kind === "deposit");
-  const [showAdd, setShowAdd] = useState(false);
-  const [bankName, setBankName] = useState("");
-  const [accountName, setAccountName] = useState("");
-  const [accountType, setAccountType] = useState<"checking" | "savings">("checking");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [routingNumber, setRoutingNumber] = useState("");
-  const [openingBalance, setOpeningBalance] = useState("");
-  const [formError, setFormError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [transferAccount, setTransferAccount] = useState("");
-  const [transferDirection, setTransferDirection] = useState<"into_bravera" | "out_of_bravera">("into_bravera");
-  const [transferTarget, setTransferTarget] = useState(depositAccounts[0]?.id || "");
-  const [transferAmount, setTransferAmount] = useState("");
-  const [transferMemo, setTransferMemo] = useState("");
-  const [transferError, setTransferError] = useState("");
-
-  const addInstitution = async (event: FormEvent) => {
-    event.preventDefault();
-    const accountDigits = accountNumber.replace(/\D/g, "");
-    const routingDigits = routingNumber.replace(/\D/g, "");
-    const routingError = validateRoutingNumber(routingDigits);
-    const balanceValue = Number(openingBalance || 0);
-    if (!bankName.trim() || !accountName.trim() || accountDigits.length < 4 || accountDigits.length > 17 || routingError || !Number.isFinite(balanceValue) || balanceValue < 0) {
-      setFormError(routingError || "Enter the bank, a nickname, a 4–17 digit account number, and a valid opening balance.");
-      return;
-    }
-    setBusy(true); setFormError("");
-    try {
-      await onAdd({ name: accountName.trim(), bankName: bankName.trim(), accountType, accountNumber: accountDigits, routingNumber: routingDigits, openingBalance: Math.round(balanceValue * 100) / 100 });
-      setBankName(""); setAccountName(""); setAccountNumber(""); setRoutingNumber(""); setOpeningBalance(""); setShowAdd(false);
-      onNotify("Linked to your Bravera demo profile. Full account and routing numbers were discarded; transfers below only update simulated balances.");
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : "The account could not be linked.");
-    } finally { setBusy(false); }
-  };
-
-  const transfer = async (event: FormEvent) => {
-    event.preventDefault();
-    const amount = Math.round(Number(transferAmount) * 100) / 100;
-    if (!transferAccount || !transferTarget || !Number.isFinite(amount) || amount < 1 || amount > 50000) {
-      setTransferError("Choose both accounts and enter an amount from $1.00 to $50,000."); return;
-    }
-    const linked = institutions.find((item) => item.id === transferAccount);
-    if (!linked) { setTransferError("Choose a linked account."); return; }
-    if (transferDirection === "into_bravera" && amount > linked.balance) { setTransferError("The linked demo balance is not sufficient."); return; }
-    if (transferDirection === "out_of_bravera" && amount > balance(transferTarget)) { setTransferError("The Bravera account does not have enough available funds."); return; }
-    setBusy(true); setTransferError("");
-    try {
-      await onTransfer({ externalAccountId: transferAccount, internalAccountId: transferTarget, direction: transferDirection, amount, memo: transferMemo.trim() });
-      setTransferAmount(""); setTransferMemo(""); setTransferAccount("");
-      onNotify("Demo transfer recorded. No money moved between actual banks.");
-    } catch (error) {
-      setTransferError(error instanceof Error ? error.message : "The demo transfer could not be recorded.");
-    } finally { setBusy(false); }
-  };
-
-  return (
-    <div className="bank-aggregate">
-      <div className="bank-rewards-hero bank-nw"><div><span className="bank-web-kicker">Net worth across institutions</span><strong className={nw.net >= 0 ? "bank-credit" : ""}>{money(nw.net)}</strong><small>{money(nw.assets)} assets • {money(nw.liabilities)} liabilities</small></div><TrendingUp size={30} className="bank-rewards-spark" /></div>
-      <p className="bank-form-intro">Add your own external checking or savings account using its bank routing and account numbers. Full numbers are used only for validation and are never stored.</p>
-      {institutions.map((item) => (
-        <div className="bank-ext-item" key={item.id}>
-          <span className="bank-ext-logo" style={{ background: item.logoColor }}>{item.bankName.slice(0, 1)}</span>
-          <span className="bank-ext-info"><strong>{item.name}</strong><small>{item.bankName} • {item.accountType} • acct {item.maskedAccount} • routing {item.maskedRoutingNumber}</small></span>
-          <span className="bank-ext-bal bank-credit">{money(item.balance)}</span>
-          <button type="button" className="bank-secondary-button" onClick={() => { setTransferAccount(transferAccount === item.id ? "" : item.id); setTransferError(""); }}>Transfer</button>
-          <button type="button" className="bank-icon-button" aria-label={`Unlink ${item.name}`} onClick={async () => { try { await onRemove(item.id); onNotify(`${item.name} unlinked.`); } catch { onNotify("Could not unlink that account. Please retry."); } }}><Trash2 size={15} /></button>
-        </div>
-      ))}
-      {transferAccount && <form className="bank-form" onSubmit={transfer}>
-        <h3>Simulated transfer</h3>
-        <label htmlFor="external-transfer-direction">Direction</label>
-        <select id="external-transfer-direction" value={transferDirection} onChange={(event) => setTransferDirection(event.target.value as typeof transferDirection)}><option value="into_bravera">External account to Bravera</option><option value="out_of_bravera">Bravera to external account</option></select>
-        <label htmlFor="external-transfer-target">Bravera deposit account</label>
-        <select id="external-transfer-target" value={transferTarget} onChange={(event) => setTransferTarget(event.target.value)}>{depositAccounts.map((account) => <option key={account.id} value={account.id}>{account.name} • {account.number}</option>)}</select>
-        <label htmlFor="external-transfer-amount">Amount</label><input id="external-transfer-amount" type="number" min="1" max="50000" step="0.01" value={transferAmount} onChange={(event) => setTransferAmount(event.target.value)} required placeholder="0.00" />
-        <label htmlFor="external-transfer-memo">Memo (optional)</label><input id="external-transfer-memo" value={transferMemo} onChange={(event) => setTransferMemo(event.target.value)} maxLength={120} />
-        {transferError && <p role="alert" className="bank-error">{transferError}</p>}
-        <button className="bank-primary-button" type="submit" disabled={busy}>{busy ? "Processing…" : "Record demo transfer"}</button>
-      </form>}
-      <button type="button" className="bank-secondary-button" onClick={() => { setShowAdd((open) => !open); setFormError(""); }}><Link2 size={16} /> Add external account</button>
-      {showAdd && <form className="bank-form" onSubmit={addInstitution}>
-        <p className="bank-form-intro">This demo validates domestic U.S. bank details and stores only masked digits. It does not verify ownership or connect to the other bank.</p>
-        <label htmlFor="linked-bank-name">Bank or credit union</label><input id="linked-bank-name" value={bankName} onChange={(event) => setBankName(event.target.value)} maxLength={80} required placeholder="e.g. Community Credit Union" />
-        <label htmlFor="linked-account-name">Account nickname</label><input id="linked-account-name" value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={60} required placeholder="e.g. My savings" />
-        <label htmlFor="linked-type">Account type</label><select id="linked-type" value={accountType} onChange={(event) => setAccountType(event.target.value as typeof accountType)}><option value="checking">Checking</option><option value="savings">Savings</option></select>
-        <label htmlFor="linked-account-number">Account number</label><input id="linked-account-number" inputMode="numeric" autoComplete="off" minLength={4} maxLength={17} value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, "").slice(0, 17))} required placeholder="4–17 digits" />
-        <label htmlFor="linked-routing-number">9-digit routing number</label><input id="linked-routing-number" inputMode="numeric" autoComplete="off" pattern="[0-9]{9}" maxLength={9} value={routingNumber} onChange={(event) => setRoutingNumber(event.target.value.replace(/\D/g, "").slice(0, 9))} required placeholder="U.S. ABA routing number" />
-        <label htmlFor="linked-balance">Starting demo balance</label><input id="linked-balance" type="number" min="0" step="0.01" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} placeholder="0.00" />
-        {formError && <p role="alert" className="bank-error">{formError}</p>}
-        <button className="bank-primary-button" type="submit" disabled={busy}>{busy ? "Linking…" : "Link demo account"}</button>
-      </form>}
-      <BankNotice>Simulated demo transfers update Bravera's demo ledger and the linked account's manually entered balance only. No real bank verification, ACH network, or money movement is connected.</BankNotice>
-    </div>
-  );
+export function LinkedAccountsSheet() {
+  return <div className="bank-aggregate"><div className="bank-empty-state"><Landmark size={28} /><h2>External account linking is unavailable</h2><p>No external account verification or transfer provider is connected. Linking and transfers are disabled.</p></div></div>;
 }
 
 /* ================================================================== */
 /*  8. ID Theft Smart (Kroll) — real tiers                             */
 /* ================================================================== */
 
-const TIERS = [
-  {
-    id: "t1", name: "Tier 1 — Restoration", price: 0, unit: "Included with select accounts",
-    points: ["Investigate fraudulent activity", "Organize details and explain your rights", "Initiate credit freezes on your behalf", "Issue fraud alerts with credit bureaus, SSA, FTC and USPS", "Prepare appropriate documentation"],
-  },
-  {
-    id: "t2", name: "Tier 2 — Single bureau monitoring", price: 3.95, unit: "per month",
-    points: ["All Tier 1 services", "Continuous monitoring through Experian and idINTEGRITY", "Real-time alerts: new accounts, delinquencies, public records, change of address", "Lost or stolen card reports, major derogatory marks", "Personal info bought or sold online"],
-  },
-  {
-    id: "t3", name: "Tier 3 — Three bureau monitoring", price: 7.95, unit: "per month",
-    points: ["All Tier 1 services", "Continuous monitoring through Experian, Equifax, TransUnion and idINTEGRITY", "Real-time alerts across all three bureaus", "Unconfirmed address and fraud/victim statements", "Over card limits and new account activity"],
-  },
-  {
-    id: "t4", name: "Child Monitor add-on", price: 3.95, unit: "additional per month",
-    points: ["Added to Tier 2 or Tier 3", "Monitors up to four children's SSNs", "Unauthorized use of name, aliases, addresses", "Credit files and fraudulent credit activity"],
-  },
-];
-
-export function IdTheftSmartSheet({
-  enrolledTier,
-  onChange,
-  onNotify,
-}: {
+export function IdTheftSmartSheet({}: {
   enrolledTier: string | null;
   onChange: (tier: string | null) => void;
   onNotify: (m: string) => void;
 }) {
-  const [expanded, setExpanded] = useState<string | null>("t2");
-  return (
-    <div className="bank-idsmart">
-      <p className="bank-form-intro">
-        Together with Kroll, Bravera can help you monitor your identity and credit with ID Theft
-        Smart services. You may not be able to prevent identity theft, but we can help you restore
-        your identity if it occurs.
-      </p>
-      {enrolledTier && (
-        <div className="bank-callout bank-callout-ok">
-          <CheckCircle2 size={17} />
-          <div><strong>Currently enrolled</strong><p>{TIERS.find((t) => t.id === enrolledTier)?.name}</p></div>
-        </div>
-      )}
-      {TIERS.map((t) => {
-        const open = expanded === t.id;
-        const active = enrolledTier === t.id;
-        return (
-          <div className={`bank-tier ${active ? "is-active" : ""}`} key={t.id}>
-            <button type="button" className="bank-tier-head" aria-expanded={open} onClick={() => setExpanded(open ? null : t.id)}>
-              <span>
-                <strong>{t.name}</strong>
-                <small>{t.price === 0 ? t.unit : `$${t.price.toFixed(2)} ${t.unit}`}</small>
-              </span>
-              <ChevronDown size={17} className={open ? "rotate-180" : ""} />
-            </button>
-            {open && (
-              <div className="bank-tier-body">
-                <ul>
-                  {t.points.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className={active ? "bank-secondary-button" : "bank-primary-button"}
-                  onClick={() => {
-                    onChange(active ? null : t.id);
-                    onNotify(active ? "ID Theft Smart enrollment cancelled." : `Enrolled in ${t.name}.`);
-                  }}
-                >
-                  {active ? "Cancel enrollment" : "Enroll"}
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-      <a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Questions? Call 877-483-6811</a>
-      <BankNotice>Enrollment updates your ID Theft Smart coverage.</BankNotice>
-    </div>
-  );
+  return <div className="bank-idsmart"><div className="bank-callout bank-callout-warn"><ShieldAlert size={17} /><div><strong>Identity-protection enrollment is unavailable</strong><p>Provider coverage, plan details, and pricing are not connected. No enrollment or cancellation can be completed here; contact the bank for current availability and terms.</p></div></div><a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Questions? Call 877-483-6811</a></div>;
 }
 
 /* ================================================================== */
@@ -1073,9 +522,10 @@ export function NotificationCenter({
 /* ================================================================== */
 
 export function ScheduledSheet({
-  items, balance, onCancel, onRunNow, onOpenTransfer,
+  items, accounts, balance, onCancel, onRunNow, onOpenTransfer,
 }: {
   items: ScheduledItem[];
+  accounts: Account[];
   balance: (id: string) => number;
   onCancel: (id: string) => void;
   onRunNow: (item: ScheduledItem) => void;
@@ -1094,8 +544,8 @@ export function ScheduledSheet({
         </div>
       )}
       {upcoming.map((s) => {
-        const src = ACCOUNT_BY_ID[s.sourceId];
-        const dest = s.destinationId ? ACCOUNT_BY_ID[s.destinationId] : undefined;
+        const src = accounts.find((account) => account.id === s.sourceId);
+        const dest = s.destinationId ? accounts.find((account) => account.id === s.destinationId) : undefined;
         const next = nextOccurrence(s.frequency, s.startDate);
         return (
           <article className="bank-sched-item" key={s.id}>
@@ -1373,7 +823,7 @@ function PayPaymentForm({
   onSubmit: (p: Omit<ScheduledPayment, "id" | "status">) => void;
 }) {
   const [payeeId, setPayeeId] = useState(initialPayeeId ?? payees[0]?.id ?? "");
-  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "checking");
+  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
   const [frequency, setFrequency] = useState<ScheduledPayment["frequency"]>("One-time");
@@ -1547,7 +997,7 @@ export function BillPaySheet({
                   <span className={`bank-card-status ${s.status === "Paid" ? "" : s.status === "Cancelled" ? "is-frozen" : ""}`}>{s.status}</span>
                 </div>
                 <p className="bank-field-help">
-                  From {ACCOUNT_BY_ID[s.sourceAccountId]?.name} x{ACCOUNT_BY_ID[s.sourceAccountId]?.number}
+                  From {sourceAccounts.find((account) => account.id === s.sourceAccountId)?.name || "Account unavailable"}
                   {s.confirmation ? ` • Confirmation ${s.confirmation}` : ""}
                 </p>
                 {s.status === "Scheduled" && (
@@ -1628,37 +1078,7 @@ export function BillPaySheet({
 /*  eStatements enrollment + document vault                            */
 /* ================================================================== */
 
-function makeDocs(accounts: Account[], transactions: Transaction[]): StatementDoc[] {
-  const periods = ["2024-11", "2024-10", "2024-02"];
-  const docs: StatementDoc[] = [];
-  for (const a of accounts.filter((x) => x.kind === "deposit" || x.kind === "wealth")) {
-    for (const period of periods) {
-      const opening = Math.max(0, Math.round((a.balance * 0.94) * 100) / 100);
-      const built = buildStatementLines(a.id, period, transactions, opening);
-      if (!built.lines.length) continue;
-      docs.push({
-        id: `st-${a.id}-${period}`,
-        accountId: a.id,
-        kind: "statement",
-        label: `${a.name} — statement`,
-        period,
-        postedAt: `${period}-28`,
-        openingBalance: opening,
-        closingBalance: built.closingBalance,
-        lines: built.lines,
-      });
-    }
-  }
-  // Notices
-  docs.push({ id: "nt-1", accountId: "checking", kind: "notice", label: " overdraft coverage election", period: "2024-11", postedAt: "2024-11-25", openingBalance: 0, closingBalance: 0, lines: [] });
-  docs.push({ id: "nt-2", accountId: "savings", kind: "notice", label: " Reg D withdrawal notice", period: "2024-11", postedAt: "2024-11-24", openingBalance: 0, closingBalance: 0, lines: [] });
-  return docs;
-}
-
-export function EstatementsSheet({
-  enrollment, accounts, transactions, taxDocs, holder,
-  onEnroll, onToggleAccount, onNotify,
-}: {
+export function EstatementsSheet(_props: {
   enrollment: EstatementEnrollment;
   accounts: Account[];
   transactions: Transaction[];
@@ -1668,214 +1088,7 @@ export function EstatementsSheet({
   onToggleAccount: (accountId: string) => void;
   onNotify: (m: string) => void;
 }) {
-  const [tab, setTab] = useState<"vault" | "enroll">(enrollment.enrolled ? "vault" : "enroll");
-  const [kind, setKind] = useState<"statement" | "notice" | "tax">("statement");
-  const [openDoc, setOpenDoc] = useState<string | null>(null);
-  const docs = useMemo(() => makeDocs(accounts, transactions), [accounts, transactions]);
-  const eligible = accounts.filter((a) => a.kind === "deposit" || a.kind === "wealth");
-
-  const download = (d: StatementDoc) => {
-    const a = ACCOUNT_BY_ID[d.accountId];
-    const txt = statementText({
-      account: a, period: d.period, holder,
-      openingBalance: d.openingBalance, closingBalance: d.closingBalance, lines: d.lines,
-    });
-    const url = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `bravera-statement-${a.id}-${d.period}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-    onNotify(`Statement for ${a.name} (${d.period}) downloaded.`);
-  };
-
-  const downloadTax = (t: TaxDoc) => {
-    const txt = [
-      `BRAVERA BANK — ${t.label}`, `Tax Year: ${t.year}`, `Recipient: ${holder}`,
-      `Reported amount: ${money(t.amount)}`, ``,
-      `Payer: Bravera Bank, 220 1st Ave. W, Dickinson, ND 58601`,
-      `This statement was generated for your records.`,
-    ].join("\n");
-    const url = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `bravera-document-${t.form}-${t.year}-${t.accountId}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-    onNotify(`Illustrative ${t.form} document downloaded.`);
-  };
-
-  const shown = docs.filter((d) => d.kind === kind);
-
-  return (
-    <div className="bank-estmt">
-      <div className="bank-zelle-tabs" role="tablist" aria-label="Statements and notices">
-        {([["vault", "Documents"], ["enroll", "Enrollment"]] as const).map(([v, label]) => (
-          <button key={v} type="button" role="tab" aria-selected={tab === v} className={`bank-zelle-tab ${tab === v ? "is-active" : ""}`} onClick={() => setTab(v)}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "vault" && !enrollment.enrolled && (
-        <div className="bank-callout bank-callout-warn">
-          <ShieldAlert size={16} />
-          <div>
-            <strong>Enrollment required</strong>
-            <p>You need to enroll each account before its documents appear here. Paper statements you received before enrolling are not available electronically.</p>
-          </div>
-        </div>
-      )}
-
-      {tab === "vault" && (
-        <>
-          <div className="bank-segment bank-seg-wrap" role="radiogroup" aria-label="Document type">
-            {([["statement", "eStatements"], ["notice", "Notices"], ["tax", "Tax documents"]] as const).map(([v, label]) => (
-              <button key={v} type="button" role="radio" aria-checked={kind === v} className={kind === v ? "is-active" : ""} onClick={() => setKind(v)}>{label}</button>
-            ))}
-          </div>
-
-          {kind === "tax" && (
-            <>
-              {!taxDocs.length && <p className="bank-no-similar">No tax documents available.</p>}
-              {taxDocs.map((t) => (
-                <div className="bank-goal" key={t.id}>
-                  <div className="bank-goal-head">
-                    <div>
-                      <strong>{t.label}</strong>
-                      <small>{t.year} • {money(t.amount)}</small>
-                    </div>
-                    <span className={`bank-card-status ${t.enrolled ? "" : "is-frozen"}`}>{t.enrolled ? "Enrolled" : "By mail"}</span>
-                  </div>
-                  <div className="bank-chip-row">
-                    <button type="button" className="bank-chip" onClick={() => downloadTax(t)}><Download size={13} /> View illustrative document</button>
-                  </div>
-                </div>
-              ))}
-            </>
-          )}
-
-          {kind !== "tax" && (
-            <>
-              {!shown.filter((d) => enrollment.accountIds.includes(d.accountId)).length && (
-                <p className="bank-no-similar">
-                  {enrollment.enrolled ? "No documents for your enrolled accounts yet." : "Enroll an account to see its documents."}
-                </p>
-              )}
-              {shown
-                .filter((d) => enrollment.accountIds.includes(d.accountId))
-                .map((d) => {
-                  const open = openDoc === d.id;
-                  return (
-                    <div className="bank-goal" key={d.id}>
-                      <div className="bank-goal-head">
-                        <div>
-                          <strong>{d.label}</strong>
-                          <small>{d.period} • posted {dateLabel(d.postedAt, "full")}</small>
-                        </div>
-                        <span className="bank-card-status">{d.kind === "statement" ? "Statement" : "Notice"}</span>
-                      </div>
-                      <div className="bank-chip-row">
-                        <button type="button" className="bank-chip" onClick={() => setOpenDoc(open ? null : d.id)}>
-                          <ChevronDown size={13} /> {open ? "Hide" : "Preview"}
-                        </button>
-                        <button type="button" className="bank-chip" onClick={() => download(d)}>
-                          <Download size={13} /> Download
-                        </button>
-                      </div>
-                      {open && (
-                        <div className="bank-stmt-preview">
-                          <div className="bank-stmt-line"><span>Opening balance</span><span>{money(d.openingBalance)}</span></div>
-                          {d.lines.map((l, i) => (
-                            <div className="bank-stmt-line" key={i}>
-                              <span>{dateLabel(l.date)} • {l.description}</span>
-                              <span className={l.amount > 0 ? "bank-credit" : ""}>
-                                {l.amount > 0 ? "+" : "\u2212"}{money(Math.abs(l.amount))}
-                              </span>
-                            </div>
-                          ))}
-                          <div className="bank-stmt-line bank-stmt-total">
-                            <span>Closing balance</span><span>{money(d.closingBalance)}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-            </>
-          )}
-        </>
-      )}
-
-      {tab === "enroll" && (
-        <>
-          <p className="bank-form-intro">
-            With eStatements you safeguard your information and access statements from anywhere.
-            Enroll each account individually — accounts are not automatically enrolled even if you
-            already receive eStatements for other documents.
-          </p>
-          <ol className="bank-steps">
-            {ESTATEMENT_STEPS.map((s, i) => (
-              <li key={s}>
-                <span className="bank-step-num">{i + 1}</span>
-                <span>{s}</span>
-              </li>
-            ))}
-          </ol>
-          <form
-            className="bank-control-group"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onEnroll({
-                enrolled: true,
-                enrolledAt: new Date().toISOString().slice(0, 10),
-                accountIds: enrollment.accountIds,
-                email: enrollment.email,
-              });
-              onNotify("eStatements enrollment saved. Statements will be emailed to you.");
-            }}
-          >
-            <h3><Mail size={16} /> Enrollment</h3>
-            <label htmlFor="es-email">Delivery email</label>
-            <input
-              id="es-email" type="email" value={enrollment.email}
-              onChange={(e) => onEnroll({ ...enrollment, email: e.target.value })}
-            />
-            <label>Accounts to enroll</label>
-            {eligible.map((a) => {
-              const on = enrollment.accountIds.includes(a.id);
-              return (
-                <button
-                  key={a.id} type="button" role="switch" aria-checked={on}
-                  className="bank-switch-row bank-control-row"
-                  onClick={() => onToggleAccount(a.id)}
-                >
-                  <span className="bank-control-text"><span><strong>{a.name} x{a.number}</strong></span></span>
-                  <span className={`bank-switch-pill ${on ? "is-on" : ""}`}><span /></span>
-                </button>
-              );
-            })}
-            <button type="submit" className="bank-primary-button">
-              {enrollment.enrolled ? "Save enrollment" : "Agree to terms and enroll"}
-            </button>
-            <p className="bank-field-help">
-              You can receive both eStatements and paper statements by contacting us at 877-483-6811.
-            </p>
-          </form>
-          {enrollment.enrolled && (
-            <div className="bank-callout bank-callout-ok">
-              <CheckCircle2 size={16} />
-              <div>
-                <strong>Enrolled {enrollment.enrolledAt ? `since ${dateLabel(enrollment.enrolledAt, "full")}` : ""}</strong>
-                <p>{enrollment.accountIds.length} account{enrollment.accountIds.length === 1 ? "" : "s"} receive electronic delivery at {enrollment.email}.</p>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-      <BankNotice>Documents are generated from your account activity.</BankNotice>
-    </div>
-  );
+  return <div className="bank-callout bank-callout-warn"><FileText size={17} /><div><strong>Statements and tax documents unavailable</strong><p>Official statements, tax forms, and e-delivery enrollment must come from the banking provider. No local substitute documents or enrollment settings are created.</p></div></div>;
 }
 
 /* ================================================================== */
@@ -2012,7 +1225,7 @@ export function WireSheet({
   const [tab, setTab] = useState<"send" | "beneficiaries" | "history">(initialTab ?? "send");
   const [adding, setAdding] = useState(false);
   const [beneId, setBeneId] = useState(beneficiaries[0]?.id ?? "");
-  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "checking");
+  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState("");
@@ -2022,15 +1235,15 @@ export function WireSheet({
 
   const bene = beneficiaries.find((b) => b.id === beneId);
   const value = Math.round(Number(amount) * 100) / 100;
-  const fee = bene ? wireFee(bene) : 0;
-  const needsCallback = value >= WIRE_CALLBACK_THRESHOLD;
+  const fee = 0;
+
   const pendingCallback = wires.filter((w) => w.status === "pending_callback");
 
   const beginReview = (e: FormEvent) => {
     e.preventDefault();
     if (!bene) return setError("Add a beneficiary before sending a wire.");
     if (!(value > 0)) return setError("Enter an amount greater than $0.00.");
-    if (value > DAILY_WIRE_LIMIT) return setError(`Wires are limited to ${money(DAILY_WIRE_LIMIT)} per day.`);
+
     const total = Math.round((value + fee) * 100) / 100;
     if (total > balance(sourceAccountId))
       return setError(`Amount plus the ${money(fee)} wire fee exceeds this account's available balance.`);
@@ -2048,9 +1261,7 @@ export function WireSheet({
       });
       setAmount(""); setMemo(""); setReviewing(null);
       onNotify(
-        needsCallback
-          ? `Wire held for callback verification. Call ${reviewing.bene.name} at a known number before release.`
-          : `Wire sent to ${reviewing.bene.name}. Confirmation issued.`,
+        `Wire request submitted for ${reviewing.bene.name}.`
       );
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "The wire could not be submitted.");
@@ -2091,8 +1302,7 @@ export function WireSheet({
               <div className="bank-action-intro">
                 <span><Link2 size={22} strokeWidth={1.6} /></span>
                 <p>
-                  Domestic wires {money(DOMESTIC_WIRE_FEE)} • international {money(INTERNATIONAL_WIRE_FEE)}.
-                  Wires of {money(WIRE_CALLBACK_THRESHOLD)} or more require callback verification before release.
+                  Wire processing, fees, and callback verification require a banking provider integration. No wire can be sent here.
                 </p>
               </div>
               <label htmlFor="wire-bene">Beneficiary</label>
@@ -2115,7 +1325,7 @@ export function WireSheet({
               <div className="bank-amount-field"><span>$</span><input id="wire-amount" type="number" inputMode="decimal" step="0.01" placeholder="0.00" value={amount} onChange={(e) => { setAmount(e.target.value); setError(""); }} required /></div>
               {bene && (
                 <p className="bank-field-help">
-                  Wire fee {money(fee)} • total debit {money(value + fee)}
+                  Fees will be determined by the banking provider when wire service is available.
                 </p>
               )}
               <label htmlFor="wire-memo">Purpose / memo (optional)</label>
@@ -2156,15 +1366,14 @@ export function WireSheet({
             <div><dt>Account</dt><dd>{reviewing.bene.accountNumber}</dd></div>
             {!reviewing.bene.domestic && <div><dt>Country</dt><dd>{reviewing.bene.country}</dd></div>}
             <div><dt>Amount</dt><dd>{money(reviewing.amount)}</dd></div>
-            <div><dt>Wire fee</dt><dd>{money(reviewing.fee)}</dd></div>
-            <div><dt>Total debit</dt><dd>{money(Math.round((reviewing.amount + reviewing.fee) * 100) / 100)}</dd></div>
-            <div><dt>From</dt><dd>{ACCOUNT_BY_ID[reviewing.sourceId]?.name}</dd></div>
+            <div><dt>Wire fee</dt><dd>Unavailable until provider integration</dd></div>
+            <div><dt>From</dt><dd>{sourceAccounts.find((account) => account.id === reviewing.sourceId)?.name || "Account unavailable"}</dd></div>
             {reviewing.memo && <div><dt>Memo</dt><dd>{reviewing.memo}</dd></div>}
-            <div><dt>Callback required</dt><dd>{needsCallback ? "Yes — over threshold" : "No"}</dd></div>
+            <div><dt>Callback required</dt><dd>Unavailable — provider not connected</dd></div>
           </dl>
           <div className="bank-chip-row">
             <button type="button" className="bank-primary-button" onClick={confirmSend}>
-              {needsCallback ? "Submit and hold for callback" : "Send wire now"}
+              Continue (provider unavailable)
             </button>
             <button type="button" className="bank-secondary-button" onClick={() => setReviewing(null)}>Back</button>
           </div>

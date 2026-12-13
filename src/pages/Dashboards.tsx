@@ -25,11 +25,9 @@ import {
   Download,
   Eye,
   EyeOff,
-  FileDown,
   FileText,
   FileSpreadsheet,
   Flag,
-  Landmark,
   Link as LinkIcon,
   LayoutDashboard,
   LockKeyhole,
@@ -56,22 +54,14 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  ACCOUNTS,
-  ACCOUNT_BY_ID,
-  ACCOUNT_GROUPS,
   ACCOUNT_LABELS,
-  BRAVERA_ROUTING,
   DASHBOARD_TYPES,
   DEFAULT_APP_SETTINGS,
   DEFAULT_CARD_SETTINGS,
-  DEFAULT_INSTITUTIONS,
   DEFAULT_STOP_PAYMENTS,
   MOBILE_ASSETS,
-  STOP_PAYMENT_FEE,
   addDays,
-  nextOccurrence,
   type BankNotification,
-  type ScheduledItem,
   dateLabel,
   formatAccountDetails,
   money,
@@ -83,7 +73,6 @@ import {
   type Account,
   type Transaction,
   type DepositSwitch,
-  type ExternalInstitution,
   type OverdraftConsent,
   type RewardItem,
   type RewardRedemption,
@@ -111,24 +100,20 @@ import {
 import {
   ActionSheet,
   type ActionKind,
-  type BankingOperation,
 } from "../components/banking/ActionSheet";
-import { ZelleSheet } from "../components/banking/ZelleSheet";
 import { DesktopDashboard } from "../components/banking/DesktopDashboard";
 import { PasscodeGate } from "../components/banking/PasscodeGate";
 import {
-  BillPaySheet, CheckImagesSheet, EstatementsSheet, GivingSavingsSheet, IdTheftSmartSheet,
+  CheckImagesSheet, EstatementsSheet, GivingSavingsSheet, IdTheftSmartSheet,
   LinkedAccountsSheet, LocationsSheet, NotificationCenter, OverdraftPanel, ReportsSheet,
-  RewardsSheet, ScheduledSheet, StopPaymentsSheet, SwitchKitSheet, TaxDocumentsSheet,
-  WireSheet, type BillSwitchItem,
+  RewardsSheet, StopPaymentsSheet, SwitchKitSheet, TaxDocumentsSheet,
+  type BillSwitchItem,
 } from "../components/banking/Extras";
 import {
-  DEFAULT_ESTATEMENT_ENROLLMENT, DEFAULT_WIRE_BENEFICIARIES,
-  DOMESTIC_WIRE_FEE, INTERNATIONAL_WIRE_FEE, WIRE_CALLBACK_THRESHOLD,
-  type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
-  type WireTransfer,
+  DEFAULT_ESTATEMENT_ENROLLMENT,
+  type EstatementEnrollment,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetAccountPreferences, apiSetAccountPreferences, apiGetCustomerCards, apiSetCustomerCardStatus, apiReissueCustomerCard, apiGetExternalAccounts, apiLinkExternalAccount, apiUnlinkExternalAccount, apiTransferExternal, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetAccountPreferences, apiSetAccountPreferences, apiGetCustomerCards, apiSetCustomerCardStatus, apiGetLedger, apiLockPin, apiVerifyPin, type ApiAccount, type ApiCustomerCard } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import { loadImageAttachments, saveImageAttachments } from "../utils/imageAttachmentStore";
@@ -141,9 +126,11 @@ const EMPTY_LEDGER = {
   adjustments: {} as Record<string, number>,
   transactions: [] as Transaction[],
 };
-const INITIAL_NOTES: Record<string, string> = {
-  utilities: "Need to call to dispute overage.",
+const EMPTY_ACCOUNT: Account = {
+  id: "", type: "checking", kind: "deposit", name: "Account", number: "", fullNumber: "",
+  balance: 0, balanceLabel: "Available", description: "", canSpend: false,
 };
+const INITIAL_NOTES: Record<string, string> = {};
 type CardPrefs = Record<string, CardSettings>;
 
 type Attachment = { name: string; url: string }
@@ -578,15 +565,14 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     return () => { cancelled = true; };
   }, [setAccountPreferences]);
   useEffect(() => { let cancelled = false; void apiGetCustomerCards().then((result) => { if (!cancelled && result) setRemoteCards(result.cards); }); return () => { cancelled = true; }; }, []);
-  useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
-  const allAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
-  const accountMap = useMemo(() => ({ ...ACCOUNT_BY_ID, ...Object.fromEntries(allAccounts.map((a) => [a.id, { ...a, name: accountPreferences[a.id]?.name || a.name }])) }), [allAccounts, accountPreferences]);
+  const allAccounts = accountsLoaded ? remoteAccounts : [];
+  const accountMap = useMemo(() => Object.fromEntries(allAccounts.map((a) => [a.id, { ...a, name: accountPreferences[a.id]?.name || a.name }])), [allAccounts, accountPreferences]);
   const displayAccounts = allAccounts.filter((item) => accountPreferences[item.id]?.visible !== false).map((item) => ({ ...item, name: accountPreferences[item.id]?.name || item.name }));
   const availableDashboardTypes = accountsLoaded
     ? DASHBOARD_TYPES.filter((dashboardType) => remoteAccounts.some((item) => item.type === dashboardType))
     : [type];
   const visibleAccountIds = displayAccounts.filter((item) => item.type === type).map((item) => item.id);
-  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || remoteAccounts[0] || ACCOUNTS[0];
+  const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || remoteAccounts[0] || EMPTY_ACCOUNT;
   useEffect(() => {
     if (!accountsLoaded || !remoteAccounts.length || availableDashboardTypes.includes(type)) return;
     const nextType = availableDashboardTypes[0];
@@ -622,10 +608,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     "bravera-mobile-settings",
     DEFAULT_APP_SETTINGS,
   );
-  const [scheduled, setScheduled] = useLocalStore<ScheduledItem[]>(
-    "bravera-mobile-scheduled",
-    [],
-  );
   const [readState, setReadState] = useLocalStore<{ ids: string[]; clearedAt: string | null }>(
     "bravera-mobile-notif-read",
     { ids: [], clearedAt: null },
@@ -646,22 +628,15 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       : [],
   );
   const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
-  const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", []);
+  const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", [], () => []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", [], (saved) =>
     Array.isArray(saved) ? saved.filter((doc) => !["tax1", "tax2", "tax3", "tax4", "tax5"].includes(String((doc as TaxDoc)?.id))) as TaxDoc[] : [],
   );
-  const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 4820);
-  const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", []);
-  const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS);
-  const [institutions, setInstitutions] = useState<ExternalInstitution[]>(DEFAULT_INSTITUTIONS);
+  const [rewardsPoints, setRewardsPoints] = useLocalStore("bravera-mobile-points", 0, () => 0);
+  const [redemptions, setRedemptions] = useLocalStore<RewardRedemption[]>("bravera-mobile-redemptions", [], () => []);
+  const [stops, setStops] = useLocalStore<StopPayment[]>("bravera-mobile-stops", DEFAULT_STOP_PAYMENTS, () => []);
   const [odConsent, setOdConsent] = useLocalStore<OverdraftConsent>("bravera-mobile-odp", { optedIn: false });
-  const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", "t2");
-  const [payees, setPayees] = useLocalStore<Payee[]>("bravera-mobile-payees", [], (saved) =>
-    Array.isArray(saved) ? saved.filter((payee) => !["py-1", "py-2", "py-3", "py-4"].includes(String((payee as Payee)?.id))) as Payee[] : [],
-  );
-  const [billPayments, setBillPayments] = useLocalStore<ScheduledPayment[]>("bravera-mobile-billpay", []);
-  const [wireBeneficiaries, setWireBeneficiaries] = useLocalStore<WireBeneficiary[]>("bravera-mobile-wire-benes", DEFAULT_WIRE_BENEFICIARIES);
-  const [wires, setWires] = useLocalStore<WireTransfer[]>("bravera-mobile-wires", []);
+  const [idTheftTier, setIdTheftTier] = useLocalStore<string | null>("bravera-mobile-idtheft", null, () => null);
   const [estmtEnrollment, setEstmtEnrollment] = useLocalStore<EstatementEnrollment>(
     "bravera-mobile-estmt", DEFAULT_ESTATEMENT_ENROLLMENT,
   );
@@ -670,16 +645,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     "bravera-session",
     EMPTY_SESSION,
   );
-  useEffect(() => {
-    if (!authSession.signedIn || !authSession.pinVerified) return;
-    let cancelled = false;
-    void apiGetExternalAccounts().then(({ accounts }) => {
-      if (!cancelled) setInstitutions(accounts);
-    }).catch(() => {
-      if (!cancelled) setInstitutions([]);
-    });
-    return () => { cancelled = true; };
-  }, [authSession.signedIn, authSession.pinVerified]);
   useEffect(() => {
     // Customer account APIs require a PIN-verified session. Defer this request
     // until the PIN gate is passed; otherwise the expected 403 looks like an outage.
@@ -693,7 +658,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
         setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({
           ...a,
           type: (a.type === "business" ? "business-checking" : a.type) as Account["type"],
-          routingNumber: "084009519",
         })));
       } else {
         setAccountsLoadFailed(true);
@@ -744,8 +708,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   );
   const [nameDraft, setNameDraft] = useState(firstName);
   const [showFullAcct, setShowFullAcct] = useState(false);
-  const [statementAcctId, setStatementAcctId] = useState(visibleAccountIds[0]);
-  const [statementPeriod, setStatementPeriod] = useState("2024-11");
+  const [, setStatementAcctId] = useState(visibleAccountIds[0]);
   const [txLoading, setTxLoading] = useState(false);
   const [txGen, setTxGen] = useState(0);
   const [recentTxIds, setRecentTxIds] = useState<string[]>([]);
@@ -787,26 +750,17 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   const selectedTransaction = transactions.find(
     (item) => item.id === params.get("transaction"),
   );
-  const balance = (id: string) =>
-    Math.max(
-      0,
-      Math.round(
-        (accountMap[id].balance + (ledger.adjustments[id] || 0)) * 100,
-      ) / 100,
-    );
+  const balance = (id: string) => {
+    const current = accountMap[id];
+    if (!current) return 0;
+    return Math.max(0, Math.round((current.balance + (ledger.adjustments[id] || 0)) * 100) / 100);
+  };
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const depositedToday = useMemo(
-    () =>
-      ledger.transactions
-        .filter((t) => t.name === "MOBILE DEPOSIT" && t.date === todayIso)
-        .reduce((sum, t) => sum + Math.max(0, t.amount), 0),
-    [ledger.transactions, todayIso],
-  );
 
   useEffect(() => {
     document.title = `${ACCOUNT_LABELS[type]} | Bravera Mobile Banking`;
-    const firstAccountId = remoteAccounts?.find((item) => item.type === type)?.id || ACCOUNT_GROUPS[type][0];
+    const firstAccountId = remoteAccounts.find((item) => item.type === type)?.id || remoteAccounts[0]?.id || "";
     setActiveAccount(firstAccountId);
     setStatementAcctId(firstAccountId);
   }, [type, remoteAccounts]);
@@ -894,46 +848,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       setToast(`${label} copied (${value}).`);
     } catch {
       setToast(`${label}: ${value}`);
-    }
-  };
-
-  // Simulated ledger adjustments:
-  // - deposit -> deposit: -source, +destination
-  // - deposit -> credit/loan (Pay or Transfer): -source, -destination (reduces liability balance!), posts on BOTH accounts
-  // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
-  // - deposit -> external payee: -source
-  // - deposit mobile check: +source
-  const recordOperation = async (operation: BankingOperation) => {
-    try {
-      const remote = await apiPostOperation(operation);
-      setLedger(remote.ledger);
-      setTxGen((generation) => generation + 1);
-      setRecentTxIds(
-        remote.ledger.transactions
-          .filter((transaction) => transaction.reference === operation.reference)
-          .map((transaction) => transaction.id)
-          .slice(0, 10),
-      );
-      if (remote.scheduleId) {
-        setScheduled((current) => [
-          {
-            id: remote.scheduleId!,
-            kind: operation.kind === "pay" ? "pay" : "transfer",
-            sourceId: operation.sourceId,
-            destinationId: operation.destinationId,
-            payee: operation.payee,
-            amount: operation.amount,
-            frequency: operation.frequency === "Weekly" ? "Weekly" : "Monthly",
-            startDate: todayIso,
-            memo: operation.memo,
-            reference: operation.reference,
-          },
-          ...current.filter((item) => item.reference !== operation.reference),
-        ]);
-      }
-    } catch (error) {
-      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
-      throw error;
     }
   };
 
@@ -1026,39 +940,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
   /* ---- Giving & Savings Center ---- */
   const createGoal = (g: Omit<SavingsGoal, "id" | "balance">) =>
     setGoals((cur) => [...cur, { ...g, id: `goal-${crypto.randomUUID()}`, balance: 0 }]);
-  const updateGoal = (id: string, patch: Partial<SavingsGoal>) =>
-    setGoals((cur) => cur.map((g) => (g.id === id ? { ...g, ...patch } : g)));
   const deleteGoal = (id: string) => setGoals((cur) => cur.filter((g) => g.id !== id));
-
-  /* ---- Scheduler: recurring series recorded from transfers/payments ---- */
-  const runScheduledNow = (item: ScheduledItem) => {
-    recordOperation({
-      kind: item.kind,
-      sourceId: item.sourceId,
-      destinationId: item.destinationId,
-      amount: item.amount,
-      payee: item.payee,
-      memo: item.memo ? `${item.memo} (scheduled)` : "Scheduled",
-      reference: item.reference,
-      frequency: item.frequency,
-    });
-    setScheduled((cur) =>
-      cur.map((s) => (s.reference === item.reference ? { ...s, startDate: nextOccurrence(item.frequency, item.startDate) } : s)),
-    );
-    setToast(`${money(item.amount)} ${item.kind} completed. Next: ${nextOccurrence(item.frequency, item.startDate)}.`);
-  };
-  const cancelScheduled = async (id: string) => {
-    try {
-      await apiCancelScheduled(id);
-      setScheduled((cur) => cur.filter((s) => s.id !== id));
-      setToast("Recurring instruction cancelled.");
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("not found")) {
-        setScheduled((cur) => cur.filter((s) => s.id !== id));
-        setToast("Recurring instruction cancelled.");
-      } else setToast(error instanceof Error ? error.message : "Unable to cancel this recurring instruction.");
-    }
-  };
 
   const verifyPin = async (pin: string) => {
     try {
@@ -1118,12 +1000,10 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
 
   const resetAccounts = () => {
     setLedger(EMPTY_LEDGER);
-    void apiResetLedger();
     setNotes(INITIAL_NOTES);
     setFlags({});
     setCardPrefs(DEFAULT_CARD_SETTINGS);
     setAppSettings(DEFAULT_APP_SETTINGS);
-    setScheduled([]);
     setReadState({ ids: [], clearedAt: null });
     setFirstName(authSession.user?.first || "Customer");
     setHideBalances(false);
@@ -1185,63 +1065,16 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
     />
   );
 
-  // Statement summary calculation
-  const statementAccount = accountMap[statementAcctId] || account;
-  const statementTxs = transactions.filter(
-    (t) =>
-      t.accountId === statementAccount.id &&
-      t.date.startsWith(statementPeriod),
-  );
-  const statementCredits = statementTxs
-    .filter((t) => t.amount > 0)
-    .reduce((s, t) => s + t.amount, 0);
-  const statementDebits = statementTxs
-    .filter((t) => t.amount < 0)
-    .reduce((s, t) => s + Math.abs(t.amount), 0);
-  const statementEnding = balance(statementAccount.id);
-  const statementOpening =
-    statementAccount.kind === "deposit"
-      ? Math.max(0, statementEnding - statementCredits + statementDebits)
-      : Math.max(0, statementEnding + statementCredits - statementDebits);
-
-  const downloadStatement = () => {
-    const lines = [
-      `BRAVERA BANK — ACCOUNT STATEMENT`,
-      `Account: ${statementAccount.name} (x${statementAccount.number})`,
-      `Period: ${statementPeriod}`,
-      `Opening Balance: ${money(statementOpening)}`,
-      `Credits / Payments: +${money(statementCredits)}`,
-      `Debits / Charges: -${money(statementDebits)}`,
-      `Ending Balance: ${money(statementEnding)}`,
-      ``,
-      `TRANSACTIONS:`,
-      ...statementTxs.map(
-        (t) =>
-          `${t.date}  ${t.name.padEnd(28)}  ${(t.amount > 0 ? "+" : "-") + money(Math.abs(t.amount))}`,
-      ),
-      ``,
-      `Please retain this statement for your records.`,
-    ].join("\n");
-    const blob = new Blob([lines], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `bravera-${statementAccount.id}-${statementPeriod}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
-    setToast("Statement downloaded.");
-  };
-
   const toggleCardPref = (cardId: string) => {
     setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId] || DEFAULT_CARD_SETTINGS["debit-checking"];
-      return { ...prev, [cardId]: { ...current, on: !current.on } };
+      const current = prev[cardId] || normalizeCardSettings({ [cardId]: {} })[cardId];
+      return current ? { ...prev, [cardId]: { ...current, on: !current.on } } : prev;
     });
   };
   const updateCard = (cardId: string, patch: Partial<CardSettings>) => {
     setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId] || DEFAULT_CARD_SETTINGS["debit-checking"];
-      return { ...prev, [cardId]: { ...current, ...patch } };
+      const current = prev[cardId] || normalizeCardSettings({ [cardId]: {} })[cardId];
+      return current ? { ...prev, [cardId]: { ...current, ...patch } } : prev;
     });
     if (typeof patch.on === "boolean" && remoteCards.some((item) => item.id === cardId)) {
       void apiSetCustomerCardStatus(cardId, patch.on).then(() => {
@@ -1249,16 +1082,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       }).catch((error) => setToast(error instanceof Error ? error.message : "Card status could not be updated."));
     }
   };
-  const reissueCustomerCard = async (cardId: string) => {
-    const result = await apiReissueCustomerCard(cardId);
-    setRemoteCards((current) => [
-      ...current.map((item) => item.id === cardId ? { ...item, active: false } : item),
-      result.card,
-    ]);
-    setCardPrefs((current) => ({ ...current, [result.card.id]: { ...DEFAULT_CARD_SETTINGS["debit-checking"], on: true, reportedLost: false } }));
-    return result.card.id;
-  };
-
   /* ---- Rewards: 1.5 pts per $1 on credit card purchases (Signature) ---- */
   const creditCardAccounts = displayAccounts.filter((a) => a.kind === "credit");
   const cardSpendByCard = useMemo(() => {
@@ -1287,7 +1110,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
         const adjustments = { ...current.adjustments };
         adjustments.checking = Math.round(((adjustments.checking ?? 0) + item.value) * 100) / 100;
         const tx: Transaction = {
-          id: `rwd-${crypto.randomUUID()}`, accountId: "checking",
+          id: `rwd-${crypto.randomUUID()}`, accountId: creditCardAccounts[0]?.id ?? "",
           name: "REWARDS REDEMPTION", amount: item.value, date: todayIso,
           description: "SCORECARD REWARDS CASH BACK TO BRAVERA ACCOUNT",
           category: "Rewards", status: "Posted", method: "Scorecard Rewards", reference: "RWD-SCORECARD",
@@ -1392,6 +1215,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           type={type}
           view={view}
           accountIds={visibleAccountIds}
+          accounts={displayAccounts}
+          cards={remoteCards.filter((card) => remoteAccounts.some((item) => item.id === card.accountId))}
           dashboardTypes={availableDashboardTypes}
           activeAccount={activeAccount}
           onSelectActiveAccount={setActiveAccount}
@@ -1763,45 +1588,19 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       </div>
       )}
 
-      {sheet && ["transfer", "deposit", "pay", "message"].includes(sheet) && (
-          <ActionSheet
-            key={sheet}
-            kind={sheet as ActionKind}
-            accounts={displayAccounts}
-            initialAccount={
-              view === "transactions" ? account.id : activeAccount
-            }
-            balance={balance}
-            depositedToday={depositedToday}
-            onRecord={recordOperation}
-            onOpenZelle={() => setSheet("zelle")}
-            onClose={closeSheet}
-          />
-        )}
-
+      {sheet === "message" && (
+        <ActionSheet key={sheet} kind="message" accounts={displayAccounts} initialAccount={activeAccount} balance={balance} onRecord={async () => {}} onOpenZelle={() => setSheet("zelle")} onClose={closeSheet} />
+      )}
+      {sheet && ["transfer", "deposit", "pay"].includes(sheet) && (
+        <NativeSheet title={sheet === "transfer" ? "Transfers" : sheet === "deposit" ? "Deposit checks" : "Payments"} onClose={closeSheet}>
+          <div className="bank-callout bank-callout-warn"><ShieldAlertIcon size={17} /><div><strong>Banking service unavailable</strong><p>This action requires a verified banking provider. No transfer, deposit, or payment can be submitted here.</p></div></div>
+        </NativeSheet>
+      )}
 
         {sheet === "zelle" && (
-          <ZelleSheet
-            accounts={displayAccounts.filter((item) => item.kind === "deposit" && item.canSpend !== false)}
-            initialAccount={account.id}
-            balance={balance}
-            onSend={async (payment) => {
-              const reference = `ZL-${String(Math.floor(100000 + Math.random() * 900000))}`;
-              const remote = await apiPostOperation({
-                kind: "zelle",
-                sourceId: payment.sourceId,
-                amount: payment.amount,
-                payee: payment.recipient,
-                memo: payment.memo,
-                reference,
-              });
-              setLedger(remote.ledger);
-              setTxGen((generation) => generation + 1);
-              setRecentTxIds(remote.ledger.transactions.filter((transaction) => transaction.reference === reference).map((transaction) => transaction.id).slice(0, 10));
-              return reference;
-            }}
-            onClose={closeSheet}
-          />
+          <NativeSheet title="Send money with Zelle®" onClose={closeSheet}>
+            <div className="bank-callout bank-callout-warn"><CircleDollarSign size={17} /><div><strong>Zelle® is unavailable</strong><p>No verified Zelle network integration is connected. No payment will be submitted or recorded here.</p></div></div>
+          </NativeSheet>
         )}
 
         {sheet === "menu" && (
@@ -1887,7 +1686,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("scheduled")}>
                 <CalendarClock size={21} />
                 Scheduled &amp; recurring
-                {scheduled.length > 0 && <span className="bank-menu-count">{scheduled.length}</span>}
                 <ChevronRight size={18} />
               </button>
               <button onClick={() => setSheet("reports")}>
@@ -1903,9 +1701,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("billpay")}>
                 <Banknote size={21} />
                 Bill pay
-                {billPayments.filter((b) => b.status === "Scheduled").length > 0 && (
-                  <span className="bank-menu-count">{billPayments.filter((b) => b.status === "Scheduled").length}</span>
-                )}
                 <ChevronRight size={18} />
               </button>
               <button onClick={() => setSheet("wires")}>
@@ -1926,12 +1721,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("switchkit")}>
                 <LinkIcon size={21} />
                 Switch Kit
-                <ChevronRight size={18} />
-              </button>
-              <button onClick={() => setSheet("linked")}>
-                <Landmark size={21} />
-                Linked institutions
-                {institutions.length > 0 && <span className="bank-menu-count">{institutions.length}</span>}
                 <ChevronRight size={18} />
               </button>
               <button onClick={() => setSheet("taxdocs")}>
@@ -2026,13 +1815,13 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 <div>
                   <dt>Routing number</dt>
                   <dd className="bank-inline-actions">
-                    <span>{BRAVERA_ROUTING}</span>
+                    <span>{infoAccount.routingNumber}</span>
                     <button
                       type="button"
                       className="bank-mini-btn"
                       aria-label="Copy routing number"
                       onClick={() =>
-                        copyText(BRAVERA_ROUTING, "Routing number")
+                        copyText(infoAccount.routingNumber || "", "Routing number")
                       }
                     >
                       <Copy size={14} />
@@ -2169,7 +1958,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               prefs={cardPrefs}
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
-              onReorder={reissueCustomerCard}
               notify={setToast}
             /> : <p className="bank-empty-state">No cards are associated with your open accounts.</p>}
           </NativeSheet>
@@ -2201,74 +1989,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
 
         {sheet === "statements" && (
           <NativeSheet title="Statements" onClose={closeSheet}>
-            <div className="bank-action-form">
-              <label htmlFor="stmt-account">Account</label>
-              <select
-                id="stmt-account"
-                value={statementAcctId}
-                onChange={(e) => setStatementAcctId(e.target.value)}
-              >
-                {ACCOUNTS.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} x{a.number}
-                  </option>
-                ))}
-              </select>
-              <label htmlFor="stmt-period">Statement period</label>
-              <select
-                id="stmt-period"
-                value={statementPeriod}
-                onChange={(e) => setStatementPeriod(e.target.value)}
-              >
-                <option value="2024-11">November 2024 (Current)</option>
-                <option value="2024-10">October 2024</option>
-                <option value="2024-02">February 2024</option>
-              </select>
-            </div>
-            <dl className="bank-account-information bank-stmt-summary">
-              <div>
-                <dt>Opening balance</dt>
-                <dd>{hideBalances ? "Hidden" : money(statementOpening)}</dd>
-              </div>
-              <div>
-                <dt>Credits / payments</dt>
-                <dd className="bank-credit">+{money(statementCredits)}</dd>
-              </div>
-              <div>
-                <dt>Debits / charges</dt>
-                <dd>&minus;{money(statementDebits)}</dd>
-              </div>
-              <div>
-                <dt>Ending balance</dt>
-                <dd>
-                  <strong>
-                    {hideBalances ? "Hidden" : money(statementEnding)}
-                  </strong>
-                </dd>
-              </div>
-              <div>
-                <dt>Transactions in period</dt>
-                <dd>{statementTxs.length}</dd>
-              </div>
-            </dl>
-            <button
-              type="button"
-              className="bank-primary-button"
-              onClick={downloadStatement}
-            >
-              <FileDown size={16} /> Download statement (.txt)
-            </button>
-            <button
-              type="button"
-              className="bank-secondary-button"
-              onClick={() => {
-                closeSheet();
-                setSheet("reports");
-              }}
-            >
-              <BarChart3 size={16} /> Reports &amp; CSV export
-            </button>
-            <BankNotice />
+            <div className="bank-callout bank-callout-warn"><FileText size={17} /><div><strong>Official statements unavailable</strong><p>Statement documents must come directly from the connected banking provider. No statement or downloadable substitute is generated here.</p></div></div>
           </NativeSheet>
         )}
 
@@ -2277,7 +1998,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
             <OverdraftPanel
               consent={odConsent}
               onChange={setOdConsent}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               balance={balance}
               onNotify={setToast}
             />
@@ -2290,7 +2011,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               goals={goals}
               sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
               onCreateGoal={createGoal}
-              onUpdateGoal={updateGoal}
               onDeleteGoal={deleteGoal}
               onNotify={setToast}
             />
@@ -2302,9 +2022,10 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
             <SwitchKitSheet
               deposit={depositSwitch}
               bills={switchBills}
+              accounts={displayAccounts}
               onSaveDeposit={(d) => {
-                setDepositSwitch({ ...d, status: "submitted", submittedAt: todayIso });
-                setToast("Deposit Switch submitted. Check your payroll portal to confirm.");
+                setDepositSwitch({ ...d, status: "draft" });
+                setToast("Switch details saved locally as a draft. No payroll change was sent.");
               }}
               onAddBill={(b) => setSwitchBills((cur) => [...cur, b])}
               onSwitchBill={(id) =>
@@ -2323,6 +2044,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
             <TaxDocumentsSheet
               docs={taxDocs}
               holder={profileFullName}
+              accounts={displayAccounts}
               onToggle={(id) =>
                 setTaxDocs((cur) => cur.map((t) => (t.id === id ? { ...t, enrolled: !t.enrolled } : t)))
               }
@@ -2355,13 +2077,13 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           <NativeSheet title="Stop payment" onClose={closeSheet} wide>
             <StopPaymentsSheet
               stops={stops}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               balance={balance}
               onCreate={(s) => {
                 setStops((cur) => [
                   {
                     ...s, id: `stop-${crypto.randomUUID()}`, date: todayIso,
-                    fee: STOP_PAYMENT_FEE, expires: addDays(todayIso, 180),
+                    fee: 0, expires: addDays(todayIso, 180),
                   },
                   ...cur,
                 ]);
@@ -2374,29 +2096,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
 
         {sheet === "linked" && (
           <NativeSheet title="Linked institutions" onClose={closeSheet} wide>
-            <LinkedAccountsSheet
-              institutions={institutions}
-              accounts={displayAccounts}
-              balance={balance}
-              onRemove={async (id) => {
-                await apiUnlinkExternalAccount(id);
-                setInstitutions((cur) => cur.filter((i) => i.id !== id));
-              }}
-              onAdd={async (input) => {
-                const { account } = await apiLinkExternalAccount(input);
-                setInstitutions((cur) => [account, ...cur]);
-                return account;
-              }}
-              onTransfer={async (input) => {
-                const { account } = await apiTransferExternal(input);
-                setInstitutions((cur) => cur.map((item) => item.id === account.id ? account : item));
-                const [accountResult, ledgerResult] = await Promise.all([apiGetAccounts(), apiGetLedger()]);
-                if (accountResult) setRemoteAccounts(accountResult.accounts.map((item) => ({ ...item, type: (item.type === "business" ? "business-checking" : item.type) as Account["type"], routingNumber: item.routingNumber || "084009519" })));
-                if (ledgerResult) setLedger(ledgerResult);
-                return account;
-              }}
-              onNotify={setToast}
-            />
+            <LinkedAccountsSheet />
           </NativeSheet>
         )}
 
@@ -2414,41 +2114,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
         )}
 
         {sheet === "billpay" && (
-          <NativeSheet title="Bill pay" onClose={closeSheet} wide>
-            <BillPaySheet
-              payees={payees}
-              scheduled={billPayments}
-              sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
-              balance={balance}
-              initialTab={params.get("tab") === "payees" ? "payees" : undefined}
-              onAddPayee={(p) => setPayees((cur) => [{ ...p, id: `py-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
-              onUpdatePayee={(id, patch) => setPayees((cur) => cur.map((p) => (p.id === id ? { ...p, ...patch } : p)))}
-              onDeletePayee={(id) => setPayees((cur) => cur.filter((p) => p.id !== id))}
-              onSchedulePayment={(p) => {
-                setBillPayments((cur) => [
-                  { ...p, id: `bp-${crypto.randomUUID()}`, status: "Scheduled" as const }, ...cur,
-                ]);
-                setLedger((current) => current);
-              }}
-              onPayNow={async (id) => {
-                const payment = billPayments.find((item) => item.id === id);
-                if (!payment || payment.status !== "Scheduled") throw new Error("This payment is no longer scheduled.");
-                const payee = payees.find((item) => item.id === payment.payeeId);
-                if (!payee) throw new Error("The saved payee could not be found.");
-                const confirmation = `BP-${String(Math.floor(100000 + Math.random() * 900000))}`;
-                await recordOperation({
-                  kind: "pay",
-                  sourceId: payment.sourceAccountId,
-                  amount: payment.amount,
-                  payee: payee.name,
-                  memo: payment.memo,
-                  reference: confirmation,
-                });
-                setBillPayments((current) => current.map((item) => item.id === id ? { ...item, status: "Paid", paidAt: todayIso, confirmation } : item));
-              }}
-              onCancelPayment={(id) => setBillPayments((cur) => cur.map((x) => (x.id === id ? { ...x, status: "Cancelled" as const } : x)))}
-              onNotify={setToast}
-            />
+          <NativeSheet title="Bill pay" onClose={closeSheet}>
+            <div className="bank-callout bank-callout-warn"><Banknote size={17} /><div><strong>Bill pay is unavailable</strong><p>No verified bill-pay provider is connected. Payees, schedules, and payment confirmations cannot be managed in this app.</p></div></div>
           </NativeSheet>
         )}
 
@@ -2456,7 +2123,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           <NativeSheet title="eStatements" onClose={closeSheet} wide>
             <EstatementsSheet
               enrollment={estmtEnrollment}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               transactions={transactions}
               taxDocs={taxDocs}
               holder={profileFullName}
@@ -2475,68 +2142,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
         )}
 
         {sheet === "wires" && (
-          <NativeSheet title="Wire transfers" onClose={closeSheet} wide>
-            <WireSheet
-              beneficiaries={wireBeneficiaries}
-              wires={wires}
-              sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
-              balance={balance}
-              onAddBeneficiary={(b) => setWireBeneficiaries((cur) => [{ ...b, id: `wb-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
-              onDeleteBeneficiary={(id) => setWireBeneficiaries((cur) => cur.filter((b) => b.id !== id))}
-              onSubmitWire={async (w) => {
-                const bene = wireBeneficiaries.find((item) => item.id === w.beneficiaryId);
-                if (!bene) throw new Error("Choose a saved wire beneficiary.");
-                const fee = bene.domestic ? DOMESTIC_WIRE_FEE : INTERNATIONAL_WIRE_FEE;
-                const needsCallback = w.amount >= WIRE_CALLBACK_THRESHOLD;
-                const id = `wire-${crypto.randomUUID()}`;
-                const confirmation = needsCallback ? undefined : `WT-${String(Math.floor(100000 + Math.random() * 900000))}`;
-                if (!needsCallback) {
-                  await recordOperation({
-                    kind: "wire",
-                    sourceId: w.sourceAccountId,
-                    amount: Math.round((w.amount + fee) * 100) / 100,
-                    payee: bene.name,
-                    memo: [w.memo, `Wire amount ${money(w.amount)}; fee ${money(fee)}`].filter(Boolean).join(" · "),
-                    reference: confirmation!,
-                  });
-                }
-                setWires((current) => [{
-                  ...w, id, date: todayIso,
-                  status: needsCallback ? "pending_callback" : "sent",
-                  fee,
-                  callback: {
-                    required: needsCallback, calledNumber: "(701) 555-0100",
-                    verifiedBy: needsCallback ? "Pending" : "Not required", matched: !needsCallback,
-                    verifiedAt: needsCallback ? undefined : todayIso,
-                  },
-                  confirmation,
-                }, ...current]);
-              }}
-              onVerifyCallback={async (id, matched) => {
-                const pending = wires.find((wire) => wire.id === id);
-                if (!pending || pending.status !== "pending_callback") throw new Error("This wire is no longer awaiting verification.");
-                const bene = wireBeneficiaries.find((item) => item.id === pending.beneficiaryId);
-                if (matched && !bene) throw new Error("The beneficiary could not be found.");
-                const confirmation = matched ? `WT-${String(Math.floor(100000 + Math.random() * 900000))}` : undefined;
-                if (matched && bene) {
-                  await recordOperation({
-                    kind: "wire",
-                    sourceId: pending.sourceAccountId,
-                    amount: Math.round((pending.amount + pending.fee) * 100) / 100,
-                    payee: bene.name,
-                    memo: [pending.memo, `Wire amount ${money(pending.amount)}; fee ${money(pending.fee)}`].filter(Boolean).join(" · "),
-                    reference: confirmation!,
-                  });
-                }
-                setWires((current) => current.map((wire) => wire.id === id ? {
-                  ...wire,
-                  status: matched ? "sent" : "rejected",
-                  callback: { ...wire.callback, matched, verifiedAt: todayIso, verifiedBy: "You" },
-                  confirmation,
-                } : wire));
-              }}
-              onNotify={setToast}
-            />
+          <NativeSheet title="Wire transfers" onClose={closeSheet}>
+            <div className="bank-callout bank-callout-warn"><Repeat2 size={17} /><div><strong>Wire service unavailable</strong><p>No verified wire provider is connected. Beneficiaries, wire instructions, and delivery confirmations cannot be created here.</p></div></div>
           </NativeSheet>
         )}
 
@@ -2553,13 +2160,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
 
         {sheet === "scheduled" && (
           <NativeSheet title="Scheduled & recurring" onClose={closeSheet}>
-            <ScheduledSheet
-              items={scheduled}
-              balance={balance}
-              onCancel={cancelScheduled}
-              onRunNow={runScheduledNow}
-              onOpenTransfer={() => setSheet("transfer")}
-            />
+            <div className="bank-callout bank-callout-warn"><CalendarClock size={17} /><div><strong>Scheduled banking services unavailable</strong><p>No recurring transfer or payment instructions can be created, changed, or run until a verified banking provider is connected.</p></div></div>
           </NativeSheet>
         )}
 
@@ -2567,7 +2168,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           <NativeSheet title="Reports & export" onClose={closeSheet} wide>
             <ReportsSheet
               account={infoAccount}
-              accounts={ACCOUNTS}
+              accounts={displayAccounts}
               transactions={transactions}
               onNotify={setToast}
             />

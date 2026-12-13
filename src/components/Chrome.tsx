@@ -411,7 +411,7 @@ export function Footer() {
             <a href="tel:1-877-483-6811" className="mt-1 inline-block text-[17px] font-semibold text-white hover:text-gold">1-877-483-6811</a>
             <p className="mt-5 text-[15px] text-white/80">
               Routing Number
-              <span className="mt-0.5 block font-heading font-semibold tracking-wide text-white">091310615</span>
+              <span className="mt-0.5 block font-heading font-semibold tracking-wide text-white">Contact the bank for details</span>
             </p>
           </div>
 
