@@ -332,37 +332,6 @@ export type GivingDonation = {
 };
 
 /* ================================================================== */
-/*  Switch Kit (Deposit Switch + Bill Switch)                          */
-/* ================================================================== */
-
-export type SwitchStep = "payroll" | "bills" | "transfers";
-
-export type DepositSwitch = {
-  employer: string;
-  routingNumber: string;
-  accountNumber: string;
-  accountType: "Checking" | "Savings";
-  allocationPct: number; // % of pay to Bravera
-  remainingPayPct: number;
-  payrollPortal: string;
-  submittedAt?: string;
-  status: "draft" | "submitted";
-};
-
-export type BillSwitch = {
-  id: string;
-  biller: string;
-  oldAccountLast4: string;
-  amount: number;
-  frequency: "Monthly" | "Weekly" | "Quarterly";
-  nextDue: string;
-  status: "pending" | "switched";
-  switchedAt?: string;
-};
-
-export const BILL_SWITCH_SUGGESTIONS: { biller: string; amount: number; frequency: "Monthly" | "Weekly" | "Quarterly"; oldAccountLast4: string }[] = [];
-
-/* ================================================================== */
 /*  Tax documents (1098 / 1099 enrollment + download)                  */
 /* ================================================================== */
 

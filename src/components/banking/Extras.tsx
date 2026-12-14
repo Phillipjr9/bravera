@@ -3,7 +3,7 @@ import {
   ArrowDownLeft, ArrowUpRight, Banknote, BellRing, CalendarClock, CheckCircle2,
   Download, ExternalLink, FileDown, FileText, Landmark, Link2, MapPin, Pencil, Phone,
   PiggyBank, Plus, Repeat2, Repeat2 as RepeatIcon, Search, ShieldAlert, Sparkles,
-  Trash2, TrendingUp, Wallet, XCircle,
+  Trash2, TrendingUp, XCircle,
 } from "lucide-react";
 import {
   PAYEE_CATEGORIES, POINT_CENT_VALUE, REWARD_CATALOG,
@@ -11,11 +11,11 @@ import {
   nextDueDate, nextOccurrence, paymentWindowEnd, pointsToValue, rewardsPointsForSpend,
   validateIban, validatePayeeAccount, validatePayeeName,
   validateRoutingNumber, validateSwift,
-  type BankNotification, type Account, type Transaction, type DepositSwitch,
+  type BankNotification, type Account, type Transaction,
   type RewardRedemption, type RewardItem,
   type Payee, type ScheduledPayment, type EstatementEnrollment,
   type WireBeneficiary, type WireTransfer,
-  type SavingsGoal, type ScheduledItem, type StopPayment, type SwitchStep, type TaxDoc,
+  type SavingsGoal, type ScheduledItem, type StopPayment, type TaxDoc,
 } from "../../data/mobileBanking";
 import { CITIES } from "../../data/site";
 import { Link } from "react-router-dom";
@@ -162,135 +162,6 @@ export function GivingSavingsSheet({
         </div>
       )}
       <BankNotice>Savings goals are trackers only and do not move money.</BankNotice>
-    </div>
-  );
-}
-
-/* ================================================================== */
-/*  3. Switch Kit — Deposit Switch + Bill Switch                       */
-/* ================================================================== */
-
-export type BillSwitchItem = {
-  id: string;
-  biller: string;
-  oldAccountLast4: string;
-  amount: number;
-  frequency: "Monthly" | "Weekly" | "Quarterly";
-  nextDue: string;
-  status: "pending" | "switched";
-  switchedAt?: string;
-};
-
-export function SwitchKitSheet({
-  deposit,
-  accounts,
-  onSaveDeposit,
-  onNotify,
-}: {
-  deposit: DepositSwitch | null;
-  bills: BillSwitchItem[];
-  accounts: Account[];
-  onSaveDeposit: (d: Omit<DepositSwitch, "status" | "submittedAt">) => void;
-  onAddBill: (b: BillSwitchItem) => void;
-  onSwitchBill: (id: string) => void;
-  onRemoveBill: (id: string) => void;
-  onNotify: (m: string) => void;
-}) {
-  const [step, setStep] = useState<SwitchStep>("payroll");
-  const [form, setForm] = useState({
-    employer: deposit?.employer ?? "",
-    accountNumber: deposit?.accountNumber ?? accounts.find((account) => account.kind === "deposit")?.fullNumber ?? "",
-    accountType: deposit?.accountType ?? "Checking",
-    allocationPct: deposit?.allocationPct ?? 100,
-    payrollPortal: deposit?.payrollPortal ?? "ADP Workforce Now",
-  });
-  const [error, setError] = useState("");
-  const selectedAccount = accounts.find((account) => account.fullNumber === form.accountNumber);
-
-  const submitDeposit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!form.employer.trim()) return setError("Enter your employer or payroll provider.");
-    if (!selectedAccount?.routingNumber) return setError("Account routing details are unavailable.");
-    setError("");
-    onSaveDeposit({
-      employer: form.employer.trim(),
-      routingNumber: selectedAccount.routingNumber,
-      accountNumber: selectedAccount.fullNumber,
-      accountType: selectedAccount.type === "savings" ? "Savings" : "Checking",
-      allocationPct: form.allocationPct,
-      remainingPayPct: 100 - form.allocationPct,
-      payrollPortal: form.payrollPortal,
-    });
-    onNotify("Switch details saved locally as a draft. No payroll change was sent.");
-  };
-
-  return (
-    <div className="bank-switch">
-      <div className="bank-zelle-tabs" role="tablist" aria-label="Switch Kit steps">
-        {([["payroll", "Deposit Switch"], ["bills", "Bill Switch"], ["transfers", "Recurring"]] as const).map(([v, label]) => (
-          <button key={v} type="button" role="tab" aria-selected={step === v} className={`bank-zelle-tab ${step === v ? "is-active" : ""}`} onClick={() => setStep(v)}>
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {step === "payroll" && (
-        <>
-          <p className="bank-form-intro">
-            Save a personal reminder only. No payroll connection or direct-deposit change is available here; update your employer's payroll system directly.
-          </p>
-          <dl className="bank-account-information">
-            <div><dt>Routing number</dt><dd>{selectedAccount?.routingNumber || "Unavailable"}</dd></div>
-            <div><dt>Bank name</dt><dd>Bravera Bank</dd></div>
-            <div><dt>Account</dt><dd>{selectedAccount?.name || "Select an account below"}</dd></div>
-          </dl>
-          <form className="bank-control-group" onSubmit={submitDeposit}>
-            <h3><Wallet size={16} /> Deposit Switch details</h3>
-            <label htmlFor="sw-employer">Employer / payroll provider</label>
-            <input id="sw-employer" value={form.employer} onChange={(e) => setForm({ ...form, employer: e.target.value })} placeholder="Prairie Mechanical LLC" />
-            <label htmlFor="sw-portal">Payroll platform</label>
-            <select id="sw-portal" value={form.payrollPortal} onChange={(e) => setForm({ ...form, payrollPortal: e.target.value })}>
-              {["ADP Workforce Now", "Gusto", "Paychex Flex", "QuickBooks Payroll", "Workday", "Other"].map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-            <label htmlFor="sw-acct">Bravera account</label>
-            <select id="sw-acct" value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} required>
-              {accounts.filter((account) => account.kind === "deposit").map((account) => <option key={account.id} value={account.fullNumber}>{account.name} x{account.number}</option>)}
-            </select>
-            <label htmlFor="sw-split" className="bank-mt-sm">
-              {form.allocationPct}% of each paycheck to Bravera • {100 - form.allocationPct}% stays at your old bank
-            </label>
-            <input id="sw-split" type="range" min="0" max="100" step="10" value={form.allocationPct} onChange={(e) => setForm({ ...form, allocationPct: Number(e.target.value) })} />
-            {error && <p className="bank-form-error" role="alert">{error}</p>}
-            <button type="submit" className="bank-primary-button"><Link2 size={16} /> Save draft</button>
-          </form>
-          {deposit && (
-            <div className="bank-callout bank-callout-ok">
-              <CheckCircle2 size={17} />
-              <div>
-                <strong>Switch details saved as a draft</strong>
-                <p>No payroll changes were sent. Log in to {deposit.payrollPortal} and update your direct deposit manually.</p>
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
-      {step === "bills" && (
-        <div className="bank-callout bank-callout-warn"><Link2 size={17} /><div><strong>Bill switching is not connected</strong><p>No bill-payment instructions can be sent or verified here. Update each biller directly until a bill-switch provider is integrated.</p></div></div>
-      )}
-
-      {step === "transfers" && (
-        <div className="bank-callout bank-callout-ok">
-          <Repeat2 size={17} />
-          <div>
-            <strong>Recurring transfers are not connected</strong>
-            <p>Recurring money movement requires a verified banking provider integration. No transfer will be scheduled from this screen.</p>
-          </div>
-        </div>
-      )}
-      <BankNotice>Switch Kit prepares payroll and bill updates for your new account.</BankNotice>
     </div>
   );
 }

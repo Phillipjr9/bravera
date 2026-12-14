@@ -28,7 +28,6 @@ import {
   FileText,
   FileSpreadsheet,
   Flag,
-  Link as LinkIcon,
   LayoutDashboard,
   LockKeyhole,
   MapPin,
@@ -72,7 +71,6 @@ import {
   type DashboardType,
   type Account,
   type Transaction,
-  type DepositSwitch,
   type OverdraftConsent,
   type RewardItem,
   type RewardRedemption,
@@ -106,8 +104,7 @@ import { PasscodeGate } from "../components/banking/PasscodeGate";
 import {
   CheckImagesSheet, EstatementsSheet, GivingSavingsSheet, IdTheftSmartSheet,
   LinkedAccountsSheet, LocationsSheet, NotificationCenter, OverdraftPanel, ReportsSheet,
-  RewardsSheet, StopPaymentsSheet, SwitchKitSheet, TaxDocumentsSheet,
-  type BillSwitchItem,
+  RewardsSheet, StopPaymentsSheet, TaxDocumentsSheet,
 } from "../components/banking/Extras";
 import {
   DEFAULT_ESTATEMENT_ENROLLMENT,
@@ -153,7 +150,6 @@ type Sheet =
   | "support"
   | "overdraft"
   | "give"
-  | "switchkit"
   | "taxdocs"
   | "rewards"
   | "checkimages"
@@ -627,8 +623,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
           .map((goal) => ({ ...goal, balance: 0, roundUpEnabled: false, roundUpSplitPct: 0 }))
       : [],
   );
-  const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
-  const [switchBills, setSwitchBills] = useLocalStore<BillSwitchItem[]>("bravera-mobile-switch-bills", [], () => []);
   const [taxDocs, setTaxDocs] = useLocalStore<TaxDoc[]>("bravera-mobile-taxdocs", [], (saved) =>
     Array.isArray(saved) ? saved.filter((doc) => !["tax1", "tax2", "tax3", "tax4", "tax5"].includes(String((doc as TaxDoc)?.id))) as TaxDoc[] : [],
   );
@@ -772,7 +766,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
       requestedSheet &&
         [
           "zelle", "cards", "settings", "notifications", "scheduled", "reports", "locations",
-          "overdraft", "give", "switchkit", "taxdocs", "rewards", "checkimages", "stop-payments",
+          "overdraft", "give", "taxdocs", "rewards", "checkimages", "stop-payments",
           "linked", "idtheft", "billpay", "estatements", "wires",
         ].includes(requestedSheet)
         ? (requestedSheet as Sheet)
@@ -1338,15 +1332,8 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 <div className="bank-overview-content">
 
 
-                  <section className="bank-dashboard-promo bank-switchkit-card" aria-labelledby="switch-kit-card-title">
-                    <div className="bank-dashboard-card-heading">
-                      <h2 id="switch-kit-card-title">Switch Kit</h2>
-                      <button type="button" className="bank-icon-button" aria-label="Open Switch Kit" onClick={() => setSheet("switchkit")}><MoreHorizontal size={20} /></button>
-                    </div>
-                    <h3>Move Paychecks and Auto Payments with Ease</h3>
-                    <p>Easily transfer your direct deposit and recurring payments to one place. The Switch Kit walks you through each step—securely and on your timeline. Less juggling. More simplicity.</p>
-                    <button type="button" className="bank-dashboard-promo-button" onClick={() => setSheet("switchkit")}>Switch Now</button>
-                    <span className="bank-dashboard-card-footnote"><Repeat2 size={15} /> Switch Kit</span>
+                  <section className="bank-dashboard-promo bank-pinwheel-card" aria-label="Pinwheel integration status">
+                    <div className="bank-pinwheel-brand"><img src="/images/partners/pinwheel-mark.png" alt="Pinwheel" /><strong>Powered by Pinwheel</strong></div>
                   </section>
 
                   <section className="bank-dashboard-promo bank-bulletin-card" aria-labelledby="bulletin-card-title">
@@ -1624,7 +1611,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("zelle")}><CircleDollarSign size={19} />Send money with Zelle®</button>
               <button onClick={() => setSheet("give")}><PiggyBank size={19} />Savings Center</button>
               <button onClick={() => setSheet("give")}><Sparkles size={19} />Giving Center</button>
-              <button onClick={() => setSheet("switchkit")}><CreditCard size={19} />Switch Kit</button>
               <button onClick={() => setSheet("support")}><ShieldAlertIcon size={19} />Support</button>
             </nav>
             <div className="bank-menu-bottom">
@@ -1716,11 +1702,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               <button onClick={() => setSheet("give")}>
                 <Sparkles size={21} />
                 Giving &amp; Savings Center
-                <ChevronRight size={18} />
-              </button>
-              <button onClick={() => setSheet("switchkit")}>
-                <LinkIcon size={21} />
-                Switch Kit
                 <ChevronRight size={18} />
               </button>
               <button onClick={() => setSheet("taxdocs")}>
@@ -2012,28 +1993,6 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
               sourceAccounts={displayAccounts.filter((a) => a.kind === "deposit" && a.canSpend !== false && a.isLocked !== true)}
               onCreateGoal={createGoal}
               onDeleteGoal={deleteGoal}
-              onNotify={setToast}
-            />
-          </NativeSheet>
-        )}
-
-        {sheet === "switchkit" && (
-          <NativeSheet title="Switch Kit" onClose={closeSheet} wide>
-            <SwitchKitSheet
-              deposit={depositSwitch}
-              bills={switchBills}
-              accounts={displayAccounts}
-              onSaveDeposit={(d) => {
-                setDepositSwitch({ ...d, status: "draft" });
-                setToast("Switch details saved locally as a draft. No payroll change was sent.");
-              }}
-              onAddBill={(b) => setSwitchBills((cur) => [...cur, b])}
-              onSwitchBill={(id) =>
-                setSwitchBills((cur) =>
-                  cur.map((b) => (b.id === id ? { ...b, status: "switched" as const, switchedAt: todayIso } : b)),
-                )
-              }
-              onRemoveBill={(id) => setSwitchBills((cur) => cur.filter((b) => b.id !== id))}
               onNotify={setToast}
             />
           </NativeSheet>

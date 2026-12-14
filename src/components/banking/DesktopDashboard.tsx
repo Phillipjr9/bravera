@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Copy,
-  CreditCard,
   CircleDollarSign,
   Download,
   Eye,
@@ -69,7 +68,6 @@ type DesktopSheet =
   | "support"
   | "overdraft"
   | "give"
-  | "switchkit"
   | "taxdocs"
   | "rewards"
   | "checkimages"
@@ -227,7 +225,6 @@ export function DesktopDashboard({
             <button type="button" onClick={() => onOpenSheet("zelle")}><CircleDollarSign size={18} /><span>Send money with Zelle®</span></button>
             <button type="button" onClick={() => onOpenSheet("give")}><PiggyBank size={18} /><span>Savings Center</span></button>
             <button type="button" onClick={() => onOpenSheet("give")}><Sparkles size={18} /><span>Giving Center</span></button>
-            <button type="button" onClick={() => onOpenSheet("switchkit")}><CreditCard size={18} /><span>Switch Kit</span></button>
             <button type="button" onClick={() => onOpenSheet("support")}><ShieldAlert size={18} /><span>Support</span></button>
           </nav>
         </div>
