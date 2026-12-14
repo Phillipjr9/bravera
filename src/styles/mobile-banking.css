@@ -4440,11 +4440,20 @@ input[type="range"] {
 }
 .bank-pinwheel-card {
   display: flex;
-  align-items: flex-end;
-  min-height: 320px;
-  padding: 18px;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 0;
+  padding: 22px 18px 14px;
+  background: #1b1c1e;
+  border-color: #303236;
+  color: #f1f2f4;
 }
-.bank-pinwheel-brand { font-size: 11px; }
+.bank-pinwheel-card .bank-dashboard-card-heading { margin-bottom: 18px; }
+.bank-pinwheel-card .bank-dashboard-card-heading h2 { color: #c1c6cd; }
+.bank-switch-kit-title { margin: 0 0 24px; color: #f1f2f4; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.bank-switch-kit-copy { margin: 0 0 auto; padding-bottom: 44px; color: #e4e5e6; font-size: 13px; line-height: 1.38; }
+.bank-switch-kit-button { display: grid; min-height: 34px; place-items: center; margin-bottom: 10px; border: 1px solid #3a3d41; border-radius: 999px; color: #f1f2f4; font-size: 13px; font-weight: 700; }
+.bank-pinwheel-brand { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .bank-pinwheel-brand img { width: 15px; height: 15px; object-fit: contain; }
 .bank-dashboard-card-heading {
   display: flex;
@@ -4953,6 +4962,11 @@ input[type="range"] {
   .bank-quick-actions span { font-size: 2.05vw; }
   .bank-overview-content { padding-right: 4vw; padding-left: 4vw; }
   .bank-pinwheel-card { min-height: 66vw; padding: 4vw 4.2vw 2.8vw; border-radius: 2.5vw; }
+  .bank-pinwheel-card .bank-dashboard-card-heading { margin-bottom: 2vw; }
+  .bank-switch-kit-title { margin-bottom: 3vw; font-size: 3.8vw; }
+  .bank-switch-kit-copy { padding-bottom: 6vw; font-size: 3.2vw; }
+  .bank-switch-kit-button { min-height: 8vw; margin-bottom: 2vw; font-size: 3.4vw; }
+  .bank-pinwheel-brand { font-size: 3vw; }
   .bank-bulletin-copy h3 { font-size: 18px; }
   .bank-bulletin-copy p { font-size: 15px; line-height: 1.4; }
   .bank-bulletin-card { border-radius: 18px; }

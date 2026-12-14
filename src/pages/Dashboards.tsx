@@ -1332,7 +1332,14 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
                 <div className="bank-overview-content">
 
 
-                  <section className="bank-dashboard-promo bank-pinwheel-card" aria-label="Pinwheel integration status">
+                  <section className="bank-dashboard-promo bank-pinwheel-card" aria-label="Switch Kit">
+                    <div className="bank-dashboard-card-heading">
+                      <h2>Switch Kit</h2>
+                      <button type="button" className="bank-icon-button" aria-label="Switch Kit information" onClick={() => setToast("Switch Kit powered by Pinwheel.")}><MoreHorizontal size={20} /></button>
+                    </div>
+                    <h3 className="bank-switch-kit-title">Move Paychecks and Auto Payments with Ease</h3>
+                    <p className="bank-switch-kit-copy">Easily transfer your direct deposit and recurring payments to one place. The Switch Kit walks you through each step—securely and on your timeline. Less juggling. More simplicity.</p>
+                    <div className="bank-switch-kit-button" aria-hidden="true">Switch Now</div>
                     <div className="bank-dashboard-card-footnote bank-pinwheel-brand"><img src="/images/partners/pinwheel-mark.png" alt="" /><strong>Powered by Pinwheel</strong></div>
                   </section>
 
