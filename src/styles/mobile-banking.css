@@ -4440,21 +4440,12 @@ input[type="range"] {
 }
 .bank-pinwheel-card {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  min-height: 100px;
   padding: 18px;
 }
-.bank-pinwheel-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: #26343d;
-  font-size: 14px;
-  font-weight: 700;
-}
-.bank-pinwheel-brand img { width: 22px; height: 22px; object-fit: contain; }
-.bank-pinwheel-card p { color: #52616b; font-size: 13px; line-height: 1.5; margin: 0; }
+.bank-pinwheel-brand { font-size: 11px; }
+.bank-pinwheel-brand img { width: 15px; height: 15px; object-fit: contain; }
 .bank-dashboard-card-heading {
   display: flex;
   align-items: center;
@@ -4500,8 +4491,7 @@ input[type="range"] {
   color: #f1f2f4;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .24);
 }
-.bank-dark .bank-pinwheel-brand { color: #f1f2f4; }
-.bank-dark .bank-pinwheel-card p { color: #c1c6cd; }
+.bank-dark .bank-pinwheel-brand { color: #c1c6cd; }
 .bank-dark .bank-dashboard-card-heading h2,
 .bank-dark .bank-bulletin-copy h3 { color: #f1f2f4; }
 .bank-dark .bank-bulletin-copy p { color: #c1c6cd; }

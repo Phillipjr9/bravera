@@ -1333,7 +1333,7 @@ export function DashboardPage({ type, onSignOut, signingOut, signOutError }: { t
 
 
                   <section className="bank-dashboard-promo bank-pinwheel-card" aria-label="Pinwheel integration status">
-                    <div className="bank-pinwheel-brand"><img src="/images/partners/pinwheel-mark.png" alt="Pinwheel" /><strong>Powered by Pinwheel</strong></div>
+                    <div className="bank-dashboard-card-footnote bank-pinwheel-brand"><img src="/images/partners/pinwheel-mark.png" alt="" /><strong>Powered by Pinwheel</strong></div>
                   </section>
 
                   <section className="bank-dashboard-promo bank-bulletin-card" aria-labelledby="bulletin-card-title">
