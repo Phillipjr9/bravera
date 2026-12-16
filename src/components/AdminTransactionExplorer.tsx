@@ -6,7 +6,7 @@ const PAGE_SIZE = 50;
 const dollars = (cents: string | number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(cents) / 100);
 
 export function AdminTransactionExplorer({ role }: { role: string }) {
-  const canCorrect = role === "super_admin";
+  const canCorrect = role === "super_admin" || role === "limited_admin";
   const [rows, setRows] = useState<StaffTransactionRow[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");

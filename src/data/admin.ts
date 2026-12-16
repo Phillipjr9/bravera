@@ -14,32 +14,39 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
   teller: "Branch Teller",
 };
 
-/** Least-privilege: destructive actions are gated by role. */
+/** Staff capabilities reflect the server-enforced role and customer-scope checks. */
 export const ROLE_CAPABILITIES: Record<AdminRole, string[]> = {
   super_admin: [
-    "View all customers and accounts",
-    "Investigate and escalate AML flags",
-    "File and dismiss review cases",
+    "View and manage all customers and accounts",
+    "Edit profiles and reset customer passwords",
+    "Open, fund, and manage customer accounts and history",
+    "Correct or remove transactions and issue dispute refunds",
+    "Restrict, reinstate, or delete customers",
+    "Reassign customer ownership and manage staff roles",
+    "Investigate and dismiss review cases",
     "Freeze or reissue cards",
     "Change product limits and fee schedule",
-    "Restrict or reinstate customer access",
-    "Set customer PIN",
+    "Change global customer-support contacts",
     "View and export the audit log",
   ],
   compliance: [
-    "View all customers and accounts",
     "Investigate and escalate AML flags",
-    "File and dismiss review cases",
+    "Create and dismiss review cases",
     "View and export the audit log",
   ],
   teller: [
-    "View customer directory",
     "View flagged transactions",
-    "Add internal notes",
+    "Add internal case notes",
   ],
   limited_admin: [
-    "View all customers and accounts",
-    "Investigate and escalate AML flags",
+    "View and manage assigned customers and accounts",
+    "Edit customer profiles and reset passwords in assigned scope",
+    "Open, fund, and manage accounts and history in assigned scope",
+    "Correct or remove transactions and refund disputes in assigned scope",
+    "Restrict, reinstate, or delete assigned customers",
+    "Investigate and dismiss review cases",
+    "Freeze or reissue cards in assigned scope",
+    "Change product limits and fee schedule",
     "View and export the audit log",
   ],
 };

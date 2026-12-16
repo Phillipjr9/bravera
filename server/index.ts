@@ -5,6 +5,7 @@ import postgres from "postgres";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
 import { decryptAccountNumber, encryptAccountNumber, generateAccountNumber } from "./accountNumbers.js";
+import { canAccessCustomerScope, isOperationalStaffRole } from "./staffAccess.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
   SESSION_COOKIE,
@@ -156,7 +157,7 @@ async function requireOperationalStaff(req: Request, res: Response) {
     res.status(401).json({ error: "Sign in to the staff console first." });
     return null;
   }
-  if (!["super_admin", "limited_admin"].includes(String(staff.role))) {
+  if (!isOperationalStaffRole(staff.role)) {
     res.status(403).json({ error: "This action requires Full Administrator or Admin access." });
     return null;
   }
@@ -438,13 +439,13 @@ app.patch("/api/staff/disputes/:id", async (req, res) => {
 });
 
 app.post("/api/staff/disputes/:id/refund", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can issue a dispute refund." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const id = String(req.params.id || "");
-  const result = await staffSql.begin(async (tx) => {
-    const rows = await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.id = ${id} FOR UPDATE OF d, t`;
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = staff.role === "super_admin"
+      ? await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.id = ${id} FOR UPDATE OF d, t`
+      : await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id JOIN users u ON u.user_id = d.user_id WHERE d.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF d, t, u`;
     if (!rows.length) return { error: "missing" as const };
     const item = rows[0];
     if (item.refund_transaction_id) return { error: "already_refunded" as const };
@@ -542,10 +543,8 @@ app.get("/api/staff/transactions", async (req, res) => {
 });
 
 app.patch("/api/staff/transactions/:id", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const id = String(req.params.id || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
@@ -555,8 +554,10 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   if (!id || !name || name.length > 120 || description.length > 500 || !Number.isSafeInteger(amountCents) || Math.abs(amountCents) > 100000000 || !parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || date > today)
     return res.status(400).json({ error: "Provide a valid name, signed amount, description, and non-future date." });
-  const result = await staffSql.begin(async (tx) => {
-    const rows = await tx`SELECT id, user_id, account_id, name, amount_cents, transaction_date, description FROM transactions WHERE id = ${id} FOR UPDATE`;
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = staff.role === "super_admin"
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description FROM transactions t WHERE t.id = ${id} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t`;
     if (!rows.length) return null;
     const previous = rows[0];
     const delta = amountCents - Number(previous.amount_cents);
@@ -570,13 +571,13 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
 });
 
 app.delete("/api/staff/transactions/:id", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can correct or remove ledger transactions." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const id = String(req.params.id || "").trim();
-  const result = await staffSql.begin(async (tx) => {
-    const rows = await tx`SELECT id, user_id, account_id, name, amount_cents FROM transactions WHERE id = ${id} FOR UPDATE`;
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = staff.role === "super_admin"
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents FROM transactions t WHERE t.id = ${id} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t`;
     if (!rows.length) return null;
     const item = rows[0];
     const reversal = -Number(item.amount_cents);
@@ -824,7 +825,6 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
   const rawIds: unknown = req.body?.userIds;
   const ids: string[] = Array.isArray(rawIds) ? Array.from(new Set((rawIds as unknown[]).filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))) : [];
   if (!ids.length || ids.length > 100 || !["restrict", "reinstate", "delete"].includes(action)) return res.status(400).json({ error: "Choose 1–100 customers and a valid access action." });
-  if (action === "delete" && staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customers." });
   const restricted = action === "restrict";
   const result = await staffSql!.begin(async (tx) => {
     const customers = staff.role === "super_admin"
@@ -850,7 +850,10 @@ async function ensureStaffOwnsCustomer(staff: any, userId: string, res: Response
   if (String(staff.role) === "super_admin") return true;
   const rows = await staffSql!`SELECT created_by_staff_id FROM users WHERE lower(user_id) = ${userId.toLowerCase()} LIMIT 1`;
   if (!rows.length) { res.status(404).json({ error: "Customer not found." }); return false; }
-  if (String(rows[0].created_by_staff_id || "") !== String(staff.id)) { res.status(403).json({ error: "Admins can manage funding, transactions, and chat only for customers they created." }); return false; }
+  if (!canAccessCustomerScope(staff.role, staff.id, rows[0].created_by_staff_id)) {
+    res.status(403).json({ error: "Admins can manage customers and accounts only within their assigned customer scope." });
+    return false;
+  }
   return true;
 }
 
@@ -880,16 +883,15 @@ app.patch("/api/staff/users/:userId/owner", async (req, res) => {
 });
 
 app.post("/api/staff/users/:userId/password", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reset customer passwords." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "The new password must be 8 to 128 characters." });
   const salt = randomBytes(16).toString("hex");
   const passwordHash = scryptSync(password, salt, 64).toString("hex");
-  const changed = await staffSql.begin(async (tx) => {
+  const changed = await staffSql!.begin(async (tx) => {
     const rows = await tx`UPDATE users SET password_hash = ${passwordHash}, password_salt = ${salt}, updated_at = now() WHERE lower(user_id) = ${userId} RETURNING user_id`;
     if (!rows.length) return false;
     await tx`DELETE FROM sessions WHERE lower(user_id) = ${userId}`;
@@ -901,17 +903,16 @@ app.post("/api/staff/users/:userId/password", async (req, res) => {
 });
 
 app.patch("/api/staff/users/:userId/profile", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit customer profiles." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const first = typeof req.body?.first === "string" ? req.body.first.trim() : "";
   const last = typeof req.body?.last === "string" ? req.body.last.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   if (!first || first.length > 80 || !last || last.length > 80 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
     return res.status(400).json({ error: "Enter a valid customer name and email address." });
-  const result = await staffSql.begin(async (tx) => {
+  const result = await staffSql!.begin(async (tx) => {
     const rows = await tx`SELECT user_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
     if (!rows.length) return "missing" as const;
     const duplicate = await tx`SELECT user_id FROM users WHERE lower(email) = ${email} AND lower(user_id) <> ${userId} LIMIT 1`;
@@ -1025,13 +1026,12 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
 });
 
 app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can permanently delete customer accounts." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const accountId = String(req.params.accountId || "").trim();
-  const result = await staffSql.begin(async (tx) => {
+  const result = await staffSql!.begin(async (tx) => {
     const accounts = await tx`SELECT id, name, account_kind FROM accounts WHERE id = ${accountId} AND user_id = ${userId} FOR UPDATE`;
     if (!accounts.length) return "missing" as const;
     const account = accounts[0];
@@ -1051,11 +1051,10 @@ app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
 });
 
 app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can edit account details or set balances." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const accountId = String(req.params.accountId || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const hasTargetBalance = Object.prototype.hasOwnProperty.call(req.body ?? {}, "balanceCents");
@@ -1064,7 +1063,7 @@ app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
   if (!name || name.length > 80 || (hasTargetBalance && (rawTargetBalanceCents === null || rawTargetBalanceCents === "" || !Number.isSafeInteger(targetBalanceCents) || Math.abs(targetBalanceCents) > 100000000)) || reason.length < 3 || reason.length > 300)
     return res.status(400).json({ error: "Enter an account name, a valid optional target balance, and an adjustment reason." });
-  const result = await staffSql.begin(async (tx) => {
+  const result = await staffSql!.begin(async (tx) => {
     const accounts = await tx`SELECT a.id, a.balance_cents, a.name, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId} AND a.user_id = ${userId} FOR UPDATE OF a`;
     if (!accounts.length) return null;
     const account = accounts[0];

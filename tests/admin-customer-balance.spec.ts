@@ -2,7 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 
 type AdjustmentRequest =
   | { kind: "transaction"; body: Record<string, unknown> }
-  | { kind: "target"; body: Record<string, unknown> };
+  | { kind: "target"; body: Record<string, unknown> }
+  | { kind: "account-delete"; accountId: string };
 
 const customer = {
   userId: "customer.one",
@@ -67,6 +68,10 @@ async function openCustomerBalanceTools(page: Page, role: "super_admin" | "limit
       if (typeof body.balanceCents === "number") accountBalanceCents = body.balanceCents;
       return json({ ok: true, balanceCents: accountBalanceCents });
     }
+    if (pathname === "/api/staff/users/customer.one/accounts/account-checking" && method === "DELETE") {
+      requests.push({ kind: "account-delete", accountId: "account-checking" });
+      return json({ ok: true });
+    }
     return json({ ok: true });
   });
 
@@ -101,14 +106,14 @@ test.describe("staff quick balance adjustments", () => {
     await expect(page.locator(".ac-account-row small")).toContainText("$-25.50");
   });
 
-  test("Admin can post a debit but cannot set an exact or negative balance", async ({ page }) => {
+  test("Admin can post a debit but cannot overdraw through a debit", async ({ page }) => {
     const requests = await openCustomerBalanceTools(page, "limited_admin");
     await page.getByRole("button", { name: "Adjust balance", exact: true }).click();
 
     const dialog = page.getByRole("dialog", { name: "Quick balance adjustment" });
     const adjustmentType = dialog.getByLabel("Adjustment type");
-    await expect(adjustmentType.locator("option")).toHaveCount(2);
-    await expect(adjustmentType.locator('option[value="target"]')).toHaveCount(0);
+    await expect(adjustmentType.locator("option")).toHaveCount(3);
+    await expect(adjustmentType.locator('option[value="target"]')).toHaveCount(1);
     await adjustmentType.selectOption("debit");
     await dialog.getByLabel("Amount ($)").fill("1300.00");
     await dialog.getByLabel("Transaction description").fill("Cash withdrawal correction");
@@ -133,5 +138,72 @@ test.describe("staff quick balance adjustments", () => {
       },
     });
     await expect(page.locator(".ac-account-row small")).toContainText("$1224.50");
+  });
+
+  test("Admin can inject a dated history transaction for an assigned customer", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin");
+    const historyDate = new Date();
+    historyDate.setUTCDate(historyDate.getUTCDate() - 1);
+
+    await page.getByLabel("History entry type").selectOption("credit");
+    await page.getByLabel("Amount ($)").fill("75.25");
+    await page.getByLabel("Description").fill("Historical payroll credit");
+    await page.getByLabel("Details").fill("Staff-entered history example");
+    await page.getByLabel("Date").fill(historyDate.toISOString().slice(0, 10));
+    await page.getByRole("button", { name: "Add history transaction" }).click();
+
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toEqual({
+      kind: "transaction",
+      body: {
+        amount: 75.25,
+        direction: "credit",
+        name: "Historical payroll credit",
+        description: "Staff-entered history example",
+        date: historyDate.toISOString().slice(0, 10),
+        accountId: "account-checking",
+      },
+    });
+    await expect(page.locator(".ac-account-row small")).toContainText("$1325.25");
+  });
+
+  test("Admin can edit and delete an account for an assigned customer", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin");
+    await expect(page.getByRole("button", { name: "Edit account", exact: true })).toBeEnabled();
+    await expect(page.locator(".ac-account-row").getByRole("button", { name: "Delete", exact: true })).toBeEnabled();
+
+    await page.getByRole("button", { name: "Edit account", exact: true }).click();
+    const editForm = page.locator(".ac-account-edit");
+    await editForm.getByLabel("Account name").fill("Primary Checking");
+    await editForm.getByLabel("Reason for account update").fill("Correcting account label");
+    await editForm.getByRole("button", { name: "Save account name" }).click();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toEqual({ kind: "target", body: { name: "Primary Checking", reason: "Correcting account label" } });
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator(".ac-account-row").getByRole("button", { name: "Delete", exact: true }).click();
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests[1]).toEqual({ kind: "account-delete", accountId: "account-checking" });
+  });
+
+  test("Admin can set an exact balance with a reason", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin");
+    await page.getByRole("button", { name: "Adjust balance", exact: true }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Quick balance adjustment" });
+    await dialog.getByLabel("Adjustment type").selectOption("target");
+    await dialog.getByLabel("Target balance ($)").fill("-25.50");
+    await dialog.getByLabel("Reason for exact-balance adjustment").fill("Assigned account correction");
+    await expect(dialog.getByText("$1,250.00 → -$25.50")).toBeVisible();
+    await expect(dialog.getByText(/This target will create an overdraft/)).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Apply target balance" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toEqual({
+      kind: "target",
+      body: { name: "Everyday Checking", balanceCents: -2550, reason: "Assigned account correction" },
+    });
+    await expect(page.locator(".ac-account-row small")).toContainText("$-25.50");
   });
 });

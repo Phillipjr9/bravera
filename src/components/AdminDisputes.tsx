@@ -3,7 +3,7 @@ import { apiStaffDisputes, apiUpdateStaffDispute, apiIssueDisputeRefund, type St
 
 const money = (cents: string | number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(cents) / 100);
 export function AdminDisputes({ role }: { role: string }) {
-  const canRefund = role === "super_admin";
+  const canRefund = role === "super_admin" || role === "limited_admin";
   const [items, setItems] = useState<StaffDispute[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
