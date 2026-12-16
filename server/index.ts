@@ -1098,22 +1098,25 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const amount = Number(req.body?.amount);
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
   const cents = Math.round(amount * 100);
-  const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || cents < 1) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
+  const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
   const result = await staffSql!.begin(async (tx) => {
     const accounts = requestedAccountId
-      ? await tx`SELECT id FROM accounts WHERE id = ${requestedAccountId} AND user_id = ${userId} AND account_kind = 'deposit' FOR UPDATE`
-      : await tx`SELECT id FROM accounts WHERE user_id = ${userId} AND account_kind = 'deposit' AND dashboard_type = 'checking' ORDER BY created_at LIMIT 1 FOR UPDATE`;
+      ? await tx`SELECT id, account_kind, dashboard_type FROM accounts WHERE id = ${requestedAccountId} AND user_id = ${userId} FOR UPDATE`
+      : await tx`SELECT id, account_kind, dashboard_type FROM accounts WHERE user_id = ${userId} ORDER BY CASE WHEN account_kind = 'deposit' AND dashboard_type = 'checking' THEN 0 ELSE 1 END, created_at, id LIMIT 1 FOR UPDATE`;
     if (!accounts.length) return null;
-    const accountId = String(accounts[0].id);
+    const account = accounts[0];
+    const accountId = String(account.id);
+    const accountKind = String(account.account_kind);
+    const dashboardType = String(account.dashboard_type);
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
     const transactionId = `txn-${randomUUID()}`;
-    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'STAFF FUNDING', ${cents}, CURRENT_DATE, 'Demo funds added by authorized staff', 'Deposit', 'Posted', 'Staff Funding', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id) })}::jsonb)`;
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer funded', ${userId}, ${'Amount cents: ' + cents})`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'STAFF FUNDING', ${cents}, CURRENT_DATE, 'Positive balance credit posted by authorized staff', 'Staff Funding', 'Posted', 'Staff Funding', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents })}::jsonb)`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer funded', ${userId}, ${JSON.stringify({ accountId, accountKind, dashboardType, amountCents: cents, transactionId })})`;
     return { accountId, transactionId };
   });
-  if (!result) return res.status(404).json({ error: "Customer has no deposit account." });
+  if (!result) return res.status(404).json({ error: "Customer has no account." });
   return res.status(201).json({ ok: true, ...result });
 });
 
@@ -1130,17 +1133,22 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
   const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
   const validCalendarDate = Boolean(parsedDate && !Number.isNaN(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === date);
   const today = new Date().toISOString().slice(0, 10);
-  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !["credit", "debit"].includes(direction) || !name || name.length > 120 || description.length > 500 || !validCalendarDate || date > today) return res.status(400).json({ error: "Enter a valid transaction date (not in the future), name, direction, and amount." });
-  const cents = Math.round(amount * 100) * (direction === "debit" ? -1 : 1);
-  const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId : "";
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || amountCents < 1 || !["credit", "debit"].includes(direction) || !name || name.length > 120 || description.length > 500 || !validCalendarDate || date > today) return res.status(400).json({ error: "Enter a valid transaction date (not in the future), name, direction, and amount." });
+  const cents = amountCents * (direction === "debit" ? -1 : 1);
+  const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
   const result = await staffSql!.begin(async (tx) => {
     const accounts = requestedAccountId
-      ? await tx`SELECT id, created_at::date AS opened_date FROM accounts WHERE id = ${requestedAccountId} AND user_id = ${userId} AND account_kind = 'deposit' FOR UPDATE`
-      : await tx`SELECT id, created_at::date AS opened_date FROM accounts WHERE user_id = ${userId} AND account_kind = 'deposit' AND dashboard_type = 'checking' ORDER BY created_at LIMIT 1 FOR UPDATE`;
+      ? await tx`SELECT id, account_kind, dashboard_type, created_at::date AS opened_date FROM accounts WHERE id = ${requestedAccountId} AND user_id = ${userId} FOR UPDATE`
+      : await tx`SELECT id, account_kind, dashboard_type, created_at::date AS opened_date FROM accounts WHERE user_id = ${userId} ORDER BY CASE WHEN account_kind = 'deposit' AND dashboard_type = 'checking' THEN 0 ELSE 1 END, created_at, id LIMIT 1 FOR UPDATE`;
     if (!accounts.length) return { error: "no_account" as const };
-    const accountId = String(accounts[0].id);
-    const openedDate = String(accounts[0].opened_date).slice(0, 10);
+    const account = accounts[0];
+    const accountId = String(account.id);
+    const accountKind = String(account.account_kind);
+    const dashboardType = String(account.dashboard_type);
+    const openedDate = String(account.opened_date).slice(0, 10);
     if (date < openedDate) return { error: "before_open_date" as const };
+    if (cents < 0 && accountKind !== "deposit") return { error: "non_deposit_debit" as const };
     if (cents < 0) {
       const current = await tx`SELECT COALESCE(la.adjustment_cents, 0) AS adjustment, a.balance_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId}`;
       if (Number(current[0].balance_cents) + Number(current[0].adjustment) < Math.abs(cents)) return { error: "insufficient_funds" as const };
@@ -1148,12 +1156,13 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
     const id = `txn-${randomUUID()}`;
     const transactionDescription = description || "Staff-injected historical demo transaction";
-    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${transactionDescription}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction })}::jsonb)`;
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${JSON.stringify({ transactionId: id, accountId, direction, name, amountCents: cents, date, description: transactionDescription })})`;
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${transactionDescription}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction, accountKind, dashboardType })}::jsonb)`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${JSON.stringify({ transactionId: id, accountId, accountKind, dashboardType, direction, name, amountCents: cents, date, description: transactionDescription })})`;
     return { id };
   });
-  if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
+  if (result.error === "no_account") return res.status(404).json({ error: "Customer has no account." });
   if (result.error === "before_open_date") return res.status(400).json({ error: "Transaction date cannot be before the account opening date." });
+  if (result.error === "non_deposit_debit") return res.status(400).json({ error: "Debits are available for deposit accounts only; use a positive credit for this account type." });
   if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
   return res.status(201).json({ ok: true, id: result.id });
 });
