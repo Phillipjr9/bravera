@@ -13,7 +13,6 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,17 +32,7 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
     return () => { cancelled = true; };
   }, [navigate]);
 
-  async function signOut() {
-    setSigningOut(true); setError("");
-    try {
-      const response = await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
-      if (!response.ok) throw new Error("Sign out could not be completed. Please try again.");
-      localStorage.removeItem("bravera-session");
-      setSession(null); navigate("/login", { replace: true });
-    } catch (err) { setError(err instanceof Error ? err.message : "Sign out could not be completed."); }
-    finally { setSigningOut(false); }
-  }
   if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><div className="simulator-banner"><button onClick={signOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button></div>{error && <p className="simulator-error" role="alert">{error}</p>}<DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
+  return <><DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
 }

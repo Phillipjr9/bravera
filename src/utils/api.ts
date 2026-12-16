@@ -5,6 +5,8 @@ export type ApiUser = {
   memberSince: string;
   userId?: string;
   hasPin?: boolean;
+  phone?: string;
+  address?: string;
 };
 
 export type StaffBankingUser = {
@@ -18,7 +20,7 @@ export type StaffBankingUser = {
   createdByStaffId?: string | null;
 };
 
-export type ApiAccount = { id: string; name: string; kind: "deposit" | "credit" | "loan" | "escrow" | "wealth"; type: "checking" | "savings" | "business" | "loans" | "mortgages" | "credit-cards" | "private-banking"; number: string; fullNumber: string; balance: number; balanceLabel: string; description: string; canSpend?: boolean; isLocked?: boolean; };
+export type ApiAccount = { id: string; name: string; kind: "deposit" | "credit" | "loan" | "escrow" | "wealth"; type: "checking" | "savings" | "business" | "loans" | "mortgages" | "credit-cards" | "private-banking"; number: string; fullNumber?: string; balance: number; balanceLabel: string; description: string; canSpend?: boolean; isLocked?: boolean; };
 export async function apiGetAccounts() {
   try { return await request<{ accounts: ApiAccount[] }>("/api/accounts"); } catch { return null; }
 }
@@ -89,6 +91,7 @@ export async function apiSignup(input: {
   email: string;
   password: string;
   userId?: string;
+  phone?: string;
 }) {
   return request<{ ok: true; pinVerified: boolean; user: ApiUser }>("/api/auth/signup", {
     method: "POST",
@@ -112,6 +115,13 @@ export async function apiVerifyPin(pin: string) {
   return request<{ ok: true; pinVerified: boolean; user: ApiUser }>("/api/auth/pin", {
     method: "POST",
     body: JSON.stringify({ pin }),
+  });
+}
+
+export async function apiUpdateCustomerContact(input: { phone: string; address: string }) {
+  return request<{ ok: true; user: ApiUser }>("/api/customer/profile", {
+    method: "PATCH",
+    body: JSON.stringify(input),
   });
 }
 
@@ -206,7 +216,7 @@ export type StaffAccount = { id: string; name: string; kind: string; dashboardTy
 export async function apiStaffSetAccountLocked(userId: string, accountId: string, locked: boolean) { return request<{ ok: true; isLocked: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}/lock`, { method: "PATCH", body: JSON.stringify({ locked }) }); }
 export async function apiStaffBulkLockAccounts(userId: string, accountIds: string[], locked: boolean) { return request<{ ok: true; count: number; locked: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/bulk-lock`, { method: "POST", body: JSON.stringify({ accountIds, locked }) }); }
 export async function apiStaffAccounts(userId: string) { return request<{ accounts: StaffAccount[] }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`); }
-export async function apiStaffUpdateAccount(userId: string, accountId: string, input: { name: string; balanceCents: number; reason: string }) { return request<{ ok: true; balanceCents: number }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: JSON.stringify(input) }); }
+export async function apiStaffUpdateAccount(userId: string, accountId: string, input: { name: string; balanceCents?: number; reason: string }) { return request<{ ok: true; balanceCents: number }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}`, { method: "PATCH", body: JSON.stringify(input) }); }
 export async function apiStaffDeleteAccount(userId: string, accountId: string) { return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}`, { method: "DELETE" }); }
 export type StaffAccountStatement = { account: { id: string; name: string; kind: string; maskedNumber: string }; from: string; to: string; openingBalanceCents: number; netCents: number; closingBalanceCents: number; transactions: Array<{ id: string; name: string; amountCents: string | number; date: string; description: string | null; category: string | null; status: string; method: string | null }> };
 export async function apiStaffAccountStatement(userId: string, accountId: string, from?: string, to?: string) {

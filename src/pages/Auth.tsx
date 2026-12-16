@@ -86,6 +86,8 @@ export function LoginPage({ onClose }: { onClose: () => void }) {
           email: data.user.email,
           memberSince: data.user.memberSince,
           userId: data.user.userId,
+          phone: data.user.phone,
+          address: data.user.address,
         },
       });
       navigate("/dashboards/checking");
@@ -252,6 +254,7 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
         first: localUser.first,
         last: localUser.last,
         email: localUser.email,
+        phone: f.phone.trim(),
         password: f.password,
       });
       setSession({
@@ -264,6 +267,8 @@ export function SignupPage({ onClose }: { onClose: () => void }) {
           email: data.user.email,
           memberSince: data.user.memberSince,
           userId: data.user.userId,
+          phone: data.user.phone,
+          address: data.user.address,
         },
       });
     } catch (requestError) {

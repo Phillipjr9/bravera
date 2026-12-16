@@ -18,7 +18,7 @@ export type Account = {
   type: DashboardType;
   kind: AccountKind;
   number: string;
-  fullNumber: string;
+  fullNumber?: string;
   routingNumber?: string;
   balance: number;
   pendingHold?: number;

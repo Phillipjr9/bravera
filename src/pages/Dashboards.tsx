@@ -134,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiChangePin, apiGetAccounts, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiVerifyPin, type ApiAccount, type ApiCustomerMessage } from "../utils/api";
+import { apiChangePassword, apiChangePin, apiGetAccounts, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -146,6 +146,11 @@ const EMPTY_LEDGER = {
   adjustments: {} as Record<string, number>,
   transactions: SAMPLE_TRANSACTIONS as Transaction[],
 };
+
+function formatMaskedAccountNumber(number?: string) {
+  const suffix = String(number || "").replace(/\D/g, "").slice(-4);
+  return suffix ? `••••••${suffix}` : "Not available";
+}
 function withDesignTransactions(ledger: { adjustments: Record<string, number>; transactions: Transaction[] }) {
   const present = new Set(ledger.transactions.map((transaction) => transaction.id));
   return {
@@ -655,6 +660,9 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     "bravera-mobile-name",
     authSession.user?.first || "Customer",
   );
+  const customerLastName = authSession.user?.last?.trim() || "";
+  const customerName = [firstName.trim(), customerLastName].filter(Boolean).join(" ") || "Customer";
+  const customerInitials = `${firstName.trim().slice(0, 1)}${customerLastName.slice(0, 1)}`.toUpperCase() || "C";
   const [hideBalances, setHideBalances] = useLocalStore(
     "bravera-mobile-hidden",
     false,
@@ -674,6 +682,10 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const [showPayeeFilter, setShowPayeeFilter] = useState(false);
   const [billPayInitialTab, setBillPayInitialTab] = useState<"pay" | "payees" | "scheduled" | undefined>();
   const [editingProfile, setEditingProfile] = useState(false);
+  const [editingContact, setEditingContact] = useState(false);
+  const [contactDraft, setContactDraft] = useState({ phone: "", address: "" });
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactError, setContactError] = useState("");
   const [toast, setToast] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -824,7 +836,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
       "BRAVERA BANK",
       title,
       "Account: Daily x5944",
-      "Member: Justine Carrillo",
+      `Member: ${customerName}`,
       "Statement period: 2026",
       "This sample document is provided for the online banking design preview.",
     ].join("\\n");
@@ -1331,14 +1343,26 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
       return valid;
     }
     try {
-      await apiVerifyPin(pin);
-      setAuthSession((cur) => ({ ...cur, pinVerified: true }));
+      const verified = await apiVerifyPin(pin);
+      setAuthSession((current) => ({
+        ...current,
+        pinVerified: true,
+        user: current.user ? { ...current.user, phone: verified.user.phone, address: verified.user.address } : null,
+      }));
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       if (message.toLowerCase().includes("incorrect")) return false;
       throw err;
     }
+  };
+
+  const lockCustomerSession = () => {
+    setAuthSession((current) => ({
+      ...current,
+      pinVerified: false,
+      user: current.user ? { ...current.user, phone: undefined, address: undefined } : null,
+    }));
   };
 
   const unlockSession = () => {
@@ -1364,7 +1388,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     const tick = window.setInterval(() => {
       if (Date.now() - lastActivity.current > limit) {
         if (!previewMode) void apiLockPin();
-        setAuthSession((cur) => ({ ...cur, pinVerified: false }));
+        lockCustomerSession();
         setSessionLocked(true);
         go("passcode");
         setToast("Locked after inactivity. Enter your passcode.");
@@ -1380,7 +1404,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const lockNow = () => {
     lastActivity.current = Date.now();
     if (!previewMode) void apiLockPin();
-    setAuthSession((cur) => ({ ...cur, pinVerified: false }));
+    lockCustomerSession();
     setSessionLocked(true);
     go("passcode");
     setToast("Session locked. Enter your passcode.");
@@ -1401,6 +1425,39 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     void apiLogout();
     setAuthSession(EMPTY_SESSION);
     navigate("/login", { replace: true });
+  };
+
+  const saveContactProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const phone = contactDraft.phone.trim();
+    const address = contactDraft.address.trim();
+    const phoneDigits = phone.replace(/\D/g, "").length;
+    if (phone && (phone.length > 32 || !/^\+?[0-9().\-\s]{7,32}$/.test(phone) || phoneDigits < 10 || phoneDigits > 15)) {
+      setContactError("Enter a valid mobile number.");
+      return;
+    }
+    if (address.length > 500) {
+      setContactError("Mailing address must be 500 characters or fewer.");
+      return;
+    }
+    setContactSaving(true);
+    setContactError("");
+    try {
+      const result = await apiUpdateCustomerContact({ phone, address });
+      const savedPhone = result.user.phone || "";
+      const savedAddress = result.user.address || "";
+      setAuthSession((current) => ({
+        ...current,
+        user: current.user ? { ...current.user, phone: savedPhone, address: savedAddress } : null,
+      }));
+      setContactDraft({ phone: savedPhone, address: savedAddress });
+      setEditingContact(false);
+      setToast("Contact information updated.");
+    } catch (error) {
+      setContactError(error instanceof Error ? error.message : "Contact information could not be saved.");
+    } finally {
+      setContactSaving(false);
+    }
   };
 
   const resetAccounts = async () => {
@@ -1480,7 +1537,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
 
   const applyPinCooldown = (error: unknown) => {
     if (!(error instanceof Error) || !error.message.toLowerCase().includes("15 minutes")) return;
-    setAuthSession((current) => ({ ...current, pinVerified: false }));
+    lockCustomerSession();
     setSessionLocked(true);
     setPinCooldownMessage(error.message);
     go("passcode");
@@ -1505,7 +1562,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     try { await apiChangePin(currentPin, newPin); }
     catch (error) { applyPinCooldown(error); throw error; }
     setAppSettings((current) => ({ ...current, deviceVerified: false }));
-    setAuthSession((current) => ({ ...current, pinVerified: false }));
+    lockCustomerSession();
     setSessionLocked(true);
     go("passcode");
     setToast("PIN changed. Enter your new PIN to unlock banking.");
@@ -1707,6 +1764,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
 
   const activeAccountObj = accountMap[activeAccount] || account;
   const infoAccount = view === "home" ? activeAccountObj : account;
+  const primaryProfileAccount = displayAccounts[0];
   const activeCardId =
     view === "transactions" ? account.cardId : activeAccountObj.cardId;
 
@@ -1788,6 +1846,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
           onSelectActiveAccount={setActiveAccount}
           account={account}
           firstName={firstName}
+          lastName={customerLastName}
           hideBalances={hideBalances}
           onToggleHideBalances={() => setHideBalances((v) => !v)}
           balance={balance}
@@ -1882,7 +1941,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                       onClick={() => go("profile", { from: "home" })}
                       aria-label="Open profile"
                     >
-                      JC
+                      {customerInitials}
                     </button>
                   </div>
                   <div className="bank-section-heading bank-account-totals-heading">
@@ -2278,11 +2337,11 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                 </header>
                 <div className="bank-profile-content">
                   <div className="bank-profile-identity">
-                    <div className="bank-profile-initials">{firstName.slice(0, 1)}C</div>
+                    <div className="bank-profile-initials">{customerInitials}</div>
                     <button type="button" className="bank-profile-edit" aria-label="Edit profile name" onClick={() => { setNameDraft(firstName); setEditingProfile((value) => !value); }}>
                       <Pencil size={16} />
                     </button>
-                    <h2>{firstName} Carrillo</h2>
+                    <h2>{customerName}</h2>
                   </div>
                   {editingProfile && (
                     <form className="bank-profile-edit-form" onSubmit={(event) => { event.preventDefault(); if (nameDraft.trim()) { setFirstName(nameDraft.trim().slice(0, 20)); setEditingProfile(false); setToast("Profile updated."); } }}>
@@ -2292,18 +2351,38 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                     </form>
                   )}
                   <div className="bank-profile-row">
-                    <span>Preferred name</span><span className="bank-profile-row-value">Not provided <ChevronRight size={18} /></span>
+                    <span>Preferred name</span><span className="bank-profile-row-value">{firstName || "Not provided"} <ChevronRight size={18} /></span>
                   </div>
-                  <h3 className="bank-profile-section-label">Contact</h3>
+                  <h3 className="bank-profile-section-label">
+                    <span>Contact</span>
+                    {!previewMode && <button type="button" className="bank-profile-section-action" aria-expanded={editingContact} onClick={() => {
+                      if (!editingContact) setContactDraft({ phone: authSession.user?.phone || "", address: authSession.user?.address || "" });
+                      setContactError("");
+                      setEditingContact((open) => !open);
+                    }}>{editingContact ? "Cancel" : "Edit"}</button>}
+                  </h3>
                   <div className="bank-profile-contact-card">
-                    <div><span>Address</span><span className="bank-profile-row-value">PO BOX …<br />Bismarck, ND …</span></div>
-                    <div><span>Email</span><span className="bank-profile-row-value">zjxiera10@example.com <ChevronRight size={18} /></span></div>
-                    <div><span>Home</span><span className="bank-profile-row-value">(701) 937-0199</span></div>
+                    <div><span>Address</span><span className="bank-profile-row-value bank-profile-address-value">{authSession.user?.address?.trim() || "Not provided"}</span></div>
+                    <div><span>Email</span><span className="bank-profile-row-value">{authSession.user?.email || "Not provided"}</span></div>
+                    <div><span>Mobile</span><span className="bank-profile-row-value">{authSession.user?.phone?.trim() || "Not provided"}</span></div>
                   </div>
-                  <p className="bank-profile-note">How we reach you for alerts. Business statements go to your organization’s email.</p>
-                  <h3 className="bank-profile-section-label">On file with Bravera Bank</h3>
-                  <div className="bank-profile-row"><span>Mobile</span><span className="bank-profile-row-value">(701) 937-0199</span></div>
-                  <p className="bank-profile-note">Need to change these? <button type="button" onClick={() => go("conversation", { from: "profile" })}>Contact us</button></p>
+                  <p className="bank-profile-note">Add or update the mailing address and mobile number on file. These details help Bravera reach you about your accounts.</p>
+                  {editingContact && !previewMode && (
+                    <form className="bank-profile-contact-form" onSubmit={saveContactProfile}>
+                      <label htmlFor="profile-mailing-address">Mailing address</label>
+                      <textarea id="profile-mailing-address" autoComplete="street-address" maxLength={500} rows={3} value={contactDraft.address} onChange={(event) => setContactDraft((current) => ({ ...current, address: event.target.value }))} placeholder="Street, city, state, ZIP" />
+                      <label htmlFor="profile-mobile-number">Mobile number</label>
+                      <input id="profile-mobile-number" type="tel" autoComplete="tel" maxLength={32} value={contactDraft.phone} onChange={(event) => setContactDraft((current) => ({ ...current, phone: event.target.value }))} placeholder="10-digit mobile number" />
+                      {contactError && <p className="bank-profile-contact-error" role="alert">{contactError}</p>}
+                      <div className="bank-profile-contact-actions">
+                        <button type="button" className="bank-profile-contact-cancel" disabled={contactSaving} onClick={() => { setEditingContact(false); setContactError(""); }}>Cancel</button>
+                        <button type="submit" className="bank-profile-contact-save" disabled={contactSaving}>{contactSaving ? "Saving…" : "Save contact details"}</button>
+                      </div>
+                    </form>
+                  )}
+                  <h3 className="bank-profile-section-label">Account details</h3>
+                  <div className="bank-profile-row"><span>Account number</span><span className="bank-profile-row-value">{primaryProfileAccount ? primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number) : "Not available"}</span></div>
+                  <p className="bank-profile-note">{primaryProfileAccount?.fullNumber ? "Full account number for your primary account." : "Only the masked account number is available for this account."}</p>
                 </div>
               </section>
             )}
@@ -2321,6 +2400,8 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   settings={appSettings}
                   onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
                   firstName={firstName}
+                  lastName={customerLastName}
+                  phone={authSession.user?.phone || ""}
                   onReset={resetAccounts}
                   onPasscode={lockNow}
                   onOpenProfile={() => go("profile", { from: "settings" })}
@@ -2683,10 +2764,10 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   onClick={() => setMenuExpanded((v) => !v)}
                   aria-expanded={menuExpanded}
                 >
-                  <span className="bank-avatar-initials">JC</span>
+                  <span className="bank-avatar-initials">{customerInitials}</span>
                   <span className="bank-drawer-user-text">
-                    <strong>Justine Carrillo</strong>
-                    <small>9197970 6 01..</small>
+                    <strong>{customerName}</strong>
+                    <small>{primaryProfileAccount ? primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number) : "No account available"}</small>
                   </span>
                   <ChevronRight size={20} style={{ transform: menuExpanded ? "rotate(90deg)" : "rotate(-90deg)" }} />
                 </button>
@@ -2860,32 +2941,32 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                 <dt>Account number</dt>
                 <dd className="bank-inline-actions">
                   <span>
-                    {showFullAcct
+                    {showFullAcct && infoAccount.fullNumber
                       ? infoAccount.fullNumber
-                      : `••••••${infoAccount.number}`}
+                      : formatMaskedAccountNumber(infoAccount.number)}
                   </span>
-                  <button
-                    type="button"
-                    className="bank-mini-btn"
-                    aria-label={
-                      showFullAcct
-                        ? "Hide full account number"
-                        : "Show full account number"
-                    }
-                    onClick={() => setShowFullAcct((v) => !v)}
-                  >
-                    {showFullAcct ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="bank-mini-btn"
-                    aria-label="Copy account number"
-                    onClick={() =>
-                      copyText(infoAccount.fullNumber, "Account number")
-                    }
-                  >
-                    <Copy size={14} />
-                  </button>
+                  {infoAccount.fullNumber && <>
+                    <button
+                      type="button"
+                      className="bank-mini-btn"
+                      aria-label={
+                        showFullAcct
+                          ? "Hide full account number"
+                          : "Show full account number"
+                      }
+                      onClick={() => setShowFullAcct((v) => !v)}
+                    >
+                      {showFullAcct ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="bank-mini-btn"
+                      aria-label="Copy account number"
+                      onClick={() => copyText(infoAccount.fullNumber!, "Account number")}
+                    >
+                      <Copy size={14} />
+                    </button>
+                  </>}
                 </dd>
               </div>
               {infoAccount.routingNumber && (
@@ -3034,6 +3115,8 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               settings={appSettings}
               onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
               firstName={firstName}
+              lastName={customerLastName}
+              phone={authSession.user?.phone || ""}
               onReset={resetAccounts}
               onPasscode={() => {
                 closeSheet();
@@ -3190,7 +3273,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
           <NativeSheet title="Tax documents" onClose={closeSheet} wide>
             <TaxDocumentsSheet
               docs={taxDocs}
-              holder={`${firstName} Carrillo`}
+              holder={customerName}
               onToggle={(id) =>
                 setTaxDocs((cur) => cur.map((t) => (t.id === id ? { ...t, enrolled: !t.enrolled } : t)))
               }
@@ -3319,7 +3402,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               accounts={ACCOUNTS}
               transactions={transactions}
               taxDocs={taxDocs}
-              holder={`${firstName} Carrillo`}
+              holder={customerName}
               onEnroll={setEstmtEnrollment}
               onNotify={setToast}
             />
@@ -3439,12 +3522,22 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               }}
             >
               <span className="bank-profile-large bank-profile-large-initials" aria-hidden="true">
-                JC
+                {customerInitials}
               </span>
               <p className="bank-form-intro">
-                This profile is fictional. Try a different display name for your
-                preview.
+                {previewMode
+                  ? "This profile is fictional. Try a different display name for your preview."
+                  : "Your profile details on file with Bravera Bank."}
               </p>
+              {!previewMode && <>
+                <dl className="bank-profile-sheet-details">
+                  <div><dt>Mailing address</dt><dd>{authSession.user?.address?.trim() || "Not provided"}</dd></div>
+                  <div><dt>Email</dt><dd>{authSession.user?.email || "Not provided"}</dd></div>
+                  <div><dt>Mobile</dt><dd>{authSession.user?.phone?.trim() || "Not provided"}</dd></div>
+                  <div><dt>Account number</dt><dd>{primaryProfileAccount ? `${primaryProfileAccount.name} · ${primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number)}` : "Not available"}</dd></div>
+                </dl>
+                <button className="bank-secondary-button" type="button" onClick={() => { closeSheet(); go("profile", { from: "settings" }); }}>Edit profile details</button>
+              </>}
               <label htmlFor="display-first-name">Display name</label>
               <input
                 id="display-first-name"

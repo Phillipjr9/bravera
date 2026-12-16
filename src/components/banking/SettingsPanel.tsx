@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, BellRing, Check, ChevronRight, CircleAlert, FileText, Info,
+  ArrowLeft, BellRing, ChevronRight, CircleAlert, FileText,
   Lock, LogOut, Mail, Plane, Plus, ShieldCheck, Trash2,
 } from "lucide-react";
 import {
@@ -12,12 +12,14 @@ import {
   type CardSettings,
 } from "../../data/mobileBanking";
 
-type SettingsSubpage = "device" | "security" | "alerts" | "travel" | "feedback" | "agreements" | "version" | "reset" | "remove";
+type SettingsSubpage = "device" | "security" | "alerts" | "travel" | "feedback" | "agreements" | "reset" | "remove";
 
 type SettingsPanelProps = {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
   firstName: string;
+  lastName: string;
+  phone: string;
   onReset: () => void | Promise<void>;
   onPasscode: () => void;
   notify: (message: string) => void;
@@ -79,6 +81,8 @@ export function SettingsPanel({
   settings,
   onChange,
   firstName,
+  lastName,
+  phone,
   onReset,
   onPasscode,
   notify,
@@ -117,7 +121,6 @@ export function SettingsPanel({
   const [travelEnd, setTravelEnd] = useState(today);
   const [largePurchaseThreshold, setLargePurchaseThreshold] = useState(String(settings.largePurchaseThreshold));
   const [lowBalanceThreshold, setLowBalanceThreshold] = useState(String(settings.lowBalanceThreshold));
-  const [versionCopied, setVersionCopied] = useState(false);
 
   useEffect(() => setLargePurchaseThreshold(String(settings.largePurchaseThreshold)), [settings.largePurchaseThreshold]);
   useEffect(() => setLowBalanceThreshold(String(settings.lowBalanceThreshold)), [settings.lowBalanceThreshold]);
@@ -198,7 +201,6 @@ export function SettingsPanel({
       travel: "Travel notices",
       feedback: "Send feedback",
       agreements: "User agreements",
-      version: "Version info",
       reset: "Reset cached data",
       remove: "Remove profile",
     };
@@ -428,26 +430,6 @@ export function SettingsPanel({
           </SettingsCard>
         </div>
       );
-    } else if (subpage === "version") {
-      const build = import.meta.env.DEV ? "Development preview" : `Web banking · ${import.meta.env.MODE}`;
-      const platform = typeof navigator === "undefined" ? "Web browser" : navigator.platform || "Web browser";
-      content = (
-        <div className="bank-settings-subpage-content">
-          <SettingsCard title="Bravera Online Banking">
-            <dl className="bank-settings-version-list">
-              <div><dt>Version</dt><dd>Web banking</dd></div>
-              <div><dt>Build</dt><dd>{build}</dd></div>
-              <div><dt>Platform</dt><dd>{platform}</dd></div>
-            </dl>
-            <button type="button" className="bank-secondary-button" onClick={async () => {
-              const details = `Bravera Online Banking\n${build}\n${platform}`;
-              try { await navigator.clipboard.writeText(details); setVersionCopied(true); notify("Version information copied."); }
-              catch { setStatus(details); }
-            }}><Check size={17} /> {versionCopied ? "Version info copied" : "Copy version info"}</button>
-            {status && <p className="bank-settings-success" role="status">{status}</p>}
-          </SettingsCard>
-        </div>
-      );
     } else if (subpage === "reset") {
       content = (
         <div className="bank-settings-subpage-content">
@@ -508,10 +490,10 @@ export function SettingsPanel({
         </div>
 
         <button type="button" className="bank-settings-profile-row" onClick={onOpenProfile}>
-          <span className="bank-avatar-initials">{firstName.slice(0, 1)}C</span>
+          <span className="bank-avatar-initials">{`${firstName.slice(0, 1)}${lastName.slice(0, 1)}`.toUpperCase() || "C"}</span>
           <span className="bank-settings-profile-text">
-            <strong>{firstName} Carrillo</strong>
-            <small>(701) 937-0199</small>
+            <strong>{[firstName.trim(), lastName.trim()].filter(Boolean).join(" ") || "Customer"}</strong>
+            <small>{phone.trim() || "Mobile number not provided"}</small>
           </span>
           <ChevronRight size={20} />
         </button>
@@ -563,11 +545,6 @@ export function SettingsPanel({
           <button type="button" className="bank-settings-row" onClick={() => openSubpage("agreements")}>
             <span className="bank-settings-icon bank-settings-icon-blue"><FileText size={20} /></span>
             <span>User agreements</span>
-            <ChevronRight size={20} />
-          </button>
-          <button type="button" className="bank-settings-row" onClick={() => openSubpage("version")}>
-            <span className="bank-settings-icon bank-settings-icon-green"><Info size={20} /></span>
-            <span>Version info</span>
             <ChevronRight size={20} />
           </button>
           <button type="button" className="bank-settings-row" onClick={() => openSubpage("reset")}>

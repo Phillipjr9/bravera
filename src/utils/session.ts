@@ -8,6 +8,8 @@ export type AuthSession = {
     email: string;
     memberSince: string;
     userId?: string;
+    phone?: string;
+    address?: string;
   } | null;
 };
 
@@ -24,6 +26,8 @@ export const SEED_USER = {
   email: "zjxiera10@example.com",
   memberSince: "2019",
   userId: "justine.carrillo",
+  phone: "",
+  address: "",
 };
 
 export const PREVIEW_SESSION: AuthSession = {

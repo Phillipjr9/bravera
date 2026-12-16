@@ -40,6 +40,7 @@ async function signInAsJustine(page: Page) {
   });
   await page.goto(open);
   await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+  await expect(page.locator(".simulator-banner")).toHaveCount(0);
 }
 
 test.describe("Justine's mobile banking preview", () => {
@@ -328,9 +329,49 @@ test.describe("Justine's mobile banking preview", () => {
     await expect(page.getByRole("heading", { name: "Sign in to online banking" })).toBeVisible();
   });
 
+  test("saves customer contact details and shows the full account number on the profile", async ({ page }) => {
+    const address = "45 NE 4th St\nMiami, FL 33132";
+    const phone = "(305) 555-0147";
+    const resetContactDetails = async () => page.evaluate(async () => {
+      const response = await fetch("/api/customer/profile", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: "", address: "" }),
+      });
+      if (!response.ok) throw new Error(`Profile cleanup failed: ${response.status}`);
+    });
+
+    try {
+      await page.goto(`${open}?view=profile`);
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await page.getByLabel("Mailing address").fill(address);
+      await page.getByLabel("Mobile number").fill(phone);
+      await page.getByRole("button", { name: "Save contact details" }).click();
+
+      const contact = page.locator(".bank-profile-contact-card");
+      await expect(contact).toContainText("45 NE 4th St");
+      await expect(contact).toContainText("Miami, FL 33132");
+      await expect(contact).toContainText("zjxiera10@example.com");
+      await expect(contact).toContainText(phone);
+      await expect(page.locator(".bank-profile-content")).toContainText("801005944");
+
+      await page.goto(open);
+      await page.getByRole("button", { name: "Open menu" }).click();
+      const drawerUser = page.locator(".bank-drawer-user-main");
+      await expect(drawerUser).toContainText("Justine Carrillo");
+      await expect(drawerUser).toContainText("801005944");
+    } finally {
+      await resetContactDetails();
+    }
+  });
+
   test("the menu uses the uploaded icon crops and navigates to transfers", async ({ page }) => {
     await page.getByRole("button", { name: "Open menu" }).click();
     await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+    const drawerUser = page.locator(".bank-drawer-user-main");
+    await expect(drawerUser).toContainText("Justine Carrillo");
+    await expect(drawerUser).toContainText("801005944");
     const menuIcons = page.locator(".bank-drawer-nav-icon");
     await expect(menuIcons).toHaveCount(10);
     const iconSources = await menuIcons.evaluateAll((icons) =>
@@ -567,16 +608,7 @@ test("settings actions verify the device and save alert, security, travel, accou
   await securityPage.close();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
 
-  await page.getByRole("button", { name: "Version info", exact: true }).click();
-  await expect(page.getByText("Development preview", { exact: true })).toBeVisible();
-  const copyVersion = page.getByRole("button", { name: /Copy version info/ });
-  await expect(copyVersion).toBeVisible();
-  await copyVersion.click();
-  await expect.poll(async () =>
-    (await page.getByRole("button", { name: "Version info copied", exact: true }).count()) > 0
-      || (await page.locator(".bank-settings-success").count()) > 0,
-  ).toBe(true);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Version info", exact: true })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Bravera Bank", exact: true }).click();
   await expect(page).toHaveURL(/view=accounts/);

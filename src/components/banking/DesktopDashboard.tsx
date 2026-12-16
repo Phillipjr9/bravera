@@ -112,6 +112,7 @@ export function DesktopDashboard({
   onSelectActiveAccount,
   account,
   firstName,
+  lastName,
   hideBalances,
   onToggleHideBalances,
   balance,
@@ -158,6 +159,7 @@ export function DesktopDashboard({
   onSelectActiveAccount: (id: string) => void;
   account: Account;
   firstName: string;
+  lastName: string;
   hideBalances: boolean;
   onToggleHideBalances: () => void;
   balance: (id: string) => number;
@@ -393,9 +395,9 @@ export function DesktopDashboard({
             aria-label="Open profile"
             onClick={() => onOpenSheet("profile")}
           >
-            <span className="bank-web-user-avatar" aria-hidden="true">{firstName.slice(0, 1)}C</span>
+            <span className="bank-web-user-avatar" aria-hidden="true">{`${firstName.slice(0, 1)}${lastName.slice(0, 1)}`.toUpperCase() || "C"}</span>
             <div>
-              <strong>{firstName}</strong>
+              <strong>{[firstName.trim(), lastName.trim()].filter(Boolean).join(" ") || "Customer"}</strong>
               <span>Online banking</span>
             </div>
           </button>
@@ -718,39 +720,32 @@ export function DesktopDashboard({
                         <dt>Account number</dt>
                         <dd className="bank-inline-actions">
                           <span>
-                            {showFullAcct
+                            {showFullAcct && focusedAcct.fullNumber
                               ? focusedAcct.fullNumber
                               : `••••••${focusedAcct.number}`}
                           </span>
-                          <button
-                            type="button"
-                            className="bank-mini-btn"
-                            aria-label={
-                              showFullAcct
-                                ? "Hide full account number"
-                                : "Show full account number"
-                            }
-                            onClick={onToggleFullAcct}
-                          >
-                            {showFullAcct ? (
-                              <EyeOff size={14} />
-                            ) : (
-                              <Eye size={14} />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className="bank-mini-btn"
-                            aria-label="Copy account number"
-                            onClick={() =>
-                              onCopyText(
-                                focusedAcct.fullNumber,
-                                "Account number",
-                              )
-                            }
-                          >
-                            <Copy size={14} />
-                          </button>
+                          {focusedAcct.fullNumber && <>
+                            <button
+                              type="button"
+                              className="bank-mini-btn"
+                              aria-label={
+                                showFullAcct
+                                  ? "Hide full account number"
+                                  : "Show full account number"
+                              }
+                              onClick={onToggleFullAcct}
+                            >
+                              {showFullAcct ? <EyeOff size={14} /> : <Eye size={14} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="bank-mini-btn"
+                              aria-label="Copy account number"
+                              onClick={() => onCopyText(focusedAcct.fullNumber!, "Account number")}
+                            >
+                              <Copy size={14} />
+                            </button>
+                          </>}
                         </dd>
                       </div>
                       {focusedAcct.routingNumber && (

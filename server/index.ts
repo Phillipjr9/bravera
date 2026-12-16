@@ -4,6 +4,7 @@ import express, { type Request, type Response } from "express";
 import postgres from "postgres";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
+import { decryptAccountNumber, encryptAccountNumber, generateAccountNumber } from "./accountNumbers.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
   SESSION_COOKIE,
@@ -24,6 +25,7 @@ import {
   sessionFromToken,
   setLedger,
   setSessionPinVerified,
+  setUserContactDetails,
   setUserPassword,
   setUserPin,
   userFromToken,
@@ -64,12 +66,12 @@ async function currentUser(req: Request): Promise<CustomerSessionUser | null> {
   if (staffSql) {
     const rows = await staffSql`
       SELECT u.id, u.user_id, u.email, u.password_hash, u.password_salt, u.pin_hash, u.pin_salt,
-        u.first_name, u.last_name, u.member_since, u.is_restricted, s.pin_verified
+        u.first_name, u.last_name, u.member_since, u.phone_number, u.mailing_address, u.is_restricted, s.pin_verified
       FROM sessions s JOIN users u ON u.user_id = s.user_id
       WHERE s.token = ${staffTokenHash(token)} AND s.expires_at > now() LIMIT 1`;
     const record = rows[0];
     if (!record || record.is_restricted) return null;
-    return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
+    return { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined, first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), phone: String(record.phone_number || ""), address: String(record.mailing_address || ""), sessionPinVerified: Boolean(record.pin_verified), databaseBacked: true };
   }
   const local = userFromToken(token);
   return local ? { ...local, sessionPinVerified: Boolean(sessionFromToken(token)?.pinVerified), databaseBacked: false } : null;
@@ -168,7 +170,7 @@ async function requireOperationalStaff(req: Request, res: Response) {
 async function sessionPayload(req: Request) {
   const user = await currentUser(req);
   if (!user) return { signedIn: false, pinVerified: false, user: null };
-  return { signedIn: true, pinVerified: user.sessionPinVerified, user: publicUser(user) };
+  return { signedIn: true, pinVerified: user.sessionPinVerified, user: publicUser(user, user.sessionPinVerified) };
 }
 
 app.get("/api/health", (_req, res) => {
@@ -208,18 +210,18 @@ app.post("/api/auth/login", async (req, res) => {
     return res.status(400).json({ error: "Password must be at least 6 characters." });
   }
   if (staffSql) {
-    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, pin_hash, pin_salt, first_name, last_name, member_since, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
+    const rows = await staffSql`SELECT id, user_id, email, password_hash, password_salt, pin_hash, pin_salt, first_name, last_name, member_since, phone_number, mailing_address, is_restricted FROM users WHERE lower(user_id) = ${userId.toLowerCase()} OR lower(email) = ${userId.toLowerCase()} LIMIT 1`;
     const record = rows[0];
     if (record) {
       const actual = Buffer.from(scryptSync(password, String(record.password_salt), 64).toString("hex"), "hex");
       const expected = Buffer.from(String(record.password_hash), "hex");
       if (record.is_restricted || actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.status(401).json({ error: "Those credentials do not match." });
-      const dbUser: BankUser = { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined };
+      const dbUser: BankUser = { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), phone: String(record.phone_number || ""), address: String(record.mailing_address || ""), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined };
       const token = randomBytes(32).toString("hex");
       await staffSql`DELETE FROM sessions WHERE user_id = ${dbUser.userId} AND expires_at <= now()`;
       await staffSql`INSERT INTO sessions (token, user_id, expires_at, pin_verified) VALUES (${staffTokenHash(token)}, ${dbUser.userId}, ${new Date(Date.now() + SESSION_MS)}, false)`;
       setSessionCookie(res, token);
-      return res.json({ ok: true, pinVerified: false, user: publicUser(dbUser) });
+      return res.json({ ok: true, pinVerified: false, user: publicUser(dbUser, false) });
     }
     return res.status(401).json({ error: "Those credentials do not match." });
   }
@@ -227,13 +229,14 @@ app.post("/api/auth/login", async (req, res) => {
   if (!user || !verifyPassword(user, password)) return res.status(401).json({ error: "Those credentials do not match." });
   const session = createSession(user.userId);
   setSessionCookie(res, session.token);
-  return res.json({ ok: true, pinVerified: false, user: publicUser(user) });
+  return res.json({ ok: true, pinVerified: false, user: publicUser(user, false) });
 });
 
 app.post("/api/auth/signup", async (req, res) => {
   const first = String(req.body?.first || "").trim();
   const last = String(req.body?.last || "").trim();
   const email = String(req.body?.email || "").trim();
+  const phone = String(req.body?.phone || "").trim();
   const password = String(req.body?.password || "");
   if (!first || !last) return res.status(400).json({ error: "Enter your first and last name." });
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) {
@@ -241,6 +244,9 @@ app.post("/api/auth/signup", async (req, res) => {
   }
   if (password.length < 8) {
     return res.status(400).json({ error: "Password must be at least 8 characters." });
+  }
+  if (phone && (phone.length > 32 || !/^\+?[0-9().\-\s]{7,32}$/.test(phone) || phone.replace(/\D/g, "").length < 10 || phone.replace(/\D/g, "").length > 15)) {
+    return res.status(400).json({ error: "Enter a valid mobile number." });
   }
   const requestedUserId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
   const userId = (requestedUserId || email.split("@")[0] || email).toLowerCase().replace(/[^a-z0-9._-]/g, "_").slice(0, 40);
@@ -255,10 +261,15 @@ app.post("/api/auth/signup", async (req, res) => {
     const token = randomBytes(32).toString("hex");
     try {
       await staffSql.begin(async (tx) => {
-        await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since) VALUES (${id}, ${userId}, ${normalizedEmail}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())})`;
+        await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since, phone_number) VALUES (${id}, ${userId}, ${normalizedEmail}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())}, ${phone})`;
         const accountId = `acct-${randomUUID()}`;
-        const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
-        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+        const fullNumber = generateAccountNumber();
+        const maskedNumber = fullNumber.slice(-4);
+        const encryptedNumber = encryptAccountNumber(fullNumber);
+        const ciphertext = encryptedNumber?.accountNumberCiphertext ?? null;
+        const iv = encryptedNumber?.accountNumberIv ?? null;
+        const authTag = encryptedNumber?.accountNumberAuthTag ?? null;
+        await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number_ciphertext, account_number_iv, account_number_auth_tag, balance_cents, can_spend) VALUES (${accountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, ${ciphertext}, ${iv}, ${authTag}, 0, true)`;
         await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, 0)`;
         await tx`INSERT INTO sessions (token, user_id, expires_at, pin_verified) VALUES (${staffTokenHash(token)}, ${userId}, ${new Date(Date.now() + SESSION_MS)}, false)`;
       });
@@ -269,14 +280,14 @@ app.post("/api/auth/signup", async (req, res) => {
     setSessionCookie(res, token);
     return res.status(201).json({ ok: true, pinVerified: false, user: { first, last, email: normalizedEmail, memberSince: String(new Date().getFullYear()), userId, hasPin: false } });
   }
-  const created = createUser({ userId, password, first, last, email });
+  const created = createUser({ userId, password, first, last, email, phone, address: "" });
   if ("error" in created) return res.status(409).json({ error: created.error });
   const session = createSession(created.user.userId);
   setSessionCookie(res, session.token);
   return res.json({
     ok: true,
     pinVerified: false,
-    user: publicUser(created.user),
+    user: publicUser(created.user, false),
   });
 });
 
@@ -322,6 +333,28 @@ app.post("/api/auth/pin", async (req, res) => {
   if (!validPin) return res.status(401).json({ error: "That PIN is incorrect or has not been assigned." });
   setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
   return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
+});
+
+app.patch("/api/customer/profile", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
+  const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
+  const digits = phone.replace(/\D/g, "").length;
+  if (phone && (phone.length > 32 || !/^\+?[0-9().\-\s]{7,32}$/.test(phone) || digits < 10 || digits > 15))
+    return res.status(400).json({ error: "Enter a valid mobile number." });
+  if (address.length > 500) return res.status(400).json({ error: "Mailing address must be 500 characters or fewer." });
+
+  if (user.databaseBacked && staffSql) {
+    await staffSql.begin(async (tx) => {
+      await tx`UPDATE users SET phone_number = ${phone}, mailing_address = ${address}, updated_at = now() WHERE user_id = ${user.userId}`;
+      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${user.email}, 'customer', 'Customer contact details updated', ${user.userId}, ${JSON.stringify({ phoneUpdated: true, addressUpdated: true })})`;
+    });
+  } else {
+    const updated = setUserContactDetails(user.userId, { phone, address });
+    if ("error" in updated) return res.status(404).json({ error: updated.error });
+  }
+  return res.json({ ok: true, user: publicUser({ ...user, phone, address }) });
 });
 
 app.post("/api/auth/pin/change", async (req, res) => {
@@ -760,8 +793,13 @@ app.post("/api/staff/users", async (req, res) => {
     await tx`INSERT INTO users (id, user_id, email, password_hash, password_salt, first_name, last_name, member_since, created_by_staff_id) VALUES (${id}, ${userId}, ${email}, ${passwordHash}, ${salt}, ${first}, ${last}, ${String(new Date().getFullYear())}, ${String(staff.id)})`;
     const newAccountId = `acct-${randomUUID()}`;
     accountId = newAccountId;
-    const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
-    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${newAccountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, 0, true)`;
+    const fullNumber = generateAccountNumber();
+    const maskedNumber = fullNumber.slice(-4);
+    const encryptedNumber = encryptAccountNumber(fullNumber);
+    const ciphertext = encryptedNumber?.accountNumberCiphertext ?? null;
+    const iv = encryptedNumber?.accountNumberIv ?? null;
+    const authTag = encryptedNumber?.accountNumberAuthTag ?? null;
+    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number_ciphertext, account_number_iv, account_number_auth_tag, balance_cents, can_spend) VALUES (${newAccountId}, ${userId}, 'Checking', 'deposit', 'checking', ${maskedNumber}, ${ciphertext}, ${iv}, ${authTag}, 0, true)`;
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${newAccountId}, 0)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer account created', ${userId}, 'Demo account catalog opened by staff')`;
   });
@@ -908,9 +946,14 @@ app.post("/api/staff/users/:userId/accounts", async (req, res) => {
   const product = products[productType];
   if (!name || name.length > 80 || !product) return res.status(400).json({ error: "Enter an account name and valid account product." });
   const id = `acct-${randomUUID()}`;
-  const maskedNumber = String(randomBytes(2).readUInt16BE(0) % 10000).padStart(4, "0");
+  const fullNumber = generateAccountNumber();
+  const maskedNumber = fullNumber.slice(-4);
+  const encryptedNumber = encryptAccountNumber(fullNumber);
+  const ciphertext = encryptedNumber?.accountNumberCiphertext ?? null;
+  const iv = encryptedNumber?.accountNumberIv ?? null;
+  const authTag = encryptedNumber?.accountNumberAuthTag ?? null;
   await staffSql!.begin(async (tx) => {
-    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, balance_cents, can_spend) VALUES (${id}, ${userId}, ${name}, ${product.kind}, ${product.dashboardType}, ${maskedNumber}, 0, ${product.canSpend})`;
+    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number_ciphertext, account_number_iv, account_number_auth_tag, balance_cents, can_spend) VALUES (${id}, ${userId}, ${name}, ${product.kind}, ${product.dashboardType}, ${maskedNumber}, ${ciphertext}, ${iv}, ${authTag}, 0, ${product.canSpend})`;
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${id}, 0)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer account opened', ${userId}, ${'Account: ' + name + '; product: ' + productType})`;
   });
@@ -1015,24 +1058,27 @@ app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
-  const targetBalanceCents = Number(req.body?.balanceCents);
+  const hasTargetBalance = Object.prototype.hasOwnProperty.call(req.body ?? {}, "balanceCents");
+  const rawTargetBalanceCents = req.body?.balanceCents;
+  const targetBalanceCents = Number(rawTargetBalanceCents);
   const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
-  if (!name || name.length > 80 || !Number.isSafeInteger(targetBalanceCents) || Math.abs(targetBalanceCents) > 100000000 || reason.length < 3 || reason.length > 300)
-    return res.status(400).json({ error: "Enter an account name, valid target balance, and adjustment reason." });
+  if (!name || name.length > 80 || (hasTargetBalance && (rawTargetBalanceCents === null || rawTargetBalanceCents === "" || !Number.isSafeInteger(targetBalanceCents) || Math.abs(targetBalanceCents) > 100000000)) || reason.length < 3 || reason.length > 300)
+    return res.status(400).json({ error: "Enter an account name, a valid optional target balance, and an adjustment reason." });
   const result = await staffSql.begin(async (tx) => {
     const accounts = await tx`SELECT a.id, a.balance_cents, a.name, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${accountId} AND a.user_id = ${userId} FOR UPDATE OF a`;
     if (!accounts.length) return null;
     const account = accounts[0];
     const currentBalance = Number(account.balance_cents) + Number(account.adjustment_cents);
-    const delta = targetBalanceCents - currentBalance;
+    const nextBalance = hasTargetBalance ? targetBalanceCents : currentBalance;
+    const delta = nextBalance - currentBalance;
     await tx`UPDATE accounts SET name = ${name}, updated_at = now() WHERE id = ${accountId}`;
     if (delta !== 0) {
       await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
       const transactionId = `txn-${randomUUID()}`;
       await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'ACCOUNT BALANCE ADJUSTMENT', ${delta}, CURRENT_DATE, ${reason}, 'Admin adjustment', 'Posted', 'Staff Adjustment', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), reason })}::jsonb)`;
     }
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Account details updated', ${userId}, ${JSON.stringify({ accountId, previousName: String(account.name), name, previousBalanceCents: currentBalance, balanceCents: targetBalanceCents, reason })})`;
-    return { balanceCents: targetBalanceCents };
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, ${hasTargetBalance ? "Customer account balance adjusted" : "Account details updated"}, ${userId}, ${JSON.stringify({ accountId, previousName: String(account.name), name, previousBalanceCents: currentBalance, balanceCents: nextBalance, reason })})`;
+    return { balanceCents: nextBalance };
   });
   if (!result) return res.status(404).json({ error: "Account not found for this customer." });
   return res.json({ ok: true, ...result });
@@ -1102,8 +1148,9 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
     }
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
     const id = `txn-${randomUUID()}`;
-    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${description || 'Staff-injected historical demo transaction'}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction })}::jsonb)`;
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${'Amount cents: ' + cents + '; date: ' + date})`;
+    const transactionDescription = description || "Staff-injected historical demo transaction";
+    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${transactionDescription}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction })}::jsonb)`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${JSON.stringify({ transactionId: id, accountId, direction, name, amountCents: cents, date, description: transactionDescription })})`;
     return { id };
   });
   if (result.error === "no_account") return res.status(404).json({ error: "Customer has no deposit account." });
@@ -1307,8 +1354,15 @@ app.get("/api/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (staffSql) {
-    const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
-    if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
+    const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.account_number_ciphertext, a.account_number_iv, a.account_number_auth_tag, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
+    if (rows.length) return res.json({ accounts: rows.map((row) => {
+      const fullNumber = decryptAccountNumber({
+        accountNumberCiphertext: String(row.account_number_ciphertext || ""),
+        accountNumberIv: String(row.account_number_iv || ""),
+        accountNumberAuthTag: String(row.account_number_auth_tag || ""),
+      });
+      return { id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), ...(fullNumber ? { fullNumber } : {}), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) };
+    }) });
   }
   // The in-memory demo catalog belongs only to its legacy demo customer. Never
   // expose those seeded accounts to newly registered or otherwise unprovisioned users.

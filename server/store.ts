@@ -31,6 +31,8 @@ export type BankUser = {
   last: string;
   email: string;
   memberSince: string;
+  phone?: string;
+  address?: string;
 };
 
 export type SessionRecord = {
@@ -126,6 +128,8 @@ function seedStore(): StoreFile {
         last: "Carrillo",
         email: "zjxiera10@example.com",
         memberSince: "2019",
+        phone: "",
+        address: "",
       },
     ],
     sessions: [],
@@ -169,7 +173,7 @@ function persist() {
 
 persist();
 
-export function publicUser(user: BankUser) {
+export function publicUser(user: BankUser, includeContact = true) {
   return {
     first: user.first,
     last: user.last,
@@ -177,6 +181,7 @@ export function publicUser(user: BankUser) {
     memberSince: user.memberSince,
     userId: user.userId,
     hasPin: userHasPin(user),
+    ...(includeContact ? { phone: user.phone || "", address: user.address || "" } : {}),
   };
 }
 
@@ -216,6 +221,8 @@ export function createUser(input: {
   first: string;
   last: string;
   email: string;
+  phone?: string;
+  address?: string;
 }) {
   const existing = findUserByLogin(input.userId) || findUserByLogin(input.email);
   if (existing) return { error: "That user ID or email is already in use." as const };
@@ -228,9 +235,20 @@ export function createUser(input: {
     last: input.last.trim(),
     email: input.email.trim().toLowerCase(),
     memberSince: new Date().getFullYear().toString(),
+    phone: input.phone?.trim() || "",
+    address: input.address?.trim() || "",
   };
   cache.users.push(user);
   cache.ledgers[user.userId] = { adjustments: {}, transactions: [] };
+  persist();
+  return { user };
+}
+
+export function setUserContactDetails(userId: string, input: { phone: string; address: string }) {
+  const user = findUserByLogin(userId);
+  if (!user) return { error: "Customer not found." as const };
+  user.phone = input.phone;
+  user.address = input.address;
   persist();
   return { user };
 }

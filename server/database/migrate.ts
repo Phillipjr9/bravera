@@ -1,5 +1,6 @@
 import postgres from "postgres";
 import { randomBytes, scryptSync } from "node:crypto";
+import { encryptAccountNumber } from "../accountNumbers.js";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required");
@@ -27,6 +28,8 @@ try {
         first_name text NOT NULL,
         last_name text NOT NULL,
         member_since text NOT NULL,
+        phone_number text NOT NULL DEFAULT '',
+        mailing_address text NOT NULL DEFAULT '',
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now()
       )
@@ -45,6 +48,8 @@ try {
     await tx`ALTER TABLE sessions ADD COLUMN IF NOT EXISTS pin_locked_until timestamptz`;
 
     await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_restricted boolean NOT NULL DEFAULT false`;
+    await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number text NOT NULL DEFAULT ''`;
+    await tx`ALTER TABLE users ADD COLUMN IF NOT EXISTS mailing_address text NOT NULL DEFAULT ''`;
 
     await tx`
       CREATE TABLE IF NOT EXISTS accounts (
@@ -54,6 +59,9 @@ try {
         account_kind text NOT NULL,
         dashboard_type text NOT NULL,
         masked_number text NOT NULL,
+        account_number_ciphertext text,
+        account_number_iv text,
+        account_number_auth_tag text,
         balance_cents bigint NOT NULL DEFAULT 0,
         can_spend boolean NOT NULL DEFAULT false,
         routing_number text NOT NULL DEFAULT '091310615',
@@ -61,6 +69,12 @@ try {
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `;
+
+    // Full account numbers are encrypted at rest; legacy rows remain masked until
+    // an authorized source provides their actual number.
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS account_number_ciphertext text`;
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS account_number_iv text`;
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS account_number_auth_tag text`;
 
     // Existing account tables may already have this required column without a
     // default; preserve their data and let newer account-creation paths omit it.
@@ -300,20 +314,28 @@ try {
     `;
 
     const accounts = [
-      ["daily", "Daily", "deposit", "checking", "5944", 360, true],
-      ["money-mk", "Money MK 0001", "deposit", "checking", "3600", 0, true],
+      ["daily", "Daily", "deposit", "checking", "5944", "801005944", 360, true],
+      ["money-mk", "Money MK 0001", "deposit", "checking", "3600", "802003600", 0, true],
     ] as const;
 
-    for (const [id, name, kind, dashboardType, maskedNumber, balanceCents, canSpend] of accounts) {
+    for (const [id, name, kind, dashboardType, maskedNumber, fullNumber, balanceCents, canSpend] of accounts) {
+      const encryptedNumber = encryptAccountNumber(fullNumber);
+      const ciphertext = encryptedNumber?.accountNumberCiphertext ?? null;
+      const iv = encryptedNumber?.accountNumberIv ?? null;
+      const authTag = encryptedNumber?.accountNumberAuthTag ?? null;
       await tx`
         INSERT INTO accounts (
-          id, user_id, name, account_kind, dashboard_type,
-          masked_number, balance_cents, can_spend
+          id, user_id, name, account_kind, dashboard_type, masked_number,
+          account_number_ciphertext, account_number_iv, account_number_auth_tag,
+          balance_cents, can_spend
         ) VALUES (
-          ${id}, 'justine.carrillo', ${name}, ${kind}, ${dashboardType},
-          ${maskedNumber}, ${balanceCents}, ${canSpend}
+          ${id}, 'justine.carrillo', ${name}, ${kind}, ${dashboardType}, ${maskedNumber},
+          ${ciphertext}, ${iv}, ${authTag}, ${balanceCents}, ${canSpend}
         )
-        ON CONFLICT (id) DO NOTHING
+        ON CONFLICT (id) DO UPDATE SET
+          account_number_ciphertext = COALESCE(accounts.account_number_ciphertext, EXCLUDED.account_number_ciphertext),
+          account_number_iv = COALESCE(accounts.account_number_iv, EXCLUDED.account_number_iv),
+          account_number_auth_tag = COALESCE(accounts.account_number_auth_tag, EXCLUDED.account_number_auth_tag)
       `;
       await tx`
         INSERT INTO ledger_adjustments (account_id, adjustment_cents)

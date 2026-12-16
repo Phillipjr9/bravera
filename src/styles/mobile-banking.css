@@ -4150,7 +4150,7 @@ input[type="range"] {
 }
 .bank-drawer-user-text { flex: 1; display: flex; flex-direction: column; gap: 1px; }
 .bank-drawer-user-text strong { font-size: 15px; font-weight: 600; color: #101418; }
-.bank-drawer-user-text small { font-size: 13px; color: #6b7075; }
+.bank-drawer-user-text small { font-size: 13px; color: #6b7075; overflow-wrap: anywhere; }
 .bank-drawer-user-actions { display: flex; flex-direction: column; padding-top: 8px; }
 .bank-drawer-user-actions button {
   display: flex;
@@ -4310,7 +4310,7 @@ input[type="range"] {
   border-radius: 25px; background: #fff; padding: 0 22px;
 }
 .bank-profile-row { display: flex; min-height: 70px; align-items: center; justify-content: space-between; gap: 16px; font-size: 17px; }
-.bank-profile-row-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 9px; color: #8b8d93; text-align: right; }
+.bank-profile-row-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 9px; color: #8b8d93; text-align: right; overflow-wrap: anywhere; }
 .bank-native .bank-profile-section-label { margin: 44px 26px 14px; color: #888a90; font-size: 18px; font-weight: 600; }
 .bank-profile-contact-card { padding-top: 0; padding-bottom: 0; }
 .bank-profile-contact-card > div { display: flex; min-height: 72px; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #e6e5e8; font-size: 17px; }
@@ -4337,6 +4337,24 @@ input[type="range"] {
 .bank-profile-edit-form { display: flex; gap: 8px; padding: 14px; margin: -28px 0 20px; border-radius: 16px; background: #fff; }
 .bank-profile-edit-form input { flex: 1; min-width: 0; border: 1px solid #d4d5da; border-radius: 8px; padding: 8px; }
 .bank-profile-edit-form button { padding: 0 14px; border-radius: 8px; background: #2b7458; color: #fff; }
+.bank-native .bank-profile-section-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bank-profile-section-action { flex: none; color: #2b7458; font-size: 14px; font-weight: 600; }
+.bank-profile-address-value { white-space: pre-line; }
+.bank-profile-contact-form { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; padding: 20px; border-radius: 20px; background: #fff; }
+.bank-profile-contact-form label { margin-top: 6px; color: #6b7077; font-size: 13px; }
+.bank-profile-contact-form input,
+.bank-profile-contact-form textarea { width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid #d7dbe0; border-radius: 9px; background: #fff; color: #15171a; font: inherit; font-size: 14px; }
+.bank-profile-contact-form textarea { resize: vertical; }
+.bank-profile-contact-error { color: #a73535; font-size: 13px; }
+.bank-profile-contact-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.bank-profile-contact-actions button { min-height: 42px; padding: 9px 14px; border-radius: 9px; font-size: 14px; }
+.bank-profile-contact-cancel { border: 1px solid #d7dbe0; color: #4f5660; }
+.bank-profile-contact-save { background: #2b7458; color: #fff; }
+.bank-profile-contact-actions button:disabled { opacity: .6; }
+.bank-profile-sheet-details { width: 100%; margin: 0 0 10px; }
+.bank-profile-sheet-details > div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e6e5e8; font-size: 13px; line-height: 1.45; }
+.bank-profile-sheet-details dt { flex: 0 0 auto; color: #737981; }
+.bank-profile-sheet-details dd { min-width: 0; margin: 0; color: #15171a; text-align: right; overflow-wrap: anywhere; }
 
 /* Settings */
 .bank-settings-page { min-height: 100dvh; background: #f3f2f7; }
@@ -4428,10 +4446,6 @@ input[type="range"] {
 .bank-settings-link { display: flex; min-height: 54px; align-items: center; gap: 10px; border-top: 1px solid #ececef; color: #25292d; font-size: 14px; text-decoration: none; }
 .bank-settings-link > svg:first-child { color: #3683bd; }
 .bank-settings-link > svg:last-child { margin-left: auto; color: #92969c; }
-.bank-settings-version-list { margin: 0 0 16px; }
-.bank-settings-version-list > div { display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid #ececef; font-size: 13px; }
-.bank-settings-version-list dt { color: #747980; }
-.bank-settings-version-list dd { margin: 0; color: #25292d; text-align: right; }
 .bank-settings-action-row { display: flex; gap: 10px; margin-top: 20px; }
 .bank-settings-action-row > button { flex: 1; justify-content: center; }
 .bank-settings-danger-button { display: inline-flex; min-height: 46px; align-items: center; padding: 10px 14px; border-radius: 11px; background: #b53a3a; color: #fff; font-size: 14px; font-weight: 600; }
