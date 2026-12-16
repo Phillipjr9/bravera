@@ -56,11 +56,16 @@ try {
         masked_number text NOT NULL,
         balance_cents bigint NOT NULL DEFAULT 0,
         can_spend boolean NOT NULL DEFAULT false,
+        routing_number text NOT NULL DEFAULT '091310615',
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `;
 
+    // Existing account tables may already have this required column without a
+    // default; preserve their data and let newer account-creation paths omit it.
+    await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS routing_number text NOT NULL DEFAULT '091310615'`;
+    await tx`ALTER TABLE accounts ALTER COLUMN routing_number SET DEFAULT '091310615'`;
     await tx`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS is_locked boolean NOT NULL DEFAULT false`;
 
     await tx`
