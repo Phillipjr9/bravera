@@ -282,6 +282,24 @@ export async function apiChangePassword(currentPassword: string, newPassword: st
   });
 }
 
+export async function apiChangePin(currentPin: string, newPin: string) {
+  return request<{ ok: true; pinVerified: false }>("/api/auth/pin/change", {
+    method: "POST",
+    body: JSON.stringify({ currentPin, newPin }),
+  });
+}
+
+export type ApiCustomerMessage = { id: string; sender: "customer" | "staff"; body: string; createdAt: string };
+export async function apiGetCustomerMessages() {
+  return request<{ messages: ApiCustomerMessage[] }>("/api/customer/messages");
+}
+export async function apiSendCustomerMessage(body: string) {
+  return request<{ id: string }>("/api/customer/messages", {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
+}
+
 export async function apiChangeStaffPassword(currentPassword: string, newPassword: string) {
   return request<{ ok: true }>('/api/staff/password', {
     method: 'POST',

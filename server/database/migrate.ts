@@ -286,32 +286,17 @@ try {
         id, user_id, email, password_hash, password_salt,
         pin_hash, pin_salt, first_name, last_name, member_since
       ) VALUES (
-        'user-michael', 'michael.anderson', 'michael.anderson@example.com',
+        'user-justine', 'justine.carrillo', 'zjxiera10@example.com',
         ${hashSecret("bravera2024", passwordSalt)}, ${passwordSalt},
         ${hashSecret("1234", pinSalt)}, ${pinSalt},
-        'Michael', 'Anderson', '2019'
+        'Justine', 'Carrillo', '2019'
       )
       ON CONFLICT (user_id) DO NOTHING
     `;
 
     const accounts = [
-      ["checking", "Checking", "deposit", "checking", "1234", 117501, true],
-      ["savings", "Savings", "deposit", "savings", "5678", 463025, true],
-      ["rewards-card", "Rewards Visa", "credit", "credit-cards", "5567", 128432, false],
-      ["business", "Business Checking", "deposit", "business", "6620", 4821590, true],
-      ["business-savings", "Business Savings", "deposit", "business", "1187", 8634022, true],
-      ["business-credit", "Line of Credit", "credit", "business", "3305", 5500000, false],
-      ["high-yield", "High-Yield Savings", "deposit", "savings", "7742", 2411802, true],
-      ["vacation", "Vacation Savings", "deposit", "savings", "3310", 348075, true],
-      ["auto-loan", "Auto Loan", "loan", "loans", "2210", 1422044, false],
-      ["personal-loan", "Personal Loan", "loan", "loans", "8834", 612000, false],
-      ["heloc", "Home Equity Line", "credit", "loans", "7018", 2150000, false],
-      ["mortgage", "Home Mortgage", "loan", "mortgages", "0912", 21450832, false],
-      ["escrow", "Escrow", "escrow", "mortgages", "0913", 183207, false],
-      ["business-card", "Business Visa", "credit", "credit-cards", "8842", 231018, false],
-      ["private-checking", "Private Checking", "deposit", "private-banking", "0001", 8421544, true],
-      ["portfolio", "Core Portfolio", "wealth", "private-banking", "4402", 194288018, false],
-      ["trust", "Family Legacy Trust", "wealth", "private-banking", "7781", 39120438, false],
+      ["daily", "Daily", "deposit", "checking", "5944", 360, true],
+      ["money-mk", "Money MK 0001", "deposit", "checking", "3600", 0, true],
     ] as const;
 
     for (const [id, name, kind, dashboardType, maskedNumber, balanceCents, canSpend] of accounts) {
@@ -320,7 +305,7 @@ try {
           id, user_id, name, account_kind, dashboard_type,
           masked_number, balance_cents, can_spend
         ) VALUES (
-          ${id}, 'michael.anderson', ${name}, ${kind}, ${dashboardType},
+          ${id}, 'justine.carrillo', ${name}, ${kind}, ${dashboardType},
           ${maskedNumber}, ${balanceCents}, ${canSpend}
         )
         ON CONFLICT (id) DO NOTHING
@@ -333,11 +318,7 @@ try {
     }
 
     const cards = [
-      ["debit-checking", "checking", "Personal Debit Card", "Bravera Visa® Debit", "1234", "Visa Debit", "Michael Anderson", "09/28"],
-      ["debit-business", "business", "Business Debit Card", "Bravera Business Visa® Debit", "6620", "Visa Debit", "Dakota Ag & Home", "11/27"],
-      ["credit-rewards", "rewards-card", "Bravera Rewards Visa", "BRAVE Visa Signature®", "5567", "Visa Credit", "Michael Anderson", "04/28"],
-      ["credit-business", "business-card", "Bravera Business Visa", "BRAVE Visa Platinum® Business", "8842", "Visa Credit", "Dakota Ag & Home", "08/27"],
-      ["debit-private", "private-checking", "Private Banking Debit", "Bravera Private Visa® Debit", "0001", "Visa Debit", "Michael Anderson", "01/29"],
+      ["debit-daily", "daily", "Daily Debit Card", "Bravera Visa® Debit", "5944", "Visa Debit", "Justine Regina Carril", "09/28"],
     ] as const;
 
     for (const [id, accountId, label, product, last4, network, holder, expires] of cards) {
@@ -345,7 +326,7 @@ try {
         INSERT INTO cards (
           id, user_id, account_id, label, product, last4, network, holder, expires
         ) VALUES (
-          ${id}, 'michael.anderson', ${accountId}, ${label}, ${product},
+          ${id}, 'justine.carrillo', ${accountId}, ${label}, ${product},
           ${last4}, ${network}, ${holder}, ${expires}
         )
         ON CONFLICT (id) DO NOTHING

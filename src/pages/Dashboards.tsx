@@ -6,20 +6,20 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeftRight,
   BellRing,
-  ArrowUpRight,
-  BriefcaseBusiness,
   Banknote,
   BarChart3,
   CalendarClock,
+  CalendarDays,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
+  Info,
   Copy,
   CreditCard,
   Download,
@@ -29,20 +29,18 @@ import {
   FileText,
   FileSpreadsheet,
   Flag,
-  House,
   Landmark,
   Link as LinkIcon,
-  LayoutDashboard,
+  ListFilter,
   LockKeyhole,
-  Lock,
   MapPin,
   Menu,
   MessageSquarePlus,
   NotebookPen,
-  PiggyBank,
+  Pencil,
+  Phone,
+  Plus,
   ScanLine,
-  ShieldAlert as ShieldAlertIcon,
-  RefreshCw,
   Repeat2,
   Search,
   Send,
@@ -51,7 +49,11 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  TreePine,
+  Soup,
+  Droplets,
   Wallet,
+  UserRoundX,
   Sparkles,
   X,
   XCircle,
@@ -69,6 +71,7 @@ import {
   DEFAULT_STOP_PAYMENTS,
   DEFAULT_TAX_DOCS,
   DEFAULT_ZELLE_ENROLLMENT,
+  SAMPLE_TRANSACTIONS,
   CARDS,
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
@@ -101,12 +104,10 @@ import {
 import { CardManagement } from "../components/banking/CardManagement";
 import { SettingsPanel } from "../components/banking/SettingsPanel";
 import {
-  AccountSummary,
   BankNotice,
   NativeHeader,
   NativeSheet,
   ReceiptDollar,
-  SectionHeading,
   TransactionRow,
   TransactionSkeleton,
 } from "../components/banking/NativeUi";
@@ -133,34 +134,48 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
-import { EMPTY_SESSION, type AuthSession } from "../utils/session";
+import { apiChangePassword, apiChangePin, apiGetAccounts, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiVerifyPin, type ApiAccount, type ApiCustomerMessage } from "../utils/api";
+import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
 
 export { DASHBOARD_TYPES };
 export type { DashboardType };
 
-const ACCOUNT_ICONS = {
-  business: BriefcaseBusiness,
-  checking: Wallet,
-  savings: PiggyBank,
-  loans: Landmark,
-  mortgages: House,
-  "credit-cards": CreditCard,
-  "private-banking": ShieldCheck,
-};
 const EMPTY_LEDGER = {
   adjustments: {} as Record<string, number>,
-  transactions: [] as Transaction[],
+  transactions: SAMPLE_TRANSACTIONS as Transaction[],
 };
+function withDesignTransactions(ledger: { adjustments: Record<string, number>; transactions: Transaction[] }) {
+  const present = new Set(ledger.transactions.map((transaction) => transaction.id));
+  return {
+    adjustments: ledger.adjustments ?? {},
+    transactions: [
+      ...ledger.transactions,
+      ...SAMPLE_TRANSACTIONS.filter((transaction) => !present.has(transaction.id)),
+    ],
+  };
+}
 const INITIAL_NOTES: Record<string, string> = {
   utilities: "Need to call to dispute overage.",
 };
 type CardPrefs = Record<string, CardSettings>;
 
 type Attachment = { name: string; url: string }
-type View = "home" | "accounts" | "transactions" | "details" | "passcode";
+type View = "home" | "accounts" | "transactions" | "details" | "passcode" | "transfers" | "documents" | "payees" | "conversation" | "profile" | "settings" | "manage-card";
+const DOCUMENT_ROWS = [
+  { title: "Statement November 2026", type: "Statements" },
+  { title: "Charge Back Notices November 2026", type: "Notices" },
+  { title: "Statement October 2026", type: "Statements" },
+  { title: "Statement September 2026", type: "Statements" },
+  { title: "Image NSF Notice August 2026", type: "Notices" },
+  { title: "Statement August 2026", type: "Statements" },
+  { title: "Statement July 2026", type: "Statements" },
+  { title: "Statement June 2026", type: "Statements" },
+  { title: "Statement May 2026", type: "Statements" },
+  { title: "Statement April 2026", type: "Statements" },
+] as const;
+
 type Sheet =
   | ActionKind
   | "zelle"
@@ -188,102 +203,6 @@ type Sheet =
   | "estatements"
   | "wires"
   | null;
-
-function AccountCarousel({
-  accounts,
-  balance,
-  hidden,
-  onOpen,
-  onViewAll,
-  onChange,
-}: {
-  accounts: Account[];
-  balance: (id: string) => number;
-  hidden: boolean;
-  onOpen: (account: Account) => void;
-  onViewAll: () => void;
-  onChange: (id: string) => void;
-}) {
-  const track = useRef<HTMLDivElement>(null);
-  const [index, setIndex] = useState(0);
-
-  const go = (next: number) => {
-    const card = track.current?.children[next] as HTMLElement | undefined;
-    if (!card || !track.current) return;
-    track.current.scrollTo({
-      left:
-        card.offsetLeft - (track.current.children[0] as HTMLElement).offsetLeft,
-      behavior: "smooth",
-    });
-    setIndex(next);
-    onChange(accounts[next].id);
-  };
-
-  return (
-    <>
-      <div
-        className="bank-account-carousel"
-        ref={track}
-        onScroll={() => {
-          if (!track.current) return;
-          const width =
-            (track.current.children[0] as HTMLElement).offsetWidth + 9;
-          const next = Math.min(
-            accounts.length - 1,
-            Math.round(track.current.scrollLeft / width),
-          );
-          if (next !== index) {
-            setIndex(next);
-            onChange(accounts[next].id);
-          }
-        }}
-        aria-label="Account carousel"
-      >
-        {accounts.map((account) => (
-          <AccountSummary
-            key={account.id}
-            account={account}
-            balance={balance(account.id)}
-            hideBalance={hidden}
-            onOpen={() => onOpen(account)}
-          />
-        ))}
-      </div>
-      <div className="bank-carousel-controls">
-        <div className="bank-carousel-pagination">
-          <button
-            onClick={() => go(index - 1)}
-            disabled={index === 0}
-            aria-label="Previous account"
-          >
-            <ChevronLeft size={21} />
-          </button>
-          <div>
-            {accounts.map((account, i) => (
-              <button
-                key={account.id}
-                className={`bank-carousel-dot ${i === index ? "is-active" : ""}`}
-                aria-label={`Show ${account.name}`}
-                aria-current={i === index ? "true" : undefined}
-                onClick={() => go(i)}
-              />
-            ))}
-          </div>
-          <button
-            onClick={() => go(index + 1)}
-            disabled={index === accounts.length - 1}
-            aria-label="Next account"
-          >
-            <ChevronRight size={21} />
-          </button>
-        </div>
-        <button className="bank-view-all" onClick={onViewAll}>
-          View all
-        </button>
-      </div>
-    </>
-  );
-}
 
 function TransactionDetails({
   transaction,
@@ -574,7 +493,19 @@ function useIsDesktop() {
   return isDesktop;
 }
 
-export function DashboardPage({ type }: { type: DashboardType }) {
+function PinwheelMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M7.2 7.5C4.5 6.2 2.4 5.1 2.8 2.8c.2-1 1-1.3 1.8-.8 1.8 1.1 2.7 3 2.6 5.5Z" fill="currentColor" />
+      <path d="M8.5 7.2c1.3-2.7 2.4-4.8 4.7-4.4 1 .2 1.3 1 .8 1.8-1.1 1.8-3 2.7-5.5 2.6Z" fill="currentColor" />
+      <path d="M8.8 8.5c2.7 1.3 4.8 2.4 4.4 4.7-.2 1-1 1.3-1.8.8-1.8-1.1-2.7-3-2.6-5.5Z" fill="currentColor" />
+      <path d="M7.5 8.8c-1.3 2.7-2.4 4.8-4.7 4.4-1-.2-1.3-1-.8-1.8 1.1-1.8 3-2.7 5.5-2.6Z" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.25" fill="white" />
+    </svg>
+  );
+}
+
+export function DashboardPage({ type, previewMode = false }: { type: DashboardType; previewMode?: boolean }) {
   const isDesktop = useIsDesktop();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -585,14 +516,51 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     "transactions",
     "details",
     "passcode",
+    "transfers",
+    "documents",
+    "payees",
+    "conversation",
+    "profile",
+    "settings",
+    "manage-card",
   ].includes(requestedView)
     ? (requestedView as View)
     : "home";
+  // The uploaded references are the native mobile app screens. Keep that shell
+  // at wide preview widths too, so a desktop browser shows a centered mobile bank.
+  const desktopLayout = false;
+  const [storedAuthSession, setAuthSession] = useLocalStore<AuthSession>(
+    "bravera-session",
+    EMPTY_SESSION,
+  );
+  const authSession = previewMode ? PREVIEW_SESSION : storedAuthSession;
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
-  useEffect(() => { let cancelled = false; void apiGetAccounts().then((result) => { if (!cancelled) { if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" }))); else setAccountsLoadFailed(true); setAccountsLoaded(true); } }); return () => { cancelled = true; }; }, []);
-  useEffect(() => { let cancelled = false; void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); }); return () => { cancelled = true; }; }, []);
+  useEffect(() => {
+    if (previewMode) {
+      setRemoteAccounts(ACCOUNTS);
+      setAccountsLoaded(true);
+      setAccountsLoadFailed(false);
+      return;
+    }
+    if (!authSession.pinVerified) return;
+    let cancelled = false;
+    void apiGetAccounts().then((result) => {
+      if (!cancelled) {
+        if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" })));
+        else setAccountsLoadFailed(true);
+        setAccountsLoaded(true);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [previewMode, authSession.pinVerified]);
+  useEffect(() => {
+    if (previewMode) return;
+    let cancelled = false;
+    void apiGetScheduled().then((items) => { if (!cancelled && items) setScheduled(items); });
+    return () => { cancelled = true; };
+  }, [previewMode]);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
   const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
@@ -603,14 +571,20 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     EMPTY_LEDGER,
   );
   useEffect(() => {
+    if (previewMode) return;
     let cancelled = false;
     void apiGetLedger().then((remote) => {
-      if (!cancelled && remote) setLedger(remote);
+      if (!cancelled && remote) {
+        setLedger(withDesignTransactions({
+          adjustments: remote.adjustments ?? {},
+          transactions: remote.transactions ?? [],
+        }));
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [setLedger]);
+  }, [previewMode, setLedger]);
   const [notes, setNotes] = useLocalStore<Record<string, string>>(
     "bravera-mobile-notes",
     INITIAL_NOTES,
@@ -645,7 +619,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     },
   ) => setReadState((cur) => next(cur));
   const [goals, setGoals] = useLocalStore<SavingsGoal[]>("bravera-mobile-goals", [
-    { id: "goal-1", name: "Emergency fund", accountId: "savings", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
+    { id: "goal-1", name: "Emergency fund", accountId: "money-mk", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 },
   ]);
   const [donations, setDonations] = useLocalStore<GivingDonation[]>("bravera-mobile-giving", []);
   const [depositSwitch, setDepositSwitch] = useLocalStore<DepositSwitch | null>("bravera-mobile-switch-deposit", null);
@@ -665,13 +639,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     "bravera-mobile-estmt", DEFAULT_ESTATEMENT_ENROLLMENT,
   );
   const lastActivity = useRef(Date.now());
-  const [authSession, setAuthSession] = useLocalStore<AuthSession>(
-    "bravera-session",
-    EMPTY_SESSION,
-  );
-  const [sessionLocked, setSessionLocked] = useState(
+  const [, setSessionLocked] = useState(
     () => Boolean(authSession.signedIn) && !authSession.pinVerified,
   );
+  const [pinCooldownMessage, setPinCooldownMessage] = useState("");
   const [zelleEnrollment, setZelleEnrollment] = useLocalStore<ZelleEnrollment>(
     "bravera-mobile-zelle-enroll",
     DEFAULT_ZELLE_ENROLLMENT,
@@ -692,17 +663,28 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     {},
   );
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [menuExpanded, setMenuExpanded] = useState(false);
+  const [conversationDraft, setConversationDraft] = useState("");
+  const [conversationMessages, setConversationMessages] = useState<ApiCustomerMessage[]>([]);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [conversationSending, setConversationSending] = useState(false);
+  const [conversationError, setConversationError] = useState("");
+  const [scrollTop, setScrollTop] = useState(0);
+  const [payeeFilter, setPayeeFilter] = useState("");
+  const [showPayeeFilter, setShowPayeeFilter] = useState(false);
+  const [billPayInitialTab, setBillPayInitialTab] = useState<"pay" | "payees" | "scheduled" | undefined>();
+  const [editingProfile, setEditingProfile] = useState(false);
   const [toast, setToast] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activityFilter, setActivityFilter] = useState("all");
-  const [activeAccount, setActiveAccount] = useState(visibleAccountIds[0]);
-  const [prefersDark, setPrefersDark] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
-  );
+  const initialPreferredAccount = visibleAccountIds.includes(appSettings.defaultAccountId)
+    ? appSettings.defaultAccountId
+    : visibleAccountIds[0];
+  const [activeAccount, setActiveAccount] = useState(initialPreferredAccount);
   const [nameDraft, setNameDraft] = useState(firstName);
   const [showFullAcct, setShowFullAcct] = useState(false);
-  const [statementAcctId, setStatementAcctId] = useState(visibleAccountIds[0]);
+  const [statementAcctId, setStatementAcctId] = useState(initialPreferredAccount);
   const [statementPeriod, setStatementPeriod] = useState("2024-11");
   const [txLoading, setTxLoading] = useState(false);
   const [txGen, setTxGen] = useState(0);
@@ -730,14 +712,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   useEffect(() => () => window.clearTimeout(loadTimer.current), []);
 
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const update = () => setPrefersDark(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-
   const transactions = useMemo(
     () => ledger.transactions,
     [ledger.transactions],
@@ -752,6 +726,15 @@ export function DashboardPage({ type }: { type: DashboardType }) {
         (accountMap[id].balance + (ledger.adjustments[id] || 0)) * 100,
       ) / 100,
     );
+  const totalCash = useMemo(
+    () =>
+      visibleAccountIds
+        .map((id) => accountMap[id])
+        .filter((a) => a && a.kind === "deposit")
+        .reduce((sum, a) => sum + balance(a.id), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleAccountIds, accountMap, ledger.adjustments],
+  );
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const depositedToday = useMemo(
@@ -764,18 +747,25 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   useEffect(() => {
     document.title = `${ACCOUNT_LABELS[type]} | Bravera Mobile Banking`;
-    const firstAccountId = remoteAccounts?.find((item) => item.type === type)?.id || ACCOUNT_GROUPS[type][0];
-    setActiveAccount(firstAccountId);
-    setStatementAcctId(firstAccountId);
-  }, [type, remoteAccounts]);
+    const accountIdsForType = remoteAccounts.length
+      ? remoteAccounts.filter((item) => item.type === type).map((item) => item.id)
+      : ACCOUNT_GROUPS[type];
+    const defaultId = accountIdsForType.includes(appSettings.defaultAccountId)
+      ? appSettings.defaultAccountId
+      : accountIdsForType[0] || ACCOUNT_GROUPS[type][0];
+    setActiveAccount(defaultId);
+    setStatementAcctId(defaultId);
+  }, [type, remoteAccounts, appSettings.defaultAccountId]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0, behavior: "instant" });
+    setScrollTop(0);
     const requestedSheet = params.get("sheet");
     setSheet(
       requestedSheet &&
         [
-          "zelle", "cards", "settings", "notifications", "scheduled", "reports", "locations",
+          "transfer", "deposit", "pay", "message", "zelle", "menu", "options", "account-info", "cards",
+          "statements", "profile", "settings", "notifications", "scheduled", "reports", "locations",
           "overdraft", "give", "switchkit", "taxdocs", "rewards", "checkimages", "stop-payments",
           "linked", "idtheft", "billpay", "estatements", "wires",
         ].includes(requestedSheet)
@@ -805,11 +795,50 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    if (view !== "conversation") return;
+    setConversationError("");
+    if (previewMode) {
+      setConversationLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setConversationLoading(true);
+    void apiGetCustomerMessages()
+      .then((result) => { if (!cancelled) setConversationMessages(result.messages); })
+      .catch((error) => { if (!cancelled) setConversationError(error instanceof Error ? error.message : "Messages could not be loaded."); })
+      .finally(() => { if (!cancelled) setConversationLoading(false); });
+    return () => { cancelled = true; };
+  }, [view, previewMode]);
+
   const go = (next: View, extra: Record<string, string> = {}) => {
     setParams(next === "home" ? {} : { view: next, ...extra });
   };
+  const goBack = (fallback: View = "home") => {
+    const previous = params.get("from");
+    const validViews: View[] = ["home", "accounts", "transactions", "transfers", "payees", "documents", "profile", "settings", "manage-card", "conversation"];
+    go(previous && validViews.includes(previous as View) ? (previous as View) : fallback);
+  };
+  const downloadDocument = (title: string) => {
+    const contents = [
+      "BRAVERA BANK",
+      title,
+      "Account: Daily x5944",
+      "Member: Justine Carrillo",
+      "Statement period: 2026",
+      "This sample document is provided for the online banking design preview.",
+    ].join("\\n");
+    const url = URL.createObjectURL(new Blob([contents], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.txt`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    setToast(`${title} downloaded.`);
+  };
 
   useEffect(() => {
+    if (previewMode) return;
     if (!authSession.signedIn) {
       navigate("/login", { replace: true });
       return;
@@ -818,7 +847,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       setSessionLocked(true);
       go("passcode");
     }
-  }, [authSession.signedIn, authSession.pinVerified, view, navigate]);
+  }, [previewMode, authSession.signedIn, authSession.pinVerified, view, navigate]);
 
   const toggleSearch = () => {
     const currentlyOpen = searchOpen || params.has("search");
@@ -843,6 +872,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     });
   const closeSheet = () => {
     setSheet(null);
+    setBillPayInitialTab(undefined);
     setShowFullAcct(false);
   };
 
@@ -1018,16 +1048,18 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }
     setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
     setTxGen((g) => g + 1);
-    void apiPostOperation(operation).then((remote) => {
-      setLedger(remote.ledger);
-      if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
-    }).catch((error: unknown) => {
-      setLedger(previousLedger);
-      setScheduled(previousScheduled);
-      setRecentTxIds(previousRecentTxIds);
-      setTxGen((value) => value + 1);
-      setToast(error instanceof Error ? error.message : "The operation could not be completed.");
-    });
+    if (!previewMode) {
+      void apiPostOperation(operation).then((remote) => {
+        setLedger(withDesignTransactions(remote.ledger));
+        if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
+      }).catch((error: unknown) => {
+        setLedger(previousLedger);
+        setScheduled(previousScheduled);
+        setRecentTxIds(previousRecentTxIds);
+        setTxGen((value) => value + 1);
+        setToast(error instanceof Error ? error.message : "The operation could not be completed.");
+      });
+    }
   };
 
   const recordZelleSend = (payload: ZelleSendPayload) => {
@@ -1281,7 +1313,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   };
   const cancelScheduled = async (id: string) => {
     try {
-      await apiCancelScheduled(id);
+      if (!previewMode) await apiCancelScheduled(id);
       setScheduled((cur) => cur.filter((s) => s.id !== id));
       setToast("Recurring instruction cancelled.");
     } catch (error) {
@@ -1293,6 +1325,11 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   };
 
   const verifyPin = async (pin: string) => {
+    if (previewMode) {
+      const valid = pin === "1234";
+      if (valid) setAuthSession((cur) => ({ ...cur, pinVerified: true }));
+      return valid;
+    }
     try {
       await apiVerifyPin(pin);
       setAuthSession((cur) => ({ ...cur, pinVerified: true }));
@@ -1307,6 +1344,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const unlockSession = () => {
     lastActivity.current = Date.now();
     setSessionLocked(false);
+    setPinCooldownMessage("");
     setAuthSession((cur) => ({ ...cur, pinVerified: true }));
     go("home");
     setToast("Welcome back, " + firstName + ".");
@@ -1325,7 +1363,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const tick = window.setInterval(() => {
       if (Date.now() - lastActivity.current > limit) {
-        void apiLockPin();
+        if (!previewMode) void apiLockPin();
         setAuthSession((cur) => ({ ...cur, pinVerified: false }));
         setSessionLocked(true);
         go("passcode");
@@ -1337,38 +1375,179 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       events.forEach((e) => window.removeEventListener(e, bump));
       window.clearInterval(tick);
     };
-  }, [appSettings.autoLock, view]);
+  }, [appSettings.autoLock, previewMode, view]);
 
   const lockNow = () => {
     lastActivity.current = Date.now();
-    void apiLockPin();
+    if (!previewMode) void apiLockPin();
     setAuthSession((cur) => ({ ...cur, pinVerified: false }));
     setSessionLocked(true);
     go("passcode");
     setToast("Session locked. Enter your passcode.");
   };
 
-  const resetAccounts = () => {
+  const removeProfile = () => {
+    if (previewMode) {
+      setToast("Profile removal is unavailable in the banking preview.");
+      return;
+    }
+    const userId = authSession.user?.userId;
+    if (userId) {
+      const suffix = `:user:${encodeURIComponent(userId)}`;
+      const oldKeys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+        .filter((key): key is string => Boolean(key?.startsWith("bravera-mobile-") && key.endsWith(suffix)));
+      oldKeys.forEach((key) => window.localStorage.removeItem(key));
+    }
+    void apiLogout();
+    setAuthSession(EMPTY_SESSION);
+    navigate("/login", { replace: true });
+  };
+
+  const resetAccounts = async () => {
+    const userId = authSession.user?.userId;
+    const suffix = userId ? `:user:${encodeURIComponent(userId)}` : ":anonymous";
+    try {
+      const cacheKeys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+        .filter((key): key is string => Boolean(key?.startsWith("bravera-mobile-") && key.endsWith(suffix)));
+      cacheKeys.forEach((key) => window.localStorage.removeItem(key));
+      window.localStorage.removeItem("bravera-mobile-messages");
+    } catch {
+      /* The in-memory reset still works if browser storage is unavailable. */
+    }
+
     setLedger(EMPTY_LEDGER);
-    void apiResetLedger();
     setNotes(INITIAL_NOTES);
     setFlags({});
     setCardPrefs(DEFAULT_CARD_SETTINGS);
     setAppSettings(DEFAULT_APP_SETTINGS);
     setScheduled([]);
     setReadState({ ids: [], clearedAt: null });
+    setGoals([{ id: "goal-1", name: "Emergency fund", accountId: "money-mk", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 }]);
+    setDonations([]);
+    setDepositSwitch(null);
+    setSwitchBills([]);
+    setTaxDocs(DEFAULT_TAX_DOCS);
+    setRewardsPoints(4820);
+    setRedemptions([]);
+    setStops(DEFAULT_STOP_PAYMENTS);
+    setInstitutions(DEFAULT_INSTITUTIONS);
+    setOdConsent({ optedIn: false });
+    setIdTheftTier("t2");
+    setPayees(DEFAULT_PAYEES);
+    setBillPayments([]);
+    setWireBeneficiaries(DEFAULT_WIRE_BENEFICIARIES);
+    setWires([]);
+    setEstmtEnrollment(DEFAULT_ESTATEMENT_ENROLLMENT);
     setZelleEnrollment(DEFAULT_ZELLE_ENROLLMENT);
     setZelleRequests([]);
     setFirstName(authSession.user?.first || "Customer");
     setHideBalances(false);
     setAttachments({});
-    try {
-      window.localStorage.removeItem("bravera-mobile-messages");
-    } catch {
-      /* Memory-only mode. */
+    setConversationMessages([]);
+    setConversationDraft("");
+    setRecentTxIds([]);
+
+    let refreshed = true;
+    if (!previewMode) {
+      const [accountData, ledgerData, scheduledData] = await Promise.all([
+        apiGetAccounts(),
+        apiGetLedger(),
+        apiGetScheduled(),
+      ]);
+      if (accountData) {
+        setRemoteAccounts(accountData.accounts.map((item) => ({ ...item, routingNumber: "084009519" })));
+        setAccountsLoaded(true);
+        setAccountsLoadFailed(false);
+      } else {
+        setAccountsLoadFailed(true);
+        refreshed = false;
+      }
+      if (ledgerData) setLedger(withDesignTransactions({
+        adjustments: ledgerData.adjustments ?? {},
+        transactions: ledgerData.transactions ?? [],
+      }));
+      else refreshed = false;
+      setScheduled(scheduledData ?? []);
     }
+
     closeSheet();
-    setToast("Sample accounts and balances have been reset.");
+    setToast(previewMode
+      ? "Local preview data reset to its defaults."
+      : refreshed
+        ? "Local cache cleared and account data refreshed."
+        : "Local cache cleared, but some account data could not be refreshed.");
+  };
+
+  const applyPinCooldown = (error: unknown) => {
+    if (!(error instanceof Error) || !error.message.toLowerCase().includes("15 minutes")) return;
+    setAuthSession((current) => ({ ...current, pinVerified: false }));
+    setSessionLocked(true);
+    setPinCooldownMessage(error.message);
+    go("passcode");
+  };
+
+  const verifySettingsDevice = async (pin: string) => {
+    if (previewMode) {
+      if (pin !== "1234") throw new Error("That demo PIN is incorrect.");
+      return;
+    }
+    try { await apiVerifyPin(pin); }
+    catch (error) { applyPinCooldown(error); throw error; }
+  };
+
+  const changeSettingsPassword = async (currentPassword: string, newPassword: string) => {
+    if (previewMode) throw new Error("Sign in to your own profile to change your password.");
+    await apiChangePassword(currentPassword, newPassword);
+  };
+
+  const changeSettingsPin = async (currentPin: string, newPin: string) => {
+    if (previewMode) throw new Error("PIN changes are unavailable in the shared preview.");
+    try { await apiChangePin(currentPin, newPin); }
+    catch (error) { applyPinCooldown(error); throw error; }
+    setAppSettings((current) => ({ ...current, deviceVerified: false }));
+    setAuthSession((current) => ({ ...current, pinVerified: false }));
+    setSessionLocked(true);
+    go("passcode");
+    setToast("PIN changed. Enter your new PIN to unlock banking.");
+  };
+
+  const sendSettingsFeedback = async (message: string) => {
+    if (previewMode) {
+      setConversationMessages((current) => [...current, {
+        id: `preview-${crypto.randomUUID()}`, sender: "customer", body: message, createdAt: new Date().toISOString(),
+      }]);
+      setToast("Feedback saved for this local preview only; it was not sent to the bank.");
+      return;
+    }
+    await apiSendCustomerMessage(message);
+    setToast("Feedback sent to Bravera support.");
+  };
+
+  const sendConversationMessage = async (event: FormEvent) => {
+    event.preventDefault();
+    const body = conversationDraft.trim();
+    if (!body || conversationSending) return;
+    setConversationError("");
+    setConversationSending(true);
+    try {
+      if (previewMode) {
+        setConversationMessages((current) => [...current, {
+          id: `preview-${crypto.randomUUID()}`, sender: "customer", body, createdAt: new Date().toISOString(),
+        }]);
+        setToast("Message saved for this local preview only; it was not sent to the bank.");
+      } else {
+        const result = await apiSendCustomerMessage(body);
+        setConversationMessages((current) => [...current, {
+          id: result.id, sender: "customer", body, createdAt: new Date().toISOString(),
+        }]);
+        setToast("Message sent to Bravera support.");
+      }
+      setConversationDraft("");
+    } catch (err) {
+      setConversationError(err instanceof Error ? err.message : "Your message could not be sent. Please try again.");
+    } finally {
+      setConversationSending(false);
+    }
   };
 
   const matching = (item: Transaction) => {
@@ -1392,6 +1571,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     },
     {},
   );
+  const pendingTransactions = history.filter((item) => item.status === "Pending");
+  const postedGrouped = history
+    .filter((item) => item.status !== "Pending")
+    .reduce<Record<string, Transaction[]>>((groups, item) => {
+      (groups[item.date] ||= []).push(item);
+      return groups;
+    }, {});
   const overview = transactions
     .filter((item) => visibleAccountIds.includes(item.accountId))
     .slice(0, 6);
@@ -1505,9 +1691,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     if (item.category === "cash" && item.id === "rw-cash-50") {
       setLedger((current) => {
         const adjustments = { ...current.adjustments };
-        adjustments.checking = Math.round(((adjustments.checking ?? 0) + item.value) * 100) / 100;
+        adjustments.daily = Math.round(((adjustments.daily ?? 0) + item.value) * 100) / 100;
         const tx: Transaction = {
-          id: `rwd-${crypto.randomUUID()}`, accountId: "checking",
+          id: `rwd-${crypto.randomUUID()}`, accountId: "daily",
           name: "REWARDS REDEMPTION", amount: item.value, date: todayIso,
           description: "SCORECARD REWARDS CASH BACK TO BRAVERA ACCOUNT",
           category: "Rewards", status: "Posted", method: "Scorecard Rewards", reference: "RWD-SCORECARD",
@@ -1520,13 +1706,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   };
 
   const activeAccountObj = accountMap[activeAccount] || account;
-  const focusedOverviewAccount = accountMap[activeAccount] || account;
   const infoAccount = view === "home" ? activeAccountObj : account;
   const activeCardId =
     view === "transactions" ? account.cardId : activeAccountObj.cardId;
-  const activeCardFrozen = activeCardId
-    ? Boolean(cardPrefs[activeCardId]) && !cardPrefs[activeCardId].on
-    : false;
 
   const renderDetailsPanel = (tx: Transaction, embedded = false) => (
     <TransactionDetails
@@ -1571,6 +1753,21 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     />
   );
 
+  if (!previewMode && authSession.signedIn && !authSession.pinVerified) {
+    return (
+      <div className="bank-native bank-stage" data-online-banking>
+        <div className="bank-phone">
+          <PasscodeGate
+            hasPin={authSession.hasPin !== false}
+            onVerify={verifyPin}
+            onUnlock={unlockSession}
+            notice={pinCooldownMessage}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (!accountsLoaded) return <main className="customer-loading" role="status">Loading your accounts…</main>;
   if (accountsLoadFailed) return <main className="customer-loading"><p role="alert">We couldn’t load your accounts. Check your connection and try again.</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (remoteAccounts.length === 0) {
@@ -1579,17 +1776,10 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
   return (
     <div
-      className={`bank-native ${isDesktop ? "bank-is-desktop" : "bank-stage"} ${
-        appSettings.theme === "dark" ||
-        (appSettings.theme === "system" &&
-          prefersDark &&
-          appSettings.theme === "system")
-          ? "bank-dark"
-          : ""
-      }`}
+      className={`bank-native ${desktopLayout ? "bank-is-desktop" : "bank-stage"}`}
       data-online-banking
     >
-      {isDesktop ? (
+      {desktopLayout ? (
         <DesktopDashboard
           type={type}
           view={view}
@@ -1652,7 +1842,20 @@ export function DashboardPage({ type }: { type: DashboardType }) {
         />
       ) : (
       <div className="bank-phone">
-        <div className="bank-phone-scroll" ref={scroller}>
+        {view === "home" && (
+          <div className={`bank-home-sticky-header ${scrollTop >= 20 ? "is-scrolled" : ""}`}>
+            <button type="button" className="bank-circle-button" aria-label="Open menu" onClick={() => setSheet("menu")}>
+              <Menu size={22} strokeWidth={2.2} />
+            </button>
+            <span>Bravera Bank</span>
+            <span className="bank-topbar-spacer" />
+          </div>
+        )}
+        <div
+          className="bank-phone-scroll"
+          ref={scroller}
+          onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+        >
           <div
             className="bank-view-enter"
             key={`${type}-${view}-${params.get("transaction") || ""}`}
@@ -1661,234 +1864,606 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               <>
                 <section className="bank-dashboard-hero">
                   <div className="bank-dashboard-topbar">
-                    <div className="bank-topbar-cluster">
-                      <button
-                        type="button"
-                        className="bank-icon-button bank-bell"
-                        aria-label={`Alerts${notifications.length ? `, ${notifications.length} unread` : ""}`}
-                        onClick={() => setSheet("notifications")}
-                      >
-                        <BellRing size={21} strokeWidth={2.1} />
-                        {notifications.length > 0 && (
-                          <span className="bank-bell-badge">{notifications.length}</span>
-                        )}
-                      </button>
-                      <button
-                        className="bank-icon-button"
-                        aria-label="Open account menu"
-                        onClick={() => setSheet("menu")}
-                      >
-                        <Menu size={23} strokeWidth={2.5} />
-                      </button>
-                    </div>
-                    <span className="bank-status-label">
-                      {sessionLocked ? "Session locked • " : ""}{activeCardFrozen ? "Card frozen • " : ""}Online banking
-                    </span>
+                    <button
+                      type="button"
+                      className="bank-circle-button"
+                      aria-label="Open menu"
+                      onClick={() => setSheet("menu")}
+                    >
+                      <Menu size={22} strokeWidth={2.2} />
+                    </button>
+                    <span className="bank-brand-title">Bravera Bank</span>
+                    <span className="bank-topbar-spacer" />
                   </div>
                   <div className="bank-greeting">
                     <h1>Hi, {firstName}</h1>
                     <button
-                      onClick={() => {
-                        setNameDraft(firstName);
-                        setSheet("profile");
-                      }}
+                      className="bank-avatar-initials"
+                      onClick={() => go("profile", { from: "home" })}
                       aria-label="Open profile"
                     >
-                      <img src={MOBILE_ASSETS.avatar} alt="Sample profile" />
+                      JC
                     </button>
                   </div>
-                  <SectionHeading
-                    title="Accounts"
-                    onMore={() => setSheet("options")}
-                    label="Account options"
-                  />
-                  <AccountCarousel
-                    key={type}
-                    accounts={visibleAccountIds.map((id) => accountMap[id]).filter(Boolean)}
-                    balance={balance}
-                    hidden={hideBalances}
-                    onOpen={openAccount}
-                    onViewAll={() => go("accounts")}
-                    onChange={setActiveAccount}
-                  />
+                  <div className="bank-section-heading bank-account-totals-heading">
+                    <h2>Account totals</h2>
+                    <button
+                      type="button"
+                      className="bank-more-button"
+                      aria-label="Account options"
+                      onClick={() => setSheet("options")}
+                    >
+                      <span /><span /><span />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="bank-cash-card"
+                    onClick={() => go("accounts")}
+                  >
+                    <span className="bank-cash-left">
+                      <strong>Cash</strong>
+                      <small>{visibleAccountIds.length} Accounts</small>
+                    </span>
+                    <span className="bank-cash-right">
+                      <strong>{hideBalances ? "Hidden" : money(totalCash)}</strong>
+                      <small>Balance</small>
+                    </span>
+                  </button>
+                  <div className="bank-carousel-controls">
+                    <span className="bank-carousel-dot is-active" />
+                    <button
+                      type="button"
+                      className="bank-view-all"
+                      onClick={() => go("accounts")}
+                    >
+                      View all
+                    </button>
+                  </div>
                   <div className="bank-quick-actions">
                     {(
                       [
-                        ["transfer", "Transfer", Repeat2],
-                        ["deposit", "Deposit", Download],
+                        ["transfer", "Transfer", ArrowLeftRight],
                         ["pay", "Pay", ReceiptDollar],
                         ["message", "Message", MessageSquarePlus],
+                        ["documents", "Documents", FileText],
                       ] as const
                     ).map(([action, title, Icon]) => (
-                      <button key={action} onClick={() => setSheet(action)}>
-                        <Icon size={31} strokeWidth={1.7} />
+                      <button
+                        key={action}
+                        onClick={() => {
+                          if (action === "documents") go("documents");
+                          else if (action === "pay") go("payees", { from: "home" });
+                          else if (action === "message") go("conversation", { from: "home" });
+                          else setSheet(action as Sheet);
+                        }}
+                      >
+                        <Icon size={26} strokeWidth={1.6} />
                         <span>{title}</span>
                       </button>
                     ))}
                   </div>
                 </section>
                 <div className="bank-overview-content">
-                  <section
-                    className="bank-transactions-panel"
-                    aria-busy={txLoading}
-                  >
-                    <SectionHeading
-                      title="Transactions"
-                      extra={
-                        <div className="bank-section-actions">
-                          {focusedOverviewAccount?.kind === "credit" && (
-                            <button
-                              type="button"
-                              className="bank-chip"
-                              aria-label="Open rewards redemption"
-                              onClick={() => setSheet("rewards")}
-                            >
-                              <Sparkles size={14} /> {rewardsPoints.toLocaleString()} pts
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className={`bank-icon-button ${txLoading ? "is-spinning" : ""}`}
-                            aria-label="Refresh transactions"
-                            onClick={() => triggerTxLoad(520)}
-                          >
-                            <RefreshCw size={18} strokeWidth={2} />
-                          </button>
-                        </div>
-                      }
-                      onMore={() => {
-                        go("transactions", {
-                          account: activeAccount,
-                          search: "true",
-                        });
-                      }}
-                      label="Transaction options"
-                    />
+                  {/* Switch Kit */}
+                  <section className="bank-card bank-switchkit-card">
+                    <div className="bank-card-heading">
+                      <h2>Switch Kit</h2>
+                      <button type="button" className="bank-more-button" aria-label="Switch Kit options" onClick={() => setSheet("switchkit")}>
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <p className="bank-card-subtitle">Move Paychecks and Auto Payments with Ease</p>
+                    <p className="bank-card-body">
+                      Easily transfer your direct deposit and recurring payments to one place. The Switch Kit walks you through each step—securely and on your timeline. Less juggling. More simplicity.
+                    </p>
+                    <button type="button" className="bank-outline-button" onClick={() => setSheet("switchkit")}>
+                      Switch Now
+                    </button>
+                    <p className="bank-powered-by">
+                      <PinwheelMark /> Powered by Pinwheel
+                    </p>
+                  </section>
+
+                  {/* Bulletin */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Bulletin</h2>
+                      <button type="button" className="bank-more-button" aria-label="Bulletin options">
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <img className="bank-card-image bank-bulletin-image" src={MOBILE_ASSETS.bulletin} alt="Two people working at a laptop" />
+                    <p className="bank-card-title">Skip the wait—your tax statements can now be delivered digitally!</p>
+                    <p className="bank-card-body">
+                      Switch to eStatements for faster access to your tax documents. Click below for step-by-step enrollment instructions.
+                    </p>
+                    <button type="button" className="bank-grey-button" onClick={() => setSheet("estatements")}>
+                      Enroll Now
+                    </button>
+                  </section>
+
+                  {/* Savings Center */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Savings Center</h2>
+                      <button type="button" className="bank-more-button" aria-label="Savings Center options" onClick={() => setSheet("give")}>
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <img className="bank-card-image bank-savings-image" src={MOBILE_ASSETS.savingsCoins} alt="Coins falling" />
+                    <p className="bank-card-title">Round up and save. It's easy.</p>
+                    <p className="bank-card-body">
+                      Save money with every transaction, automatically. Round Up for Savings is the easiest way to grow your savings, without lifting a finger.
+                    </p>
+                    <button type="button" className="bank-gold-button" onClick={() => setSheet("give")}>
+                      Start Rounding Up for Savings
+                    </button>
+                  </section>
+
+                  {/* Transactions */}
+                  <section className="bank-card" aria-busy={txLoading}>
+                    <div className="bank-card-heading">
+                      <h2>Transactions</h2>
+                      <div className="bank-card-heading-actions">
+                        <button type="button" className="bank-icon-button" aria-label="Search transactions" onClick={() => go("transactions", { account: activeAccount, search: "true" })}>
+                          <Search size={20} />
+                        </button>
+                        <button type="button" className="bank-more-button" aria-label="Transaction options">
+                          <span /><span /><span />
+                        </button>
+                      </div>
+                    </div>
                     {txLoading ? (
-                      <TransactionSkeleton rows={6} overview />
+                      <TransactionSkeleton rows={4} overview />
                     ) : (
                       <div className="bank-transaction-list">
-                        {overview.map((item, i) => row(item, true, i))}
+                        {overview.slice(0, 5).map((item, i) => row(item, true, i))}
                       </div>
                     )}
-                    <button
-                      className="bank-see-more"
-                      onClick={() =>
-                        go("transactions", { account: activeAccount })
-                      }
-                    >
+                  </section>
+
+                  {/* Giving Center */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Giving Center</h2>
+                      <button type="button" className="bank-more-button" aria-label="Giving Center options" onClick={() => setSheet("give")}>
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <button type="button" className="bank-giving-hero" onClick={() => setSheet("give")} aria-label="Open Giving Center">
+                      <img src={MOBILE_ASSETS.givingCenter} alt="Turn the Season of Giving Into a Season of Hope — zero dollars raised" />
+                    </button>
+                    <div className="bank-giving-buttons">
+                      <button type="button" className="bank-outline-gold-button" onClick={() => setSheet("give")}>
+                        Visit Giving Center
+                      </button>
+                      <button type="button" className="bank-gold-button" onClick={() => setSheet("give")}>
+                        Donate
+                      </button>
+                    </div>
+                    <div className="bank-charity-icons">
+                      <span className="bank-charity-icon bank-charity-green"><TreePine size={18} /></span>
+                      <span className="bank-charity-icon bank-charity-orange"><Soup size={18} /></span>
+                      <span className="bank-charity-icon bank-charity-blue"><Droplets size={18} /></span>
+                    </div>
+                    <p className="bank-charity-text">
+                      Donate with every purchase.<br />
+                      <button type="button" className="bank-charity-link" onClick={() => setSheet("give")}>
+                        Learn how to Round Up for Charity
+                      </button>
+                    </p>
+                  </section>
+
+                  {/* Messages */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Messages</h2>
+                      <div className="bank-card-heading-actions">
+                        <button type="button" className="bank-icon-button" aria-label="New message" onClick={() => go("conversation", { from: "home" })}>
+                          <MessageSquarePlus size={20} />
+                        </button>
+                        <button type="button" className="bank-more-button" aria-label="Messages options">
+                          <span /><span /><span />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="bank-message-list">
+                      <button type="button" className="bank-message-row" onClick={() => go("conversation", { from: "home" })}>
+                        <span className="bank-message-avatar-stack" aria-hidden="true">
+                          <img src={MOBILE_ASSETS.supportJill} alt="" />
+                          <img src={MOBILE_ASSETS.supportHayley} alt="" />
+                        </span>
+                        <span className="bank-message-main">
+                          <strong>Blythe, Jenifer</strong>
+                          <small>Ok thank you</small>
+                        </span>
+                        <time>2:08 PM</time>
+                      </button>
+                      <button type="button" className="bank-message-row" onClick={() => go("conversation", { from: "home" })}>
+                        <span className="bank-message-icon"><ShieldAlert size={22} /></span>
+                        <span className="bank-message-main">
+                          <strong>Poncraduebte</strong>
+                          <small>Dorem ipsum thir noctice and err uating dotennesS Copucting meath eo urime ney.</small>
+                        </span>
+                        <time>5:0P AM</time>
+                      </button>
+                      <button type="button" className="bank-message-row" onClick={() => go("conversation", { from: "home" })}>
+                        <span className="bank-message-icon"><ShieldAlert size={22} /></span>
+                        <span className="bank-message-main">
+                          <strong>Purchase aleer</strong>
+                          <small>Dorem ipsum dot ende itom pormar tendty Sepering vricin</small>
+                        </span>
+                        <time>Thursday</time>
+                      </button>
+                      <button type="button" className="bank-message-row" onClick={() => go("conversation", { from: "home" })}>
+                        <span className="bank-message-icon"><FileText size={22} /></span>
+                        <span className="bank-message-main">
+                          <strong>Pocterr natter</strong>
+                          <small>The nuny come diterted cencie lior came lineeces besh opa form.</small>
+                        </span>
+                        <time>26, 2024</time>
+                      </button>
+                    </div>
+                    <button type="button" className="bank-grey-button" onClick={() => go("conversation", { from: "home" })}>
                       See more
                     </button>
+                  </section>
+
+                  {/* Transfers */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Transfers</h2>
+                      <button type="button" className="bank-more-button" aria-label="Transfers options" onClick={() => go("transfers")}>
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <button type="button" className="bank-card-action-row" onClick={() => setSheet("transfer")}>
+                      <ArrowLeftRight size={22} />
+                      <span>Make a transfer</span>
+                    </button>
+                    <div className="bank-empty-note">
+                      <ArrowLeftRight size={22} />
+                      <p>No transfers scheduled.</p>
+                    </div>
+                  </section>
+
+                  {/* Bill pay */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Bill pay</h2>
+                      <button type="button" className="bank-more-button" aria-label="Bill pay options" onClick={() => go("payees", { from: view })}>
+                        <span /><span /><span />
+                      </button>
+                    </div>
+                    <button type="button" className="bank-card-action-row" onClick={() => go("payees", { from: view })}>
+                      <ReceiptDollar size={22} />
+                      <span>Make a payment</span>
+                    </button>
+                    <div className="bank-empty-note">
+                      <ReceiptDollar size={22} />
+                      <p>No recent payments</p>
+                    </div>
+                  </section>
+
+                  {/* Card management */}
+                  <section className="bank-card">
+                    <div className="bank-card-heading">
+                      <h2>Card management</h2>
+                      <div className="bank-card-heading-actions">
+                        <img className="bank-card-management-travel-icon" src={MOBILE_ASSETS.cardManagementIcons.travelNotice} alt="" aria-hidden="true" />
+                        <button type="button" className="bank-more-button" aria-label="Card management options" onClick={() => go("manage-card", { from: view })}>
+                          <span /><span /><span />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="bank-card-muted">Daily x5944</p>
+                    <button type="button" className="bank-card-holder-row" onClick={() => go("manage-card", { from: view })}>
+                      <img className="bank-card-management-card-icon" src={MOBILE_ASSETS.cardManagementIcons.cardholderCard} alt="" aria-hidden="true" />
+                      <span>
+                        <strong>JUSTINE REGINA CARRIL</strong>
+                        <small>•••• •••• •••• 5944</small>
+                      </span>
+                    </button>
+                  </section>
+
+                  {/* Bottom logo card */}
+                  <section className="bank-card bank-footer-card">
+                    <img src={MOBILE_ASSETS.sidebarLogo} alt="Bravera Bank" className="bank-footer-logo" />
+                    <div className="bank-footer-actions">
+                      <button type="button" onClick={() => setSheet("locations")}>
+                        <MapPin size={22} />
+                        <span>Locations</span>
+                      </button>
+                      <button type="button" onClick={() => window.location.href = "tel:8774836811"}>
+                        <Phone size={22} />
+                        <span>Call</span>
+                      </button>
+                      <button type="button" onClick={() => go("conversation", { from: "home" })}>
+                        <MessageSquarePlus size={22} />
+                        <span>Message</span>
+                      </button>
+                      <button type="button" onClick={() => go("settings")}>
+                        <Info size={22} />
+                        <span>Info</span>
+                      </button>
+                    </div>
                   </section>
                   <BankNotice />
                 </div>
               </>
             )}
 
-            {view === "transactions" && (
-              <>
-                <NativeHeader
-                  title="Transactions"
-                  onBack={() => go("home")}
-                  right={
-                    <div className="bank-header-actions">
-                      <button
-                        type="button"
-                        className={`bank-icon-button ${txLoading ? "is-spinning" : ""}`}
-                        aria-label="Refresh transactions"
-                        onClick={() => triggerTxLoad(520)}
-                      >
-                        <RefreshCw size={19} strokeWidth={1.9} />
-                      </button>
-                      <button
-                        className="bank-icon-button"
-                        aria-label="Search transactions"
-                        onClick={toggleSearch}
-                      >
-                        <Search size={23} strokeWidth={1.8} />
-                      </button>
-                    </div>
-                  }
-                />
-                <div className="bank-history-content" aria-busy={txLoading}>
-                  <AccountSummary
-                    account={account}
-                    balance={balance(account.id)}
-                    detailed
-                    hideBalance={hideBalances}
-                    onInfo={() => setSheet("account-info")}
-                  />
-                  {(searchOpen || params.get("search")) && (
-                    <div className="bank-search-tools">
-                      <div>
-                        <Search size={17} />
-                        <input
-                          aria-label="Search transactions"
-                          placeholder="Search transactions"
-                          value={query}
-                          onChange={(event) => setQuery(event.target.value)}
-                          autoFocus
-                        />
-                        <button
-                          className="bank-icon-button"
-                          aria-label="Clear transaction search"
-                          onClick={() => setQuery("")}
-                        >
-                          <X size={16} />
+            {view === "documents" && (
+              <section className="bank-standalone-page bank-documents-page">
+                <header className="bank-screen-header">
+                  <button type="button" className="bank-circle-button" aria-label="Go back" onClick={() => goBack("home")}>
+                    <ChevronLeft size={26} />
+                  </button>
+                  <h1>Documents</h1>
+                  <button type="button" className="bank-circle-button" aria-label="Filter documents" onClick={() => setToast("Showing documents for 2026.")}>
+                    <SlidersHorizontal size={22} />
+                  </button>
+                </header>
+                <div className="bank-documents-content">
+                  <h2>2026</h2>
+                  <div className="bank-document-list">
+                    {DOCUMENT_ROWS.map((doc) => (
+                      <article className="bank-document-row" key={doc.title}>
+                        <button type="button" className="bank-document-main" onClick={() => downloadDocument(doc.title)}>
+                          <strong>{doc.title}</strong>
+                          <small>{doc.type}, Daily x5944</small>
                         </button>
-                      </div>
-                      <label>
-                        <SlidersHorizontal size={16} />
-                        <select
-                          aria-label="Filter transactions"
-                          value={activityFilter}
-                          onChange={(event) => {
-                            setActivityFilter(event.target.value);
-                            triggerTxLoad(220);
-                          }}
-                        >
-                          <option value="all">All transactions</option>
-                          <option value="debits">Money out</option>
-                          <option value="credits">Money in</option>
-                        </select>
-                      </label>
-                    </div>
+                        <button type="button" className="bank-document-download" aria-label={`Download ${doc.title}`} onClick={() => downloadDocument(doc.title)}>
+                          <Download size={23} strokeWidth={1.7} />
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {view === "payees" && (
+              <section className="bank-standalone-page bank-payee-page">
+                <header className="bank-screen-header">
+                  <button type="button" className="bank-circle-button" aria-label="Close select payee" onClick={() => goBack("home")}>
+                    <X size={24} />
+                  </button>
+                  <h1>Select payee</h1>
+                  <div className="bank-topbar-pill-actions">
+                    <button type="button" aria-label="Filter payees" onClick={() => setShowPayeeFilter((value) => !value)}>
+                      <ListFilter size={20} />
+                    </button>
+                    <button type="button" aria-label="Add payee" onClick={() => { setBillPayInitialTab("payees"); setSheet("billpay"); }}>
+                      <Plus size={25} strokeWidth={1.8} />
+                    </button>
+                  </div>
+                </header>
+                {showPayeeFilter && (
+                  <div className="bank-payee-search">
+                    <Search size={18} />
+                    <input autoFocus aria-label="Search payees" placeholder="Search payees" value={payeeFilter} onChange={(event) => setPayeeFilter(event.target.value)} />
+                    <button type="button" aria-label="Close payee search" onClick={() => { setShowPayeeFilter(false); setPayeeFilter(""); }}><X size={17} /></button>
+                  </div>
+                )}
+                {payees.length === 0 ? (
+                  <div className="bank-empty-state bank-payee-empty">
+                    <UserRoundX size={52} strokeWidth={1.3} />
+                    <h2>No payees</h2>
+                    <p>You do not have any payees yet.</p>
+                  </div>
+                ) : (
+                  <div className="bank-payee-list">
+                    {payees.filter((payee) => `${payee.name} ${payee.nickname ?? ""}`.toLowerCase().includes(payeeFilter.toLowerCase())).map((payee) => (
+                      <button type="button" key={payee.id} className="bank-payee-row" onClick={() => { setBillPayInitialTab("pay"); setSheet("billpay"); }}>
+                        <span className="bank-payee-initial">{payee.name.slice(0, 1)}</span>
+                        <span><strong>{payee.nickname || payee.name}</strong><small>{payee.name}</small></span>
+                        <ChevronRight size={18} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {view === "profile" && (
+              <section className="bank-standalone-page bank-profile-page">
+                <header className="bank-screen-header bank-profile-header">
+                  <button type="button" className="bank-circle-button" aria-label="Close profile" onClick={() => goBack("home")}>
+                    <X size={24} />
+                  </button>
+                  <h1>Profile</h1>
+                  <span className="bank-header-placeholder" />
+                </header>
+                <div className="bank-profile-content">
+                  <div className="bank-profile-identity">
+                    <div className="bank-profile-initials">{firstName.slice(0, 1)}C</div>
+                    <button type="button" className="bank-profile-edit" aria-label="Edit profile name" onClick={() => { setNameDraft(firstName); setEditingProfile((value) => !value); }}>
+                      <Pencil size={16} />
+                    </button>
+                    <h2>{firstName} Carrillo</h2>
+                  </div>
+                  {editingProfile && (
+                    <form className="bank-profile-edit-form" onSubmit={(event) => { event.preventDefault(); if (nameDraft.trim()) { setFirstName(nameDraft.trim().slice(0, 20)); setEditingProfile(false); setToast("Profile updated."); } }}>
+                      <label htmlFor="profile-first-name">Preferred name</label>
+                      <input id="profile-first-name" value={nameDraft} onChange={(event) => setNameDraft(event.target.value)} maxLength={20} />
+                      <button type="submit">Save</button>
+                    </form>
                   )}
+                  <div className="bank-profile-row">
+                    <span>Preferred name</span><span className="bank-profile-row-value">Not provided <ChevronRight size={18} /></span>
+                  </div>
+                  <h3 className="bank-profile-section-label">Contact</h3>
+                  <div className="bank-profile-contact-card">
+                    <div><span>Address</span><span className="bank-profile-row-value">PO BOX …<br />Bismarck, ND …</span></div>
+                    <div><span>Email</span><span className="bank-profile-row-value">zjxiera10@example.com <ChevronRight size={18} /></span></div>
+                    <div><span>Home</span><span className="bank-profile-row-value">(701) 937-0199</span></div>
+                  </div>
+                  <p className="bank-profile-note">How we reach you for alerts. Business statements go to your organization’s email.</p>
+                  <h3 className="bank-profile-section-label">On file with Bravera Bank</h3>
+                  <div className="bank-profile-row"><span>Mobile</span><span className="bank-profile-row-value">(701) 937-0199</span></div>
+                  <p className="bank-profile-note">Need to change these? <button type="button" onClick={() => go("conversation", { from: "profile" })}>Contact us</button></p>
+                </div>
+              </section>
+            )}
+
+            {view === "settings" && (
+              <section className="bank-standalone-page bank-settings-page">
+                <header className="bank-dashboard-topbar bank-settings-topbar">
+                  <button type="button" className="bank-circle-button" aria-label="Open menu" onClick={() => setSheet("menu")}>
+                    <Menu size={22} strokeWidth={2.2} />
+                  </button>
+                  <span className="bank-page-brand-title">Settings</span>
+                  <span className="bank-topbar-spacer" />
+                </header>
+                <SettingsPanel
+                  settings={appSettings}
+                  onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
+                  firstName={firstName}
+                  onReset={resetAccounts}
+                  onPasscode={lockNow}
+                  onOpenProfile={() => go("profile", { from: "settings" })}
+                  onRemoveProfile={removeProfile}
+                  notify={setToast}
+                  previewMode={previewMode}
+                  accounts={displayAccounts}
+                  cardPrefs={cardPrefs}
+                  onChangeCard={updateCard}
+                  onOpenAccounts={() => go("accounts")}
+                  onAddAccount={() => setSheet("linked")}
+                  onVerifyDevice={verifySettingsDevice}
+                  onChangePassword={changeSettingsPassword}
+                  onChangePin={changeSettingsPin}
+                  onSendFeedback={sendSettingsFeedback}
+                />
+              </section>
+            )}
+
+            {view === "conversation" && (
+              <section className="bank-standalone-page bank-conversation-page">
+                <header className="bank-screen-header bank-conversation-header">
+                  <button type="button" className="bank-circle-button" aria-label="Go back" onClick={() => goBack("home")}>
+                    <ChevronLeft size={26} />
+                  </button>
+                  <h1>New conversation</h1>
+                  <button type="button" className="bank-circle-button" aria-label="Close conversation" onClick={() => goBack("home")}>
+                    <X size={24} />
+                  </button>
+                </header>
+                <div className="bank-conversation-intro">
+                  <h2>Bravera Bank</h2>
+                  <div className="bank-conversation-agents">
+                    {([
+                      ["Jill", MOBILE_ASSETS.supportJill],
+                      ["Hayley", MOBILE_ASSETS.supportHayley],
+                      ["Jensen", MOBILE_ASSETS.supportJensen],
+                    ] as const).map(([name, image]) => (
+                      <div key={name}>
+                        <img src={image} alt={`${name}, Bravera support`} />
+                        <span>{name}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <h3>We typically reply within 1 hour</h3>
+                  <p>We typically respond within 1 hour during regular business hours (Mon-Fri, 8am-5pm CST.)</p>
+                </div>
+                <div className="bank-conversation-messages" aria-live="polite" aria-busy={conversationLoading}>
+                  {conversationLoading && <p className="bank-conversation-system-message" role="status">Loading your conversation…</p>}
+                  {conversationError && <p className="bank-settings-error" role="alert">{conversationError}</p>}
+                  {conversationMessages.map((message) => <p key={message.id} className={`bank-conversation-message ${message.sender === "staff" ? "from-staff" : "from-customer"}`}>{message.body}</p>)}
+                </div>
+                <form className="bank-conversation-compose" onSubmit={sendConversationMessage}>
+                  <button type="button" aria-label="Add attachment" onClick={() => setToast("Attachments are not available in this preview.")}><Plus size={24} /></button>
+                  <input aria-label="Type a message" placeholder="Type a message" value={conversationDraft} onChange={(event) => setConversationDraft(event.target.value)} maxLength={4000} />
+                  <button type="submit" aria-label="Send message" disabled={!conversationDraft.trim() || conversationSending}><Send size={23} /></button>
+                </form>
+              </section>
+            )}
+
+            {view === "manage-card" && (
+              <section className="bank-standalone-page bank-manage-card-page">
+                <header className="bank-screen-header bank-manage-card-header">
+                  <button type="button" className="bank-circle-button" aria-label="Go back" onClick={() => goBack("home")}>
+                    <ChevronLeft size={26} />
+                  </button>
+                  <h1>Manage card<small>Daily x5944</small></h1>
+                  <span className="bank-header-placeholder" />
+                </header>
+                <CardManagement
+                  prefs={cardPrefs}
+                  initialCardId={activeCardId || undefined}
+                  onChange={updateCard}
+                  notify={setToast}
+                />
+              </section>
+            )}
+
+            {view === "transactions" && (
+              <section className="bank-standalone-page bank-transactions-page" aria-busy={txLoading}>
+                <header className="bank-screen-header">
+                  <button type="button" className="bank-circle-button" aria-label="Go back" onClick={() => go("home")}>
+                    <ChevronLeft size={26} />
+                  </button>
+                  <h1>Transactions</h1>
+                  <button type="button" className="bank-circle-button" aria-label="Filter transactions" onClick={() => setSearchOpen((open) => !open)}>
+                    <ListFilter size={22} />
+                  </button>
+                </header>
+                {searchOpen && (
+                  <div className="bank-transaction-filters">
+                    <label>
+                      <span className="sr-only">Filter transactions</span>
+                      <select value={activityFilter} onChange={(event) => setActivityFilter(event.target.value)}>
+                        <option value="all">All transactions</option>
+                        <option value="debits">Money out</option>
+                        <option value="credits">Money in</option>
+                      </select>
+                    </label>
+                    <button type="button" onClick={() => { setQuery(""); setActivityFilter("all"); }}>Clear filters</button>
+                  </div>
+                )}
+                <div className="bank-history-content bank-history-content-full">
                   {txLoading ? (
                     <TransactionSkeleton groups={2} />
                   ) : (
                     <>
-                      {Object.entries(grouped).map(([date, items], groupIdx) => (
+                      {pendingTransactions.length > 0 && (
+                        <section className="bank-date-group bank-pending-group">
+                          <h2>Pending</h2>
+                          {pendingTransactions.map((item) => (
+                            <button key={item.id} type="button" className="bank-pending-transaction-row" onClick={() => openTransaction(item)}>
+                              <span className="bank-pending-transaction-name">{item.name}...</span>
+                              <strong>{money(Math.abs(item.amount))}</strong>
+                              <small>{accountMap[item.accountId]?.name ?? "Daily"}</small>
+                            </button>
+                          ))}
+                        </section>
+                      )}
+                      {Object.entries(postedGrouped).map(([date, items], groupIndex) => (
                         <section className="bank-date-group" key={date}>
-                          <h2>{dateLabel(date, "group")}</h2>
-                          <div className="bank-history-list">
-                            {items.map((item, i) =>
-                              row(item, false, groupIdx * 3 + i),
-                            )}
+                          <h2>{new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</h2>
+                          <div className="bank-history-list bank-history-list-plain">
+                            {items.map((item, index) => row(item, false, groupIndex * 10 + index))}
                           </div>
                         </section>
                       ))}
-                      {!history.length && (
+                      {!pendingTransactions.length && !Object.keys(postedGrouped).length && (
                         <div className="bank-empty-state">
-                          <Search size={30} />
+                          <Search size={34} />
                           <h2>No transactions found</h2>
-                          <p>Try a different search or transaction filter.</p>
-                          <button
-                            className="bank-text-button"
-                            onClick={() => {
-                              setQuery("");
-                              setActivityFilter("all");
-                            }}
-                          >
-                            Clear filters
-                          </button>
+                          <p>Try another search or filter.</p>
                         </div>
                       )}
                     </>
                   )}
-                  <BankNotice />
                 </div>
-              </>
+                <div className="bank-floating-search">
+                  <Search size={21} />
+                  <input aria-label="Search transactions" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+                  {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={18} /></button>}
+                </div>
+              </section>
             )}
 
             {view === "details" &&
@@ -1910,35 +2485,90 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               ))}
 
             {view === "accounts" && (
-              <>
-                <NativeHeader title="Accounts" onBack={() => go("home")} />
-                <div className="bank-accounts-content">
-                  <p className="bank-accounts-intro">
-                    Your accounts, in one place.
-                  </p>
-                  {DASHBOARD_TYPES.map((group) => (
-                    <section key={group}>
-                      <h2>{ACCOUNT_LABELS[group]}</h2>
-                      {displayAccounts.filter((item) => item.type === group).map(
-                        (item) => (
-                          <AccountSummary
-                            key={item.id}
-                            account={item}
-                            balance={balance(item.id)}
-                            hideBalance={hideBalances}
-                            onOpen={() =>
-                              navigate(
-                                `/dashboards/${group}?view=transactions&account=${item.id}`,
-                              )
-                            }
-                          />
-                        ),
-                      )}
-                    </section>
-                  ))}
-                  <BankNotice />
+              <section className="bank-standalone-page bank-accounts-page">
+                <div className="bank-page-topbar">
+                  <button
+                    type="button"
+                    className="bank-circle-button"
+                    aria-label="Open menu"
+                    onClick={() => setSheet("menu")}
+                  >
+                    <Menu size={22} strokeWidth={2.2} />
+                  </button>
+                  <div className="bank-topbar-pill-actions">
+                    <button type="button" aria-label="Filter accounts" onClick={() => setToast("Showing all accounts.")}>
+                      <ListFilter size={20} />
+                    </button>
+                    <button type="button" aria-label="Add account" onClick={() => setSheet("options")}>
+                      <Plus size={24} strokeWidth={1.8} />
+                    </button>
+                  </div>
                 </div>
-              </>
+                <div className="bank-page-content">
+                  <h1 className="bank-page-title">Accounts</h1>
+                  <h2 className="bank-page-section">Bravera Bank</h2>
+                  <div className="bank-account-list">
+                    {displayAccounts.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="bank-account-row"
+                        onClick={() => navigate(`/dashboards/${type}?view=transactions&account=${item.id}`)}
+                      >
+                        <span className="bank-account-icon"><CircleDollarSign size={22} /></span>
+                        <span className="bank-account-row-main">
+                          <strong>{item.name}</strong>
+                          <small>x{item.number}</small>
+                        </span>
+                        <span className="bank-account-row-balance">
+                          {hideBalances ? "Hidden" : money(balance(item.id))}
+                        </span>
+                        <ChevronRight size={18} className="bank-account-row-chevron" />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bank-account-list-actions">
+                    <button type="button" onClick={() => setToast("Account organization is up to date.")}>Organize</button>
+                    <span className="bank-list-divider" />
+                    <button type="button" onClick={() => setSheet("options")}>Add an account</button>
+                  </div>
+                </div>
+                <div className="bank-search-bar">
+                  <Search size={19} />
+                  <input placeholder="Search" aria-label="Search accounts" />
+                </div>
+              </section>
+            )}
+
+            {view === "transfers" && (
+              <section className="bank-standalone-page bank-transfers-page">
+                <div className="bank-page-topbar">
+                  <button
+                    type="button"
+                    className="bank-circle-button"
+                    aria-label="Open menu"
+                    onClick={() => setSheet("menu")}
+                  >
+                    <Menu size={22} strokeWidth={2.2} />
+                  </button>
+                  <button
+                    type="button"
+                    className="bank-circle-button"
+                    aria-label="New transfer"
+                    onClick={() => setSheet("transfer")}
+                  >
+                    <Plus size={24} strokeWidth={1.8} />
+                  </button>
+                </div>
+                <div className="bank-page-content bank-transfers-content">
+                  <h1 className="bank-page-title">Transfers</h1>
+                  <div className="bank-empty-state bank-empty-state-large">
+                    <CalendarDays size={48} strokeWidth={1.4} />
+                    <h2>No transfers scheduled.</h2>
+                    <p>Schedule a future or recurring transfer so you don’t have to worry about it later.</p>
+                  </div>
+                </div>
+              </section>
             )}
 
             {view === "passcode" && (
@@ -1946,13 +2576,13 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 hasPin={authSession.hasPin !== false}
                 onVerify={verifyPin}
                 onUnlock={unlockSession}
+                notice={pinCooldownMessage}
               />
             )}
           </div>
         </div>
       </div>
       )}
-
       {sheet && ["transfer", "deposit", "pay", "message"].includes(sheet) && (
           <ActionSheet
             key={sheet}
@@ -1990,154 +2620,96 @@ export function DashboardPage({ type }: { type: DashboardType }) {
 
         {sheet === "menu" && (
           <NativeSheet title="Menu" onClose={closeSheet} drawer>
-            <div className="bank-menu-profile">
-              <img src={MOBILE_ASSETS.menuLogo} alt="Bravera Bank" />
-              <div>
-                <img src={MOBILE_ASSETS.avatar} alt="" />
-                <span>
-                  {firstName}'s accounts<small>Your accounts</small>
-                </span>
+            <div className="bank-drawer-content">
+              <div className="bank-drawer-logo">
+                <img src={MOBILE_ASSETS.sidebarLogo} alt="Bravera Bank" />
               </div>
-            </div>
-            <button
-              className="bank-menu-home"
-              onClick={() => {
-                closeSheet();
-                go("home");
-              }}
-            >
-              <LayoutDashboard size={19} />
-              Dashboard
-            </button>
-            <p className="bank-menu-label">ACCOUNT TYPES</p>
-            <nav aria-label="Account type dashboards">
-              {DASHBOARD_TYPES.map((group) => {
-                const Icon = ACCOUNT_ICONS[group];
-                return (
-                  <Link
-                    key={group}
-                    to={`/dashboards/${group}`}
-                    onClick={closeSheet}
-                    className={group === type ? "is-active" : ""}
-                    aria-current={group === type ? "page" : undefined}
-                  >
-                    <Icon size={19} />
-                    <span>{ACCOUNT_LABELS[group]}</span>
-                    {group === type && <Check size={17} />}
-                  </Link>
-                );
-              })}
-            </nav>
-            <p className="bank-menu-label">TOOLS</p>
-            <div className="bank-menu-tools">
-              <button onClick={() => setSheet("zelle")}>
-                <Send size={18} />
-                Send money with Zelle&reg;
-              </button>
-              <button onClick={() => setSheet("cards")}>
-                <CreditCard size={18} />
-                Card controls
-              </button>
-              <button onClick={() => setSheet("statements")}>
-                <FileSpreadsheet size={18} />
-                Statements
-              </button>
-              <button onClick={() => setSheet("scheduled")}>
-                <CalendarClock size={18} />
-                Scheduled &amp; recurring
-                {scheduled.length > 0 && <span className="bank-menu-count">{scheduled.length}</span>}
-              </button>
-              <button onClick={() => setSheet("billpay")}>
-                <Banknote size={18} />
-                Bill pay
-                {billPayments.filter((b) => b.status === "Scheduled").length > 0 && (
-                  <span className="bank-menu-count">{billPayments.filter((b) => b.status === "Scheduled").length}</span>
-                )}
-              </button>
-              <button onClick={() => setSheet("wires")}>
-                <LinkIcon size={18} />
-                Wire transfer
-                {wires.filter((w) => w.status === "pending_callback").length > 0 && (
-                  <span className="bank-menu-count">{wires.filter((w) => w.status === "pending_callback").length}</span>
-                )}
-              </button>
-              <button onClick={() => setSheet("estatements")}>
-                <FileText size={18} />
-                eStatements
-                {estmtEnrollment.accountIds.length > 0 && <span className="bank-menu-count">{estmtEnrollment.accountIds.length}</span>}
-              </button>
-              <button onClick={() => setSheet("reports")}>
-                <BarChart3 size={18} />
-                Reports &amp; export
-              </button>
-              <button onClick={() => setSheet("give")}>
-                <Sparkles size={18} />
-                Giving &amp; Savings Center
-              </button>
-              <button onClick={() => setSheet("switchkit")}>
-                <Repeat2 size={18} />
-                Switch Kit
-                {(depositSwitch?.status === "submitted" ? 1 : 0) + switchBills.length > 0 && (
-                  <span className="bank-menu-count">
-                    {(depositSwitch?.status === "submitted" ? 1 : 0) + switchBills.length}
+              <nav className="bank-drawer-nav" aria-label="Main menu">
+                <button
+                  className={view === "home" ? "is-active" : ""}
+                  onClick={() => { closeSheet(); go("home"); }}
+                >
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.dashboard} alt="" aria-hidden="true" />
+                  <span>Dashboard</span>
+                </button>
+                <button onClick={() => go("conversation", { from: "home" })}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.messages} alt="" aria-hidden="true" />
+                  <span>Messages</span>
+                  <span className="bank-drawer-badge">1</span>
+                </button>
+                <button
+                  className={view === "accounts" ? "is-active" : ""}
+                  onClick={() => { closeSheet(); go("accounts"); }}
+                >
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.accounts} alt="" aria-hidden="true" />
+                  <span>Accounts</span>
+                </button>
+                <button
+                  className={view === "transfers" ? "is-active" : ""}
+                  onClick={() => { closeSheet(); go("transfers"); }}
+                >
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.transfers} alt="" aria-hidden="true" />
+                  <span>Transfers</span>
+                </button>
+                <button onClick={() => go("payees", { from: view })}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.billPay} alt="" aria-hidden="true" />
+                  <span>Bill pay</span>
+                </button>
+                <button onClick={() => setSheet("give")}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.savingsCenter} alt="" aria-hidden="true" />
+                  <span>Savings Center</span>
+                </button>
+                <button onClick={() => setSheet("rewards")}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.rewards} alt="" aria-hidden="true" />
+                  <span>Rewards</span>
+                </button>
+                <button onClick={() => setSheet("give")}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.givingCenter} alt="" aria-hidden="true" />
+                  <span>Giving Center</span>
+                </button>
+                <button onClick={() => setSheet("switchkit")}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.switchKit} alt="" aria-hidden="true" />
+                  <span>Switch Kit</span>
+                </button>
+                <button onClick={() => go("settings")}>
+                  <img className="bank-drawer-nav-icon" src={MOBILE_ASSETS.menuIcons.support} alt="" aria-hidden="true" />
+                  <span>Support</span>
+                </button>
+              </nav>
+              <div className="bank-drawer-user">
+                <button
+                  type="button"
+                  className="bank-drawer-user-main"
+                  onClick={() => setMenuExpanded((v) => !v)}
+                  aria-expanded={menuExpanded}
+                >
+                  <span className="bank-avatar-initials">JC</span>
+                  <span className="bank-drawer-user-text">
+                    <strong>Justine Carrillo</strong>
+                    <small>9197970 6 01..</small>
                   </span>
+                  <ChevronRight size={20} style={{ transform: menuExpanded ? "rotate(90deg)" : "rotate(-90deg)" }} />
+                </button>
+                {menuExpanded && (
+                  <div className="bank-drawer-user-actions">
+                    <button type="button" onClick={() => setSheet("options")}>
+                      <img className="bank-drawer-user-icon" src={MOBILE_ASSETS.menuIcons.addAccount} alt="" aria-hidden="true" />
+                      <span>Add an account</span>
+                    </button>
+                    <button type="button" onClick={() => go("settings")}>
+                      <img className="bank-drawer-user-icon" src={MOBILE_ASSETS.menuIcons.settings} alt="" aria-hidden="true" />
+                      <span>Settings</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { closeSheet(); lockNow(); }}
+                    >
+                      <img className="bank-drawer-user-icon" src={MOBILE_ASSETS.menuIcons.signOut} alt="" aria-hidden="true" />
+                      <span>Sign out</span>
+                    </button>
+                  </div>
                 )}
-              </button>
-              <button onClick={() => setSheet("linked")}>
-                <Landmark size={18} />
-                Linked institutions
-                {institutions.length > 0 && <span className="bank-menu-count">{institutions.length}</span>}
-              </button>
-              <button onClick={() => setSheet("taxdocs")}>
-                <FileText size={18} />
-                Tax documents
-              </button>
-              <button onClick={() => setSheet("idtheft")}>
-                <ShieldAlertIcon size={18} />
-                ID Theft Smart
-              </button>
-              <button onClick={() => setSheet("stop-payments")}>
-                <ScanLine size={18} />
-                Stop payment
-              </button>
-              <button onClick={() => setSheet("overdraft")}>
-                <Banknote size={18} />
-                Overdraft coverage
-              </button>
-              <button onClick={() => setSheet("locations")}>
-                <MapPin size={18} />
-                Branch &amp; ATM locator
-              </button>
-              <button onClick={() => setSheet("settings")}>
-                <Settings size={18} />
-                Settings
-              </button>
-            </div>
-            <div className="bank-menu-bottom">
-              <button
-                onClick={() => {
-                  closeSheet();
-                  lockNow();
-                }}
-              >
-                <LockKeyhole size={18} />
-                Lock session
-              </button>
-              <button onClick={() => { closeSheet(); lockNow(); }}>
-                <Lock size={18} />
-                Lock now
-              </button>
-              <Link to="/admin">
-                <ShieldAlert size={18} />
-                Staff console
-              </Link>
-              <Link to="/">
-                <ArrowUpRight size={18} />
-                Back to website
-              </Link>
-              <BankNotice>
-                Mobile banking for your Bravera accounts.
-              </BankNotice>
+              </div>
             </div>
           </NativeSheet>
         )}
@@ -2160,7 +2732,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 Send money with Zelle&reg;
                 <ChevronRight size={18} />
               </button>
-              <button onClick={() => setSheet("cards")}>
+              <button onClick={() => go("manage-card", { from: view })}>
                 <CreditCard size={21} />
                 Card controls
                 <ChevronRight size={18} />
@@ -2207,7 +2779,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 Branch &amp; ATM locator
                 <ChevronRight size={18} />
               </button>
-              <button onClick={() => setSheet("billpay")}>
+              <button onClick={() => go("payees", { from: view })}>
                 <Banknote size={21} />
                 Bill pay
                 {billPayments.filter((b) => b.status === "Scheduled").length > 0 && (
@@ -2262,7 +2834,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 Overdraft coverage
                 <ChevronRight size={18} />
               </button>
-              <button onClick={() => setSheet("settings")}>
+              <button onClick={() => go("settings")}>
                 <Settings size={21} />
                 Settings
                 <ChevronRight size={18} />
@@ -2426,7 +2998,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               {infoAccount.cardId && (
                 <button
                   className="bank-secondary-button"
-                  onClick={() => setSheet("cards")}
+                  onClick={() => go("manage-card", { from: view })}
                 >
                   Card controls
                 </button>
@@ -2462,19 +3034,30 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               settings={appSettings}
               onChange={(patch) => setAppSettings((cur) => ({ ...cur, ...patch }))}
               firstName={firstName}
-              accounts={displayAccounts}
-              onRename={setFirstName}
-              hideBalances={hideBalances}
-              onToggleHideBalances={() => setHideBalances((v) => !v)}
               onReset={resetAccounts}
               onPasscode={() => {
                 closeSheet();
                 lockNow();
               }}
-              notify={setToast}
-              onChangePassword={async (currentPassword, newPassword) => {
-                await apiChangePassword(currentPassword, newPassword);
+              onOpenProfile={() => {
+                setNameDraft(firstName);
+                setSheet("profile");
               }}
+              onRemoveProfile={removeProfile}
+              notify={setToast}
+              previewMode={previewMode}
+              accounts={displayAccounts}
+              cardPrefs={cardPrefs}
+              onChangeCard={updateCard}
+              onOpenAccounts={() => {
+                closeSheet();
+                go("accounts");
+              }}
+              onAddAccount={() => setSheet("linked")}
+              onVerifyDevice={verifySettingsDevice}
+              onChangePassword={changeSettingsPassword}
+              onChangePin={changeSettingsPin}
+              onSendFeedback={sendSettingsFeedback}
             />
           </NativeSheet>
         )}
@@ -2607,7 +3190,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           <NativeSheet title="Tax documents" onClose={closeSheet} wide>
             <TaxDocumentsSheet
               docs={taxDocs}
-              holder={`${firstName} Anderson`}
+              holder={`${firstName} Carrillo`}
               onToggle={(id) =>
                 setTaxDocs((cur) => cur.map((t) => (t.id === id ? { ...t, enrolled: !t.enrolled } : t)))
               }
@@ -2690,7 +3273,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               scheduled={billPayments}
               sourceAccounts={ACCOUNTS.filter((a) => a.kind === "deposit")}
               balance={balance}
-              initialTab={params.get("tab") === "payees" ? "payees" : undefined}
+              initialTab={billPayInitialTab ?? (params.get("tab") === "payees" ? "payees" : undefined)}
               onAddPayee={(p) => setPayees((cur) => [{ ...p, id: `py-${crypto.randomUUID()}`, createdAt: todayIso }, ...cur])}
               onUpdatePayee={(id, patch) => setPayees((cur) => cur.map((p) => (p.id === id ? { ...p, ...patch } : p)))}
               onDeletePayee={(id) => setPayees((cur) => cur.filter((p) => p.id !== id))}
@@ -2736,16 +3319,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
               accounts={ACCOUNTS}
               transactions={transactions}
               taxDocs={taxDocs}
-              holder={`${firstName} Anderson`}
-              onEnroll={(next) => { setEstmtEnrollment(next); setToast("eStatements enrollment saved."); }}
-              onToggleAccount={(accountId) =>
-                setEstmtEnrollment((cur) => ({
-                  ...cur,
-                  accountIds: cur.accountIds.includes(accountId)
-                    ? cur.accountIds.filter((x) => x !== accountId)
-                    : [...cur.accountIds, accountId],
-                }))
-              }
+              holder={`${firstName} Carrillo`}
+              onEnroll={setEstmtEnrollment}
               onNotify={setToast}
             />
           </NativeSheet>
@@ -2853,7 +3428,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
         {sheet === "profile" && (
           <NativeSheet title="Profile" onClose={closeSheet}>
             <form
-              className="bank-action-form"
+              className="bank-action-form bank-profile-editor-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (nameDraft.trim()) {
@@ -2863,11 +3438,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 }
               }}
             >
-              <img
-                className="bank-profile-large"
-                src={MOBILE_ASSETS.avatar}
-                alt="Profile photo"
-              />
+              <span className="bank-profile-large bank-profile-large-initials" aria-hidden="true">
+                JC
+              </span>
               <p className="bank-form-intro">
                 This profile is fictional. Try a different display name for your
                 preview.

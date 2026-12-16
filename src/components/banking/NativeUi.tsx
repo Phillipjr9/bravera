@@ -45,12 +45,22 @@ export function NativeSheet({
   onClose,
   drawer = false,
   wide = false,
+  fullScreen = false,
+  hideHandle = false,
+  className = "",
+  headerLeft,
+  headerRight,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   drawer?: boolean;
   wide?: boolean;
+  fullScreen?: boolean;
+  hideHandle?: boolean;
+  className?: string;
+  headerLeft?: ReactNode;
+  headerRight?: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -62,7 +72,7 @@ export function NativeSheet({
     const selector =
       "button:not(:disabled), a[href], input:not(:disabled), select, textarea, [tabindex='0']";
     const focusTimer = window.setTimeout(() => {
-      (el?.querySelector(selector) as HTMLElement | null)?.focus();
+      el?.focus({ preventScroll: true });
     }, 80);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
@@ -72,10 +82,10 @@ export function NativeSheet({
       ).filter((item) => item.offsetParent !== null);
       const first = controls[0];
       const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === el)) {
         event.preventDefault();
         last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === el)) {
         event.preventDefault();
         first?.focus();
       }
@@ -89,7 +99,7 @@ export function NativeSheet({
   }, []);
 
   return (
-    <div className={`bank-overlay ${drawer ? "bank-overlay-drawer" : ""}`}>
+    <div className={`bank-overlay ${drawer ? "bank-overlay-drawer" : ""} ${fullScreen ? "bank-overlay-fullscreen" : ""}`}>
       <button
         className="bank-scrim"
         aria-label={`Close ${title.toLowerCase()}`}
@@ -97,21 +107,29 @@ export function NativeSheet({
       />
       <div
         ref={panel}
-        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""}`}
+        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""} ${fullScreen ? "bank-sheet-fullscreen" : ""} ${className}`}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="bank-sheet-title"
       >
-        {!drawer && <div className="bank-sheet-handle" aria-hidden="true" />}
+        {!drawer && !hideHandle && <div className="bank-sheet-handle" aria-hidden="true" />}
         <header className="bank-sheet-heading">
+          <div className="bank-sheet-header-side">
+            {headerLeft ?? <span className="bank-sheet-header-spacer" />}
+          </div>
           <h2 id="bank-sheet-title">{title}</h2>
-          <button
-            className="bank-icon-button"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            <X size={22} />
-          </button>
+          <div className="bank-sheet-header-side">
+            {headerRight ?? (
+              <button
+                className="bank-icon-button"
+                aria-label="Close dialog"
+                onClick={onClose}
+              >
+                <X size={22} />
+              </button>
+            )}
+          </div>
         </header>
         <div className="bank-sheet-body">{children}</div>
       </div>
@@ -192,6 +210,26 @@ export function AccountSummary({
   );
 }
 
+function MerchantIcon({ transaction }: { transaction: Transaction }) {
+  const name = transaction.name.toLowerCase();
+  if (transaction.status === "Pending") return null;
+  const logo = (file: string, alt: string) => (
+    <img
+      className="bank-merchant-icon bank-merchant-logo"
+      src={`/images/mobile/transaction-icons/${file}.png`}
+      alt={alt}
+    />
+  );
+  if (name.includes("sezzle")) return logo("sezzle", "");
+  if (name.includes("market") || name.includes("docemation") || name.includes("walmart") || name.includes("target")) {
+    return logo("market", "");
+  }
+  if (name.includes("playstation")) return logo("playstation", "");
+  if (name.includes("uphold")) return logo("uphold", "");
+  if (name.includes("kraken")) return logo("kraken", "");
+  return logo("tag", "");
+}
+
 export function TransactionRow({
   transaction,
   account,
@@ -221,42 +259,49 @@ export function TransactionRow({
       style={{ "--tx-i": index } as CSSProperties}
       onClick={onOpen}
     >
-      <span className="bank-transaction-top">
-        <span className="bank-transaction-name">
-          {transaction.name}
-          {!overview && transaction.status === "Pending" && (
-            <span className="bank-pending-pill">Pending</span>
-          )}
+      <MerchantIcon transaction={transaction} />
+      <span className="bank-transaction-content">
+        <span className="bank-transaction-top">
+          <span className="bank-transaction-name">
+            {transaction.name}
+            {!overview && transaction.status === "Pending" && (
+              <span className="bank-pending-pill">Pending</span>
+            )}
+          </span>
+          <span
+            className={`bank-transaction-amount ${transaction.amount > 0 ? "bank-credit" : ""}`}
+          >
+            {transaction.amount > 0 ? "+" : ""}
+            {money(Math.abs(transaction.amount))}
+          </span>
         </span>
-        <span
-          className={`bank-transaction-amount ${transaction.amount > 0 ? "bank-credit" : ""}`}
-        >
-          {transaction.amount > 0 ? "+" : ""}
-          {money(Math.abs(transaction.amount))}
-        </span>
+        {overview ? (
+          <span className="bank-transaction-meta">
+            {transaction.status === "Pending" ? <span className="bank-pending-pill">Pending</span> : null}
+            {transaction.category && transaction.status !== "Pending" ? `${transaction.category}, ` : ""}
+            {dateLabel(transaction.date)}, {account.name}
+          </span>
+        ) : (
+          <span className="bank-transaction-meta">{account.name}</span>
+        )}
+        {!overview && note && (
+          <span className="bank-transaction-note">
+            <NotebookPen size={13} />
+            {note}
+          </span>
+        )}
+        {!overview && attached && (
+          <span className="bank-transaction-note">
+            <Paperclip size={13} />
+            Image attached
+          </span>
+        )}
+        {!overview && flagged && (
+          <span className="bank-transaction-flag">
+            Flagged for review
+          </span>
+        )}
       </span>
-      {overview && (
-        <span className="bank-transaction-meta">
-          {dateLabel(transaction.date)}, {account.name}
-        </span>
-      )}
-      {!overview && note && (
-        <span className="bank-transaction-note">
-          <NotebookPen size={13} />
-          {note}
-        </span>
-      )}
-      {!overview && attached && (
-        <span className="bank-transaction-note">
-          <Paperclip size={13} />
-          Image attached
-        </span>
-      )}
-      {!overview && flagged && (
-        <span className="bank-transaction-flag">
-          Flagged for review
-        </span>
-      )}
     </button>
   );
 }

@@ -77,7 +77,7 @@ const ACCOUNT_ICONS = {
   "private-banking": ShieldCheck,
 };
 
-type View = "home" | "accounts" | "transactions" | "details" | "passcode";
+type View = "home" | "accounts" | "transactions" | "details" | "passcode" | "transfers" | "documents" | "payees" | "conversation" | "profile" | "settings" | "manage-card";
 type DesktopSheet =
   | "transfer"
   | "deposit"
@@ -393,7 +393,7 @@ export function DesktopDashboard({
             aria-label="Open profile"
             onClick={() => onOpenSheet("profile")}
           >
-            <img src={MOBILE_ASSETS.avatar} alt="" />
+            <span className="bank-web-user-avatar" aria-hidden="true">{firstName.slice(0, 1)}C</span>
             <div>
               <strong>{firstName}</strong>
               <span>Online banking</span>

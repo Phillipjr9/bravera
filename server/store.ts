@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.VERCEL ? path.join(tmpdir(), "bravera-demo-data") : path.join(__dirname, "data");
 const STORE_PATH = path.join(DATA_DIR, "bank-store.json");
 
-export const DEFAULT_USER_ID = "michael.anderson";
+export const DEFAULT_USER_ID = "justine.carrillo";
 export const DEFAULT_PASSWORD = "bravera2024";
 export const DEFAULT_PIN = "1234";
 export const SESSION_COOKIE = "bravera_session";
@@ -60,10 +60,19 @@ export type Ledger = {
   transactions: Transaction[];
 };
 
+export type StoredCustomerMessage = {
+  id: string;
+  sender: "customer" | "staff";
+  staffName: string;
+  body: string;
+  createdAt: string;
+};
+
 type StoreFile = {
   users: BankUser[];
   sessions: SessionRecord[];
   ledgers: Record<string, Ledger>;
+  messages: Record<string, StoredCustomerMessage[]>;
 };
 
 const EMPTY_LEDGER: Ledger = { adjustments: {}, transactions: [] };
@@ -109,22 +118,24 @@ function seedStore(): StoreFile {
   return {
     users: [
       {
-        id: "user-michael",
+        id: "user-justine",
         userId: DEFAULT_USER_ID,
         ...password,
         ...pin,
-        first: "Michael",
-        last: "Anderson",
-        email: "michael.anderson@example.com",
+        first: "Justine",
+        last: "Carrillo",
+        email: "zjxiera10@example.com",
         memberSince: "2019",
       },
     ],
     sessions: [],
     ledgers: { [DEFAULT_USER_ID]: { adjustments: {}, transactions: [] } },
+    messages: {},
   };
 }
 
 function migrateStore(store: StoreFile): StoreFile {
+  if (!store.messages || typeof store.messages !== "object") store.messages = {};
   for (const user of store.users) {
     if (user.userId === DEFAULT_USER_ID && !userHasPin(user)) {
       Object.assign(user, createPinRecord(DEFAULT_PIN));
@@ -290,14 +301,30 @@ export function resetLedger(userId: string) {
   return cache.ledgers[userId];
 }
 
+export function listCustomerMessages(userId: string) {
+  return cache.messages[userId] ?? [];
+}
+
+export function addCustomerMessage(userId: string, body: string) {
+  const message: StoredCustomerMessage = {
+    id: `msg-${randomBytes(12).toString("hex")}`,
+    sender: "customer",
+    staffName: "Customer",
+    body,
+    createdAt: new Date().toISOString(),
+  };
+  cache.messages[userId] = [...(cache.messages[userId] ?? []), message].slice(-500);
+  persist();
+  return message;
+}
+
 export function setUserPassword(userId: string, password: string) {
   if (password.length < 8) return { error: "Password must be at least 8 characters." as const };
   const user = findUserByLogin(userId);
   if (!user) return { error: "Customer not found." as const };
+  // The fallback store keeps one live session per user; preserve the caller's
+  // PIN-verified state, matching the database-backed password-change path.
   Object.assign(user, createPasswordRecord(password));
-  for (const session of cache.sessions) {
-    if (session.userId === user.userId) session.pinVerified = false;
-  }
   persist();
   return { user };
 }

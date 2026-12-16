@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDownToLine,
   ArrowLeftRight,
+  ArrowUp,
   CheckCircle2,
+  ChevronRight,
   Loader2,
   MessageSquarePlus,
   ReceiptText,
   Send,
   Upload,
+  X,
 } from "lucide-react";
 import {
   ACCOUNTS,
@@ -44,6 +47,13 @@ const ACTION_ICONS = {
   message: MessageSquarePlus,
 };
 type Message = { id: string; text: string; from: "you" | "support" };
+
+function localDateIso(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 function SupportMessages() {
   const [messages, setMessages] = useLocalStore<Message[]>(
@@ -185,24 +195,22 @@ export function ActionSheet({
     [depositAccounts, creditLines],
   );
   const initialTransferSource =
-    focusedAccount?.kind === "deposit" ||
-    (focusedAccount?.kind === "credit" && (focusedAccount.creditLimit ?? 0) >= 50000)
+    transferSources.some((item) => item.id === initialAccount)
       ? initialAccount
-      : "checking";
+      : (depositAccounts[0]?.id ?? transferSources[0]?.id ?? "");
 
   const [source, setSource] = useState(
     kind === "transfer" ? initialTransferSource : initialDepositSource,
   );
   const [destination, setDestination] = useState(() => {
     if (kind === "transfer") {
-      if (accountMap[initialTransferSource]?.kind === "credit") {
-        return initialTransferSource === "business-credit"
-          ? "business"
-          : "checking";
-      }
-      return initialTransferSource === "savings" ? "checking" : "savings";
+      return (
+        depositAccounts.find((item) => item.id !== initialTransferSource)?.id ??
+        depositAccounts[0]?.id ??
+        ""
+      );
     }
-    return "savings";
+    return depositAccounts.find((item) => item.id !== initialDepositSource)?.id ?? "";
   });
 
   const [payTarget, setPayTarget] = useState<string>(() => {
@@ -213,6 +221,7 @@ export function ActionSheet({
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [frequency, setFrequency] = useState<"One-time" | "Weekly" | "Monthly">("One-time");
+  const [transferDate, setTransferDate] = useState("");
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
   const [error, setError] = useState("");
@@ -220,6 +229,12 @@ export function ActionSheet({
   const [recorded, setRecorded] = useState<BankingOperation | null>(null);
   const submitTimer = useRef<number | undefined>(undefined);
   const Icon = ACTION_ICONS[kind];
+  const today = localDateIso();
+  const transferDateLabel = transferDate
+    ? transferDate === today
+      ? "Today"
+      : new Date(`${transferDate}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : "Soonest available";
 
   useEffect(() => () => window.clearTimeout(submitTimer.current), []);
 
@@ -285,6 +300,10 @@ export function ActionSheet({
     }
 
     if (kind === "transfer") {
+      if (transferDate && transferDate > today) {
+        setError("Future-dated transfers are not available here. Choose the soonest available date.");
+        return;
+      }
       if (source === destination) {
         setError("Choose two different accounts.");
         return;
@@ -365,7 +384,31 @@ export function ActionSheet({
   const hasValidPreview = Number.isFinite(parsedAmount) && parsedAmount > 0;
 
   return (
-    <NativeSheet title={ACTION_TITLES[kind]} onClose={onClose}>
+    <NativeSheet
+      title={ACTION_TITLES[kind]}
+      onClose={onClose}
+      fullScreen={kind === "transfer"}
+      hideHandle={kind === "transfer"}
+      className={kind === "transfer" ? "bank-transfer-native-sheet" : ""}
+      headerLeft={kind === "transfer" ? (
+        <button type="button" className="bank-circle-button bank-transfer-close" aria-label="Close transfer" onClick={onClose}>
+          <X size={22} />
+        </button>
+      ) : undefined}
+      headerRight={kind === "transfer" ? (recorded ? (
+        <span className="bank-transfer-header-spacer" />
+      ) : (
+        <button
+          type="submit"
+          form="bank-action-form"
+          className="bank-transfer-submit"
+          aria-label="Submit transfer"
+          disabled={!hasValidPreview || submitting}
+        >
+          {submitting ? <Loader2 size={22} className="bank-spin" /> : <ArrowUp size={24} />}
+        </button>
+      )) : undefined}
+    >
       {kind === "message" ? (
         <SupportMessages />
       ) : recorded ? (
@@ -397,6 +440,128 @@ export function ActionSheet({
             Done
           </button>
         </div>
+      ) : kind === "transfer" ? (
+        <form id="bank-action-form" className="bank-transfer-form" onSubmit={submit}>
+          <section className="bank-transfer-route-card" aria-label="Transfer accounts and amount">
+            <div className="bank-transfer-account-row">
+              <label htmlFor="bank-source">From</label>
+              <div className="bank-transfer-account-value">
+                <select
+                  id="bank-source"
+                  value={source}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setSource(next);
+                    if (accountMap[next]?.kind === "credit") {
+                      setDestination(depositAccounts[0]?.id ?? "");
+                    } else if (next === destination) {
+                      setDestination(depositAccounts.find((item) => item.id !== next)?.id ?? "");
+                    }
+                    setError("");
+                  }}
+                >
+                  {transferSources.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+                <small>{money(sourceAvailable)}</small>
+              </div>
+              <ChevronRight size={18} aria-hidden="true" />
+            </div>
+            <div className="bank-transfer-swap-row">
+              <span />
+              <button
+                type="button"
+                aria-label="Swap transfer accounts"
+                onClick={() => {
+                  if (!destination || !transferSources.some((item) => item.id === destination)) return;
+                  setSource(destination);
+                  setDestination(source);
+                  setError("");
+                }}
+              >
+                <ArrowLeftRight size={22} />
+              </button>
+              <span />
+            </div>
+            <div className="bank-transfer-account-row">
+              <label htmlFor="bank-destination">To</label>
+              <div className="bank-transfer-account-value">
+                <select
+                  id="bank-destination"
+                  value={destination}
+                  onChange={(event) => { setDestination(event.target.value); setError(""); }}
+                >
+                  {transferDestinations.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                </select>
+                <small>{destAcc ? money(balance(destAcc.id)) : money(0)}</small>
+              </div>
+              <ChevronRight size={18} aria-hidden="true" />
+            </div>
+            <div className="bank-transfer-amount-row">
+              <label htmlFor="bank-amount">Amount</label>
+              <div className="bank-transfer-amount-field">
+                <span>$</span>
+                <input
+                  id="bank-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0.01"
+                  max="10000000"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(event) => { setAmount(event.target.value); setError(""); }}
+                  required
+                />
+              </div>
+            </div>
+          </section>
+
+          <section className="bank-transfer-options-card" aria-label="Transfer timing and memo">
+            <label className="bank-transfer-option-row" htmlFor="bank-frequency">
+              <span>Frequency</span>
+              <span className="bank-transfer-option-value">
+                <select
+                  id="bank-frequency"
+                  value={frequency}
+                  onChange={(event) => setFrequency(event.target.value as "One-time" | "Weekly" | "Monthly")}
+                >
+                  <option value="One-time">Once</option>
+                  <option value="Weekly">Weekly</option>
+                  <option value="Monthly">Monthly</option>
+                </select>
+                <ChevronRight size={17} />
+              </span>
+            </label>
+            <label className="bank-transfer-option-row bank-transfer-date-row">
+              <span>Date</span>
+              <span className="bank-transfer-option-value">{transferDateLabel} <ChevronRight size={17} /></span>
+              <input
+                id="bank-transfer-date"
+                type="date"
+                aria-label="Date"
+                min={today}
+                value={transferDate}
+                onChange={(event) => { setTransferDate(event.target.value); setError(""); }}
+              />
+            </label>
+            <label className="bank-transfer-memo-row" htmlFor="bank-memo">
+              <span className="sr-only">Memo</span>
+              <input
+                id="bank-memo"
+                value={memo}
+                onChange={(event) => setMemo(event.target.value)}
+                maxLength={60}
+                placeholder="Memo"
+              />
+            </label>
+          </section>
+          <p className="bank-transfer-footnote">For immediate, internal transfers only</p>
+          {error && <p className="bank-form-error" role="alert">{error}</p>}
+        </form>
       ) : (
         <form className="bank-action-form" onSubmit={submit}>
           <div className="bank-action-intro">
@@ -404,11 +569,9 @@ export function ActionSheet({
               <Icon size={24} strokeWidth={1.6} />
             </span>
             <p>
-              {kind === "transfer"
-                ? "Move money between your accounts, pay a card or loan, or draw on a credit line."
-                : kind === "deposit"
-                  ? "Endorse the back: For mobile deposit only at Bravera Bank."
-                  : "Pay a Bravera card, loan, mortgage, or utility bill."}
+              {kind === "deposit"
+                ? "Endorse the back: For mobile deposit only at Bravera Bank."
+                : "Pay a Bravera card, loan, mortgage, or utility bill."}
             </p>
           </div>
 
@@ -421,28 +584,14 @@ export function ActionSheet({
             onChange={(event) => {
               const next = event.target.value;
               setSource(next);
-              const nextSrc = accountMap[next];
-              if (kind === "transfer") {
-                if (nextSrc?.kind === "credit") {
-                  setDestination(
-                    next === "business-credit" ? "business" : "checking",
-                  );
-                } else if (destination === next) {
-                  setDestination(
-                    depositAccounts.find((a) => a.id !== next)?.id || "savings",
-                  );
-                }
-              }
               setError("");
             }}
           >
-            {(kind === "transfer" ? transferSources : depositAccounts).map(
-              (account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name} x{account.number}
-                </option>
-              ),
-            )}
+            {depositAccounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name} x{account.number}
+              </option>
+            ))}
           </select>
           <p className="bank-field-help">
             {money(sourceAvailable)}{" "}
@@ -454,29 +603,6 @@ export function ActionSheet({
               ? ` • After: ${money(sourceAvailable + parsedAmount)}`
               : ""}
           </p>
-
-          {kind === "transfer" && (
-            <>
-              <label htmlFor="bank-destination">To</label>
-              <select
-                id="bank-destination"
-                value={destination}
-                onChange={(event) => {
-                  setDestination(event.target.value);
-                  setError("");
-                }}
-              >
-                {transferDestinations.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name} x{account.number}
-                    {account.kind === "credit" || account.kind === "loan"
-                      ? ` (${money(balance(account.id))} bal)`
-                      : ""}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
 
           {kind === "pay" && (
             <>
@@ -609,23 +735,6 @@ export function ActionSheet({
             </p>
           )}
 
-          {kind === "transfer" && (
-            <>
-              <label htmlFor="bank-frequency">Frequency</label>
-              <select
-                id="bank-frequency"
-                value={frequency}
-                onChange={(event) =>
-                  setFrequency(event.target.value as "One-time" | "Monthly")
-                }
-              >
-                <option value="One-time">One-time (Today)</option>
-                <option value="Monthly">Monthly recurring</option>
-                <option value="Weekly">Weekly recurring</option>
-              </select>
-            </>
-          )}
-
           {kind !== "deposit" && (
             <>
               <label htmlFor="bank-memo">Memo (optional)</label>
@@ -698,25 +807,15 @@ export function ActionSheet({
             {submitting ? (
               <>
                 <Loader2 size={17} className="bank-spin" />
-                {kind === "transfer"
-                  ? "Authorizing transfer\u2026"
-                  : kind === "deposit"
-                    ? "Verifying check\u2026"
-                    : "Submitting payment\u2026"}
+                {kind === "deposit" ? "Verifying check…" : "Submitting payment…"}
               </>
-            ) : kind === "transfer" ? (
-              sourceAcc?.kind === "credit" ? (
-                "Submit draw"
-              ) : (
-                "Submit transfer"
-              )
             ) : kind === "deposit" ? (
               "Submit deposit"
             ) : (
               "Submit payment"
             )}
           </button>
-          {(kind === "transfer" || kind === "pay") && onOpenZelle && (
+          {kind === "pay" && onOpenZelle && (
             <button
               type="button"
               className="bank-secondary-button"

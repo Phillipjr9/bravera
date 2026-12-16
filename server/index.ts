@@ -11,18 +11,21 @@ import {
   DEFAULT_USER_ID,
   STAFF_COOKIE,
   STAFF_EMAIL_COOKIE,
+  addCustomerMessage,
   createSession,
   createUser,
   destroySession,
   findUserByLogin,
   getLedger,
   isValidPin,
+  listCustomerMessages,
   publicUser,
   resetLedger,
   sessionFromToken,
   setLedger,
   setSessionPinVerified,
   setUserPassword,
+  setUserPin,
   userFromToken,
   userHasPin,
   verifyPassword,
@@ -40,6 +43,8 @@ app.disable("x-powered-by");
 app.use(
   cors({
     origin: [
+      "http://localhost:3001",
+      "http://127.0.0.1:3001",
       "http://localhost:5173",
       "http://127.0.0.1:5173",
       "http://localhost:3000",
@@ -317,6 +322,48 @@ app.post("/api/auth/pin", async (req, res) => {
   if (!validPin) return res.status(401).json({ error: "That PIN is incorrect or has not been assigned." });
   setSessionPinVerified(req.cookies?.[SESSION_COOKIE], true);
   return res.json({ ok: true, pinVerified: true, user: publicUser(user) });
+});
+
+app.post("/api/auth/pin/change", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  const currentPin = String(req.body?.currentPin || "").trim();
+  const newPin = String(req.body?.newPin || "").trim();
+  if (!isValidPin(currentPin) || !isValidPin(newPin)) return res.status(400).json({ error: "Current and new PINs must each be exactly four digits." });
+  if (currentPin === newPin) return res.status(400).json({ error: "Choose a new PIN that differs from your current PIN." });
+  if (user.databaseBacked && staffSql) {
+    const tokenHash = staffTokenHash(String(req.cookies?.[SESSION_COOKIE] || ""));
+    const salt = randomBytes(16).toString("hex");
+    const hash = scryptSync(newPin, salt, 64).toString("hex");
+    const result = await staffSql.begin(async (tx) => {
+      const sessions = await tx`SELECT pin_attempts, pin_locked_until FROM sessions WHERE token = ${tokenHash} AND user_id = ${user.userId} AND expires_at > now() FOR UPDATE`;
+      if (!sessions.length) return "session_missing" as const;
+      const session = sessions[0];
+      if (session.pin_locked_until && new Date(String(session.pin_locked_until)).getTime() > Date.now()) return "locked" as const;
+      const rows = await tx`SELECT pin_hash, pin_salt FROM users WHERE user_id = ${user.userId} LIMIT 1`;
+      const record = rows[0];
+      if (!record?.pin_hash || !record?.pin_salt) return "unassigned" as const;
+      const actual = Buffer.from(scryptSync(currentPin, String(record.pin_salt), 64).toString("hex"), "hex");
+      const expected = Buffer.from(String(record.pin_hash), "hex");
+      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        const attempts = Number(session.pin_attempts || 0) + 1;
+        const lockUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+        await tx`UPDATE sessions SET pin_verified = ${lockUntil ? false : Boolean(session.pin_verified)}, pin_attempts = ${lockUntil ? 0 : attempts}, pin_locked_until = ${lockUntil} WHERE token = ${tokenHash}`;
+        return lockUntil ? "locked" as const : "invalid" as const;
+      }
+      await tx`UPDATE users SET pin_hash = ${hash}, pin_salt = ${salt}, updated_at = now() WHERE user_id = ${user.userId}`;
+      await tx`UPDATE sessions SET pin_verified = false, pin_attempts = 0, pin_locked_until = NULL WHERE user_id = ${user.userId}`;
+      return "changed" as const;
+    });
+    if (result === "locked") return res.status(429).json({ error: "Too many incorrect PIN attempts. Try again in 15 minutes." });
+    if (result === "unassigned") return res.status(400).json({ error: "A PIN has not been assigned to this account." });
+    if (result !== "changed") return res.status(401).json({ error: "Your current PIN is incorrect or the session has ended." });
+    return res.json({ ok: true, pinVerified: false });
+  }
+  if (!verifyPin(user, currentPin)) return res.status(401).json({ error: "Your current PIN is incorrect." });
+  const result = setUserPin(user.userId, newPin);
+  if ("error" in result) return res.status(400).json({ error: result.error });
+  return res.json({ ok: true, pinVerified: false });
 });
 
 app.post("/api/auth/lock", async (req, res) => {
@@ -1099,7 +1146,7 @@ app.post("/api/staff/users/:userId/messages", async (req, res) => {
 app.get("/api/customer/messages", async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
-  if (!staffSql) return res.status(503).json({ error: "Messaging is unavailable." });
+  if (!staffSql) return res.json({ messages: listCustomerMessages(user.userId) });
   const customers = await staffSql`SELECT is_restricted FROM users WHERE user_id = ${user.userId} LIMIT 1`;
   if (!customers.length) return res.status(404).json({ error: "Customer record not found." });
   if (customers[0].is_restricted) return res.status(403).json({ error: "Customer access is restricted." });
@@ -1110,16 +1157,19 @@ app.get("/api/customer/messages", async (req, res) => {
 app.post("/api/customer/messages", async (req, res) => {
   const user = await requireUser(req, res);
   if (!user) return;
-  if (!staffSql) return res.status(503).json({ error: "Messaging is unavailable." });
   const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
   if (!body || body.length > 4000) return res.status(400).json({ error: "Enter a message up to 4000 characters." });
+  if (!staffSql) {
+    const message = addCustomerMessage(user.userId, body);
+    return res.status(201).json({ id: message.id });
+  }
   const customers = await staffSql`SELECT is_restricted FROM users WHERE user_id = ${user.userId} LIMIT 1`;
   if (!customers.length) return res.status(404).json({ error: "Customer record not found." });
   if (customers[0].is_restricted) return res.status(403).json({ error: "Customer access is restricted." });
   const staffRows = await staffSql`SELECT id FROM staff_members WHERE id = (SELECT created_by_staff_id FROM users WHERE user_id = ${user.userId})`;
-  if (!staffRows.length) return res.status(409).json({ error: "A staff conversation is not assigned to this customer." });
   const id = randomUUID();
-  await staffSql`INSERT INTO customer_staff_messages (id, user_id, staff_id, staff_name, sender, body) VALUES (${id}, ${user.userId}, ${String(staffRows[0].id)}, 'Customer', 'customer', ${body})`;
+  const assignedStaffId = staffRows.length ? String(staffRows[0].id) : null;
+  await staffSql`INSERT INTO customer_staff_messages (id, user_id, staff_id, staff_name, sender, body) VALUES (${id}, ${user.userId}, ${assignedStaffId}, 'Customer', 'customer', ${body})`;
   return res.status(201).json({ id });
 });
 

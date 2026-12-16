@@ -9,10 +9,10 @@ npm install
 npm run dev:all
 ```
 
-- App: [http://localhost:5173](http://localhost:5173)
-- API: [http://127.0.0.1:3001/api/health](http://127.0.0.1:3001/api/health)
+- App preview: [http://localhost:3001](http://localhost:3001)
+- API health: [http://127.0.0.1:3002/api/health](http://127.0.0.1:3002/api/health)
 
-Vite proxies `/api` to the API so the browser can stay on port 5173.
+Vite proxies `/api` to the API so the browser can stay on port 3001.
 
 Separate processes:
 
@@ -33,7 +33,7 @@ Sign-in, signup, transfers, deposits, and bill pay are stored in `server/data/ba
 - **Blank page / port in use:** stop other Vite processes, then rerun `npm run dev:all`.
 - **Login fails:** confirm the API is up at `/api/health`, then use the credentials above.
 - **Transfers not persisted after refresh:** the API must be running so `/api/operations` can save the ledger.
-- **Playwright:** `npx playwright test` starts Vite on `127.0.0.1:5173`.
+- **Playwright:** `npx playwright test` starts Vite on `127.0.0.1:3001` and the API on `127.0.0.1:3002`.
 
 ### Staff console
 

@@ -6,10 +6,12 @@ export function PasscodeGate({
   onUnlock,
   onVerify,
   hasPin = true,
+  notice = "",
 }: {
   onUnlock: () => void;
   onVerify: (pin: string) => Promise<boolean>;
   hasPin?: boolean;
+  notice?: string;
 }) {
   const [digits, setDigits] = useState("");
   const [error, setError] = useState("");
@@ -91,11 +93,13 @@ export function PasscodeGate({
         {(hasPin || error) && <p className="bank-passcode-help" role="status">
           {error
             ? error
-            : hint
-              ? "Contact the bank or a Full Administrator to reset your PIN. Your PIN is never shown here."
-              : busy
-                ? "Verifying PIN…"
-                : "Enter the 4-digit PIN assigned by your bank."}
+            : notice && !hint
+              ? notice
+              : hint
+                ? "Contact the bank or a Full Administrator to reset your PIN. Your PIN is never shown here."
+                : busy
+                  ? "Verifying PIN…"
+                  : "Enter the 4-digit PIN assigned by your bank."}
         </p>}
         <div className="bank-keypad">
           {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
