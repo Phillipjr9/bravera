@@ -3893,8 +3893,6 @@ input[type="range"] {
 .bank-card-management-travel-icon { display: block; width: 28px; height: 28px; flex: 0 0 28px; object-fit: contain; }
 .bank-card-heading-actions .bank-icon-button { color: #101418; }
 .bank-card-heading-actions .bank-icon-button:hover { background: #f0f1f4; }
-.bank-history-view-all { border: 0; background: transparent; color: #8a5b00; font: inherit; font-size: 14px; font-weight: 600; padding: 8px 4px; cursor: pointer; }
-.bank-history-view-all:hover { text-decoration: underline; }
 .bank-card-subtitle { font-size: 15px; font-weight: 600; color: #101418; margin-bottom: 8px; }
 .bank-native .bank-card-title { font-size: 16px; font-weight: 600; color: #101418; margin: 18px 0 10px; }
 .bank-native .bank-card-body { font-size: 14px; line-height: 1.5; color: #2b2f33; margin-bottom: 22px; }

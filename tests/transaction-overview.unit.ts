@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selectDashboardOverviewTransactions } from "../src/utils/transactionOverview.js";
+import { selectCustomerHistoryRows, selectDashboardOverviewTransactions } from "../src/utils/transactionOverview.js";
+
+test("full transaction history includes every account while account history stays scoped", () => {
+  const rows = [
+    { id: "checking-row", accountId: "checking" },
+    { id: "savings-row", accountId: "savings" },
+    { id: "card-row", accountId: "card" },
+  ];
+
+  assert.deepEqual(selectCustomerHistoryRows(rows, "checking", true), rows);
+  assert.deepEqual(selectCustomerHistoryRows(rows, "checking", false), [rows[0]]);
+});
 
 test("home overview shows newest activity across all customer accounts", () => {
   const rows = [

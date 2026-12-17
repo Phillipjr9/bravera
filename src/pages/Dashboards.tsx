@@ -138,7 +138,7 @@ import {
 import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiReorderCustomerCard, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
 import { accountBalanceWithAdjustment } from "../utils/accountBalance";
-import { selectDashboardOverviewTransactions } from "../utils/transactionOverview";
+import { selectCustomerHistoryRows, selectDashboardOverviewTransactions } from "../utils/transactionOverview";
 import {
   toCustomerFacingTransaction,
   withoutSimulatedHistoryTransactions,
@@ -1805,8 +1805,8 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
         (activityFilter === "credits" ? item.amount > 0 : item.amount < 0))
     );
   };
-  const history = transactions
-    .filter((item) => item.accountId === account.id && matching(item))
+  const history = selectCustomerHistoryRows(transactions, account.id, view === "transactions")
+    .filter(matching)
     .sort((a, b) => b.date.localeCompare(a.date));
   const grouped = history.reduce<Record<string, Transaction[]>>(
     (groups, item) => {
@@ -2322,7 +2322,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                     <div className="bank-card-heading">
                       <h2>Transactions</h2>
                       <div className="bank-card-heading-actions">
-                        <button type="button" className="bank-history-view-all" onClick={() => go("transactions", { account: activeAccount })}>View all</button>
                         <button type="button" className="bank-icon-button" aria-label="Search transactions" onClick={() => go("transactions", { account: activeAccount, search: "true" })}>
                           <Search size={20} />
                         </button>

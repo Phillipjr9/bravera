@@ -1,5 +1,13 @@
 export type OverviewTransaction = { accountId: string; date: string };
 
+export function selectCustomerHistoryRows<T extends { accountId: string }>(
+  transactions: readonly T[],
+  selectedAccountId: string,
+  showAllAccounts: boolean,
+): T[] {
+  return transactions.filter((transaction) => showAllAccounts || transaction.accountId === selectedAccountId);
+}
+
 /** Most recent activity across every account currently shown to the customer. */
 export function selectDashboardOverviewTransactions<T extends OverviewTransaction>(
   transactions: readonly T[],
