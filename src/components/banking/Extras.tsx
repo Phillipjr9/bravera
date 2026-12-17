@@ -174,7 +174,7 @@ export function GivingSavingsSheet({
   onNotify: (m: string) => void;
 }) {
   const [tab, setTab] = useState<"savings" | "giving" | "roundups">("savings");
-  const [newGoal, setNewGoal] = useState({ name: "", target: "500", accountId: "savings", roundUp: true, split: 50 });
+  const [newGoal, setNewGoal] = useState({ name: "", target: "500", accountId: "money-mk", roundUp: true, split: 50 });
   const [charityId, setCharityId] = useState(CHARITIES[0].id);
   const [amount, setAmount] = useState("25");
   const [recurring, setRecurring] = useState(false);
@@ -216,7 +216,7 @@ export function GivingSavingsSheet({
       charityName: charity.name,
       charityEin: charity.ein,
       amount: amt,
-      accountId: sourceAccounts[0]?.id ?? "checking",
+      accountId: sourceAccounts[0]?.id ?? "daily",
       anonymous,
       recurring,
     });
@@ -835,7 +835,7 @@ export function StopPaymentsSheet({
   onCancel: (id: string) => void;
   onNotify: (m: string) => void;
 }) {
-  const [form, setForm] = useState({ checkNumber: "", payee: "", amount: "", accountId: "checking", reason: "" });
+  const [form, setForm] = useState({ checkNumber: "", payee: "", amount: "", accountId: "daily", reason: "" });
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
 
@@ -851,7 +851,7 @@ export function StopPaymentsSheet({
       accountId: form.accountId, reason: form.reason.trim() || undefined,
     });
     onNotify(`Stop payment placed on check ${form.checkNumber}. ${money(STOP_PAYMENT_FEE)} fee applies.`);
-    setForm({ checkNumber: "", payee: "", amount: "", accountId: "checking", reason: "" });
+    setForm({ checkNumber: "", payee: "", amount: "", accountId: "daily", reason: "" });
     setConfirming(false);
   };
 
@@ -1187,41 +1187,36 @@ export function NotificationCenter({
 /* ================================================================== */
 
 export function ScheduledSheet({
-  items, balance, onCancel, onRunNow, onOpenTransfer,
+  items, balance, onCancel,
 }: {
   items: ScheduledItem[];
   balance: (id: string) => number;
   onCancel: (id: string) => void;
-  onRunNow: (item: ScheduledItem) => void;
-  onOpenTransfer: () => void;
 }) {
   const upcoming = [...items].sort((a, b) => nextOccurrence(a.frequency, a.startDate).localeCompare(nextOccurrence(b.frequency, b.startDate)));
   return (
     <div className="bank-scheduled">
-      <p className="bank-form-intro">Recurring transfers and payments are saved as scheduled instructions. Run an occurrence now or cancel the series; automatic date-based execution is not connected.</p>
+      <p className="bank-form-intro">Automatic recurring execution is paused. Existing instructions will not run; cancel any instruction you no longer want.</p>
       {!upcoming.length && (
         <div className="bank-empty-state">
           <CalendarClock size={30} />
           <h2>Nothing scheduled</h2>
-          <p>Create a transfer or payment and choose a recurring frequency to see it here.</p>
-          <button type="button" className="bank-secondary-button" onClick={onOpenTransfer}><Repeat2 size={15} /> Set up a transfer</button>
+          <p>Recurring transfers are temporarily unavailable.</p>
         </div>
       )}
       {upcoming.map((s) => {
         const src = ACCOUNT_BY_ID[s.sourceId];
         const dest = s.destinationId ? ACCOUNT_BY_ID[s.destinationId] : undefined;
-        const next = nextOccurrence(s.frequency, s.startDate);
         return (
           <article className="bank-sched-item" key={s.id}>
             <div className="bank-sched-top">
               <strong>{money(s.amount)} <span>{s.kind === "transfer" && dest ? `to ${dest.name} x${dest.number}` : `to ${s.payee}`}</span></strong>
-              <span className="bank-pending-pill">{s.frequency}</span>
+              <span className="bank-pending-pill">Paused · {s.frequency}</span>
             </div>
-            <p className="bank-sched-meta">From {src?.name} x{src?.number} • Next: {dateLabel(next, "full")}</p>
+            <p className="bank-sched-meta">From {src?.name} x{src?.number} • Execution paused</p>
             <p className="bank-sched-available">{money(balance(s.sourceId))} available in {src?.name}</p>
             {s.memo && <p className="bank-sched-memo">Memo: {s.memo}</p>}
             <div className="bank-chip-row">
-              <button type="button" className="bank-chip" onClick={() => onRunNow(s)}><Repeat2 size={13} /> Run now</button>
               <button type="button" className="bank-zelle-cancel-btn" onClick={() => onCancel(s.id)}><Trash2 size={13} /> Cancel series</button>
             </div>
             <small className="bank-ref-code">Ref #{s.reference}</small>
@@ -1487,7 +1482,7 @@ function PayPaymentForm({
   onSubmit: (p: Omit<ScheduledPayment, "id" | "status">) => void;
 }) {
   const [payeeId, setPayeeId] = useState(initialPayeeId ?? payees[0]?.id ?? "");
-  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "checking");
+  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "daily");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
   const [frequency, setFrequency] = useState<ScheduledPayment["frequency"]>("One-time");
@@ -1743,20 +1738,33 @@ export function BillPaySheet({
 /* ================================================================== */
 
 function makeDocs(accounts: Account[], transactions: Transaction[]): StatementDoc[] {
-  const periods = ["2024-11", "2024-10", "2024-02"];
+  const today = new Date().toISOString().slice(0, 10);
+  const eligibleAccountIds = new Set(accounts
+    .filter((account) => account.kind === "deposit" || account.kind === "wealth")
+    .map((account) => account.id));
+  const periods = [...new Set(transactions
+    .filter((transaction) => eligibleAccountIds.has(transaction.accountId)
+      && /^\d{4}-\d{2}-\d{2}$/.test(transaction.date)
+      && transaction.date <= today)
+    .map((transaction) => transaction.date.slice(0, 7)))]
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, 3)
+    .sort();
   const docs: StatementDoc[] = [];
   for (const a of accounts.filter((x) => x.kind === "deposit" || x.kind === "wealth")) {
     for (const period of periods) {
       const opening = Math.max(0, Math.round((a.balance * 0.94) * 100) / 100);
       const built = buildStatementLines(a.id, period, transactions, opening);
       if (!built.lines.length) continue;
+      const [year, month] = period.split("-").map(Number);
+      const periodEnd = `${period}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0")}`;
       docs.push({
         id: `st-${a.id}-${period}`,
         accountId: a.id,
         kind: "statement",
         label: `${a.name} — statement`,
         period,
-        postedAt: `${period}-28`,
+        postedAt: periodEnd <= today ? periodEnd : today,
         openingBalance: opening,
         closingBalance: built.closingBalance,
         lines: built.lines,
@@ -1764,14 +1772,17 @@ function makeDocs(accounts: Account[], transactions: Transaction[]): StatementDo
     }
   }
   // Notices
-  docs.push({ id: "nt-1", accountId: "checking", kind: "notice", label: " overdraft coverage election", period: "2024-11", postedAt: "2024-11-25", openingBalance: 0, closingBalance: 0, lines: [] });
-  docs.push({ id: "nt-2", accountId: "savings", kind: "notice", label: " Reg D withdrawal notice", period: "2024-11", postedAt: "2024-11-24", openingBalance: 0, closingBalance: 0, lines: [] });
+  const previousDate = new Date(`${today}T00:00:00.000Z`);
+  previousDate.setUTCDate(previousDate.getUTCDate() - 1);
+  const previousDay = previousDate.toISOString().slice(0, 10);
+  docs.push({ id: "nt-1", accountId: "daily", kind: "notice", label: "Overdraft coverage election", period: today.slice(0, 7), postedAt: today, openingBalance: 0, closingBalance: 0, lines: [] });
+  docs.push({ id: "nt-2", accountId: "money-mk", kind: "notice", label: "Reg D withdrawal notice", period: previousDay.slice(0, 7), postedAt: previousDay, openingBalance: 0, closingBalance: 0, lines: [] });
   return docs;
 }
 
 export function EstatementsSheet({
   enrollment, accounts, transactions, taxDocs, holder,
-  onEnroll, onToggleAccount, onNotify,
+  onEnroll, onNotify,
 }: {
   enrollment: EstatementEnrollment;
   accounts: Account[];
@@ -1779,12 +1790,16 @@ export function EstatementsSheet({
   taxDocs: TaxDoc[];
   holder: string;
   onEnroll: (next: EstatementEnrollment) => void;
-  onToggleAccount: (accountId: string) => void;
   onNotify: (m: string) => void;
 }) {
-  const [tab, setTab] = useState<"vault" | "enroll">(enrollment.enrolled ? "vault" : "enroll");
+  const savedAccountIds = enrollment.accountIds ?? [];
+  const isEnrolled = Boolean(enrollment.enrolled && savedAccountIds.length);
+  const [tab, setTab] = useState<"vault" | "enroll">(isEnrolled ? "vault" : "enroll");
   const [kind, setKind] = useState<"statement" | "notice" | "tax">("statement");
   const [openDoc, setOpenDoc] = useState<string | null>(null);
+  const [deliveryEmail, setDeliveryEmail] = useState(enrollment.email ?? "");
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>(savedAccountIds);
+  const [enrollmentError, setEnrollmentError] = useState("");
   const docs = useMemo(() => makeDocs(accounts, transactions), [accounts, transactions]);
   const eligible = accounts.filter((a) => a.kind === "deposit" || a.kind === "wealth");
 
@@ -1799,7 +1814,7 @@ export function EstatementsSheet({
     link.href = url;
     link.download = `bravera-statement-${a.id}-${d.period}.txt`;
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
     onNotify(`Statement for ${a.name} (${d.period}) downloaded.`);
   };
 
@@ -1815,7 +1830,7 @@ export function EstatementsSheet({
     link.href = url;
     link.download = `bravera-sample-${t.form}-${t.year}-${t.accountId}.txt`;
     link.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
     onNotify(`Sample ${t.form} downloaded.`);
   };
 
@@ -1831,7 +1846,7 @@ export function EstatementsSheet({
         ))}
       </div>
 
-      {tab === "vault" && !enrollment.enrolled && (
+      {tab === "vault" && !isEnrolled && (
         <div className="bank-callout bank-callout-warn">
           <ShieldAlert size={16} />
           <div>
@@ -1871,13 +1886,13 @@ export function EstatementsSheet({
 
           {kind !== "tax" && (
             <>
-              {!shown.filter((d) => enrollment.accountIds.includes(d.accountId)).length && (
+              {!shown.filter((d) => savedAccountIds.includes(d.accountId)).length && (
                 <p className="bank-no-similar">
-                  {enrollment.enrolled ? "No documents for your enrolled accounts yet." : "Enroll an account to see its documents."}
+                  {isEnrolled ? "No documents for your enrolled accounts yet." : "Enroll an account to see its documents."}
                 </p>
               )}
               {shown
-                .filter((d) => enrollment.accountIds.includes(d.accountId))
+                .filter((d) => savedAccountIds.includes(d.accountId))
                 .map((d) => {
                   const open = openDoc === d.id;
                   return (
@@ -1940,11 +1955,17 @@ export function EstatementsSheet({
             className="bank-control-group"
             onSubmit={(e) => {
               e.preventDefault();
+              const accountIds = eligible.filter((a) => selectedAccountIds.includes(a.id)).map((a) => a.id);
+              if (!accountIds.length) {
+                setEnrollmentError("Select at least one account to enroll in eStatements.");
+                return;
+              }
+              setEnrollmentError("");
               onEnroll({
                 enrolled: true,
-                enrolledAt: new Date().toISOString().slice(0, 10),
-                accountIds: enrollment.accountIds,
-                email: enrollment.email,
+                enrolledAt: enrollment.enrolledAt || new Date().toISOString().slice(0, 10),
+                accountIds,
+                email: deliveryEmail.trim(),
               });
               onNotify("eStatements enrollment saved. Statements will be emailed to you.");
             }}
@@ -1952,31 +1973,38 @@ export function EstatementsSheet({
             <h3><Mail size={16} /> Enrollment</h3>
             <label htmlFor="es-email">Delivery email</label>
             <input
-              id="es-email" type="email" value={enrollment.email}
-              onChange={(e) => onEnroll({ ...enrollment, email: e.target.value })}
+              id="es-email" type="email" value={deliveryEmail} required
+              onChange={(e) => { setDeliveryEmail(e.target.value); setEnrollmentError(""); }}
             />
             <label>Accounts to enroll</label>
+            {!eligible.length && <p className="bank-no-similar">No eligible accounts are available for eStatements.</p>}
             {eligible.map((a) => {
-              const on = enrollment.accountIds.includes(a.id);
+              const on = selectedAccountIds.includes(a.id);
               return (
                 <button
                   key={a.id} type="button" role="switch" aria-checked={on}
                   className="bank-switch-row bank-control-row"
-                  onClick={() => onToggleAccount(a.id)}
+                  onClick={() => {
+                    setEnrollmentError("");
+                    setSelectedAccountIds((current) => current.includes(a.id)
+                      ? current.filter((id) => id !== a.id)
+                      : [...current, a.id]);
+                  }}
                 >
                   <span className="bank-control-text"><span><strong>{a.name} x{a.number}</strong></span></span>
                   <span className={`bank-switch-pill ${on ? "is-on" : ""}`}><span /></span>
                 </button>
               );
             })}
-            <button type="submit" className="bank-primary-button">
-              {enrollment.enrolled ? "Save enrollment" : "Agree to terms and enroll"}
+            {enrollmentError && <p className="bank-settings-error" role="alert">{enrollmentError}</p>}
+            <button type="submit" className="bank-primary-button" disabled={!eligible.length}>
+              {isEnrolled ? "Save enrollment" : "Agree to terms and enroll"}
             </button>
             <p className="bank-field-help">
               You can receive both eStatements and paper statements by contacting us at 877-483-6811.
             </p>
           </form>
-          {enrollment.enrolled && (
+          {isEnrolled && (
             <div className="bank-callout bank-callout-ok">
               <CheckCircle2 size={16} />
               <div>
@@ -2126,7 +2154,7 @@ export function WireSheet({
   const [tab, setTab] = useState<"send" | "beneficiaries" | "history">(initialTab ?? "send");
   const [adding, setAdding] = useState(false);
   const [beneId, setBeneId] = useState(beneficiaries[0]?.id ?? "");
-  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "checking");
+  const [sourceAccountId, setSourceAccountId] = useState(sourceAccounts[0]?.id ?? "daily");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [error, setError] = useState("");

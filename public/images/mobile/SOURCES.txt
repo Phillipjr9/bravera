@@ -13,3 +13,13 @@ Trimmed sidebar logo: /images/fi-assets/american-bank-center/american-bank-cente
 
 Sample profile photo: https://images.unsplash.com/photo-1500648767791-00dcc994a43e
 The photo represents a fictional customer profile, not an actual Bravera customer.
+
+Manage-card service icons, including Apple Pay, are crops from the uploaded
+reference screenshot at /design/961cd316-4855-4991-a300-bba1ac9e465a.jpeg.
+
+Card-management shortcut icons are crops from the uploaded home screenshot at
+/design/8ca8c670-f1ac-4443-b871-f9958130e814.jpeg.
+
+Transaction merchant logos and the fallback tag icon
+(/images/mobile/transaction-icons/tag.png) are crops from the uploaded
+transaction screenshot at /design/6a99c9ad-ba1c-4769-bc6c-707df02efc3b.jpeg.

@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.VERCEL ? path.join(tmpdir(), "bravera-demo-data") : path.join(__dirname, "data");
 const STORE_PATH = path.join(DATA_DIR, "bank-store.json");
 
-export const DEFAULT_USER_ID = "michael.anderson";
+export const DEFAULT_USER_ID = "justine.carrillo";
 export const DEFAULT_PASSWORD = "bravera2024";
 export const DEFAULT_PIN = "1234";
 export const SESSION_COOKIE = "bravera_session";
@@ -31,6 +31,8 @@ export type BankUser = {
   last: string;
   email: string;
   memberSince: string;
+  phone?: string;
+  address?: string;
 };
 
 export type SessionRecord = {
@@ -53,6 +55,7 @@ export type Transaction = {
   reference?: string;
   cancellableZelle?: boolean;
   zelleRecipient?: string;
+  metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown; originalLogoId?: unknown; [key: string]: unknown } | null;
 };
 
 export type Ledger = {
@@ -60,10 +63,19 @@ export type Ledger = {
   transactions: Transaction[];
 };
 
+export type StoredCustomerMessage = {
+  id: string;
+  sender: "customer" | "staff";
+  staffName: string;
+  body: string;
+  createdAt: string;
+};
+
 type StoreFile = {
   users: BankUser[];
   sessions: SessionRecord[];
   ledgers: Record<string, Ledger>;
+  messages: Record<string, StoredCustomerMessage[]>;
 };
 
 const EMPTY_LEDGER: Ledger = { adjustments: {}, transactions: [] };
@@ -109,22 +121,26 @@ function seedStore(): StoreFile {
   return {
     users: [
       {
-        id: "user-michael",
+        id: "user-justine",
         userId: DEFAULT_USER_ID,
         ...password,
         ...pin,
-        first: "Michael",
-        last: "Anderson",
-        email: "michael.anderson@example.com",
+        first: "Justine",
+        last: "Carrillo",
+        email: "zjxiera10@example.com",
         memberSince: "2019",
+        phone: "",
+        address: "",
       },
     ],
     sessions: [],
     ledgers: { [DEFAULT_USER_ID]: { adjustments: {}, transactions: [] } },
+    messages: {},
   };
 }
 
 function migrateStore(store: StoreFile): StoreFile {
+  if (!store.messages || typeof store.messages !== "object") store.messages = {};
   for (const user of store.users) {
     if (user.userId === DEFAULT_USER_ID && !userHasPin(user)) {
       Object.assign(user, createPinRecord(DEFAULT_PIN));
@@ -158,7 +174,7 @@ function persist() {
 
 persist();
 
-export function publicUser(user: BankUser) {
+export function publicUser(user: BankUser, includeContact = true) {
   return {
     first: user.first,
     last: user.last,
@@ -166,6 +182,7 @@ export function publicUser(user: BankUser) {
     memberSince: user.memberSince,
     userId: user.userId,
     hasPin: userHasPin(user),
+    ...(includeContact ? { phone: user.phone || "", address: user.address || "" } : {}),
   };
 }
 
@@ -205,6 +222,8 @@ export function createUser(input: {
   first: string;
   last: string;
   email: string;
+  phone?: string;
+  address?: string;
 }) {
   const existing = findUserByLogin(input.userId) || findUserByLogin(input.email);
   if (existing) return { error: "That user ID or email is already in use." as const };
@@ -217,6 +236,8 @@ export function createUser(input: {
     last: input.last.trim(),
     email: input.email.trim().toLowerCase(),
     memberSince: new Date().getFullYear().toString(),
+    phone: input.phone?.trim() || "",
+    address: input.address?.trim() || "",
   };
   cache.users.push(user);
   cache.ledgers[user.userId] = { adjustments: {}, transactions: [] };
@@ -224,14 +245,41 @@ export function createUser(input: {
   return { user };
 }
 
-export function deleteUser(userId: string) {
-  const user = cache.users.find((item) => item.userId === userId);
-  if (!user) return false;
-  cache.users = cache.users.filter((item) => item.userId !== userId);
-  cache.sessions = cache.sessions.filter((session) => session.userId !== userId);
-  delete cache.ledgers[userId];
+export function setUserContactDetails(userId: string, input: { phone: string; address: string; email: string }) {
+  const user = findUserByLogin(userId);
+  if (!user) return { error: "Customer not found." as const };
+  if (cache.users.some((candidate) => candidate.userId !== user.userId && candidate.email.toLowerCase() === input.email.toLowerCase())) return { error: "That email address is already in use." as const };
+  user.phone = input.phone;
+  user.address = input.address;
+  user.email = input.email;
   persist();
-  return true;
+  return { user };
+}
+
+export function deleteUser(userId: string) {
+  const normalizedUserId = userId.trim().toLowerCase();
+  const matches = (value: string) => value.trim().toLowerCase() === normalizedUserId;
+  const userCount = cache.users.length;
+  const sessionCount = cache.sessions.length;
+  cache.users = cache.users.filter((item) => !matches(item.userId));
+  cache.sessions = cache.sessions.filter((session) => !matches(session.userId));
+  let changed = cache.users.length !== userCount || cache.sessions.length !== sessionCount;
+  // Also remove orphaned mirrors left by older deletion implementations. They
+  // must not survive merely because the local user row is already absent.
+  for (const key of Object.keys(cache.ledgers)) {
+    if (matches(key)) {
+      delete cache.ledgers[key];
+      changed = true;
+    }
+  }
+  for (const key of Object.keys(cache.messages)) {
+    if (matches(key)) {
+      delete cache.messages[key];
+      changed = true;
+    }
+  }
+  if (changed) persist();
+  return changed;
 }
 
 export function createSession(userId: string) {
@@ -300,14 +348,30 @@ export function resetLedger(userId: string) {
   return cache.ledgers[userId];
 }
 
+export function listCustomerMessages(userId: string) {
+  return cache.messages[userId] ?? [];
+}
+
+export function addCustomerMessage(userId: string, body: string) {
+  const message: StoredCustomerMessage = {
+    id: `msg-${randomBytes(12).toString("hex")}`,
+    sender: "customer",
+    staffName: "Customer",
+    body,
+    createdAt: new Date().toISOString(),
+  };
+  cache.messages[userId] = [...(cache.messages[userId] ?? []), message].slice(-500);
+  persist();
+  return message;
+}
+
 export function setUserPassword(userId: string, password: string) {
   if (password.length < 8) return { error: "Password must be at least 8 characters." as const };
   const user = findUserByLogin(userId);
   if (!user) return { error: "Customer not found." as const };
+  // The fallback store keeps one live session per user; preserve the caller's
+  // PIN-verified state, matching the database-backed password-change path.
   Object.assign(user, createPasswordRecord(password));
-  for (const session of cache.sessions) {
-    if (session.userId === user.userId) session.pinVerified = false;
-  }
   persist();
   return { user };
 }

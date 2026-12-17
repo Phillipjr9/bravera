@@ -2,1419 +2,931 @@ import { test, expect, type Page } from "@playwright/test";
 
 const open = "/#/dashboards/checking";
 
-const UNLOCKED_SESSION = {
+const JUSTINE_SESSION = {
   signedIn: true,
   pinVerified: true,
   hasPin: true,
   user: {
-    first: "Michael",
-    last: "Anderson",
-    email: "michael.anderson@example.com",
+    first: "Justine",
+    last: "Carrillo",
+    email: "zjxiera10@example.com",
     memberSince: "2019",
-    userId: "michael.anderson",
+    userId: "justine.carrillo",
   },
 };
 
-const SKIP_UNLOCKED_SESSION =
-  /login page|password visibility|signup validates|auth pages|marketing header|staff console shows portfolio KPIs|role gating blocks destructive actions|AML monitoring|admin case notes|full administrator can assign/i;
+const AUTHORITATIVE_TRANSACTION = {
+  id: "authoritative-sezzle",
+  accountId: "daily",
+  name: "Sezzle",
+  amount: -11.54,
+  date: new Date().toISOString().slice(0, 10),
+  description: "Authoritative UI test transaction",
+  category: "Shopping",
+  status: "Posted" as const,
+  method: "Debit Card",
+  reference: "BRV-AUTHORITATIVE-SEZZLE",
+};
 
-async function seedUnlockedSession(page: Page) {
+async function signInAsJustine(page: Page) {
   await page.addInitScript((session) => {
     window.localStorage.setItem("bravera-session", JSON.stringify(session));
-  }, UNLOCKED_SESSION);
-}
-
-async function signInAsDianaSmith(page: Page) {
-  await page.goto("/#/admin");
-  await page.getByLabel("Staff email").fill("dianasmith6525@gmail.com");
-  await page.getByLabel("Password").fill("Olami6525$");
-  await page.getByRole("button", { name: "Sign in securely" }).click();
-  await expect(page.getByText(/Diana Smith|Diana Smith Console/, { exact: false }).first()).toBeVisible();
-}
-
-test.beforeEach(async ({ page }, testInfo) => {
-  if (SKIP_UNLOCKED_SESSION.test(testInfo.title)) return;
-
-  await seedUnlockedSession(page);
+  }, JUSTINE_SESSION);
   await page.goto(open);
   await page.evaluate(async () => {
-    const loginResponse = await fetch("/api/auth/login", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        userId: "michael.anderson",
-        password: "bravera2024",
-      }),
-    });
-    if (!loginResponse.ok) {
-      throw new Error(`Login failed: ${loginResponse.status}`);
-    }
+    const post = async (url: string, body: Record<string, string>) => {
+      const response = await fetch(url, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(`${url} failed: ${response.status}`);
+    };
 
-    const pinResponse = await fetch("/api/auth/pin", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pin: "1234" }),
+    await post("/api/auth/login", {
+      userId: "justine.carrillo",
+      password: "bravera2024",
     });
-    if (!pinResponse.ok) {
-      throw new Error(`PIN verification failed: ${pinResponse.status}`);
-    }
+    await post("/api/auth/pin", { pin: "1234" });
+    await post("/api/ledger/reset", {});
   });
-  await page.reload();
-});
-
-for (const [type, account] of [
-  ["checking", "Checking"],
-  ["business", "Business Checking"],
-  ["savings", "Savings"],
-  ["loans", "Auto Loan"],
-  ["mortgages", "Home Mortgage"],
-  ["credit-cards", "Rewards Visa"],
-  ["private-banking", "Private Checking"],
-]) {
-  test(`${type} has the native mobile layout`, async ({ page }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(`/#/dashboards/${type}`);
-    await expect(
-      page.getByRole("heading", { name: "Hi, Michael" }),
-    ).toBeVisible();
-    await expect(
-      page.locator(".bank-account-carousel .bank-account-name").first(),
-    ).toHaveText(account);
-    await expect(
-      page.getByRole("button", { name: "Transfer", exact: true }),
-    ).toBeVisible();
-    await expect(page.locator("footer")).toHaveCount(0);
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-    ).toBeTruthy();
-    expect(errors).toEqual([]);
+  // UI fixtures must come from an explicit authoritative response, never from
+  // the dashboard's removed hardcoded-history fallback.
+  await page.route("**/api/ledger", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ledger: { adjustments: {}, transactions: [AUTHORITATIVE_TRANSACTION] } }),
+    });
   });
+  await page.goto(open);
+  await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+  await expect(page.locator(".demo-banner")).toHaveCount(0);
 }
 
-test("carousel and all-account navigation work", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Next account" }).click();
-  await expect
-    .poll(() =>
-      page
-        .locator(".bank-account-carousel")
-        .evaluate((node) => node.scrollLeft),
-    )
-    .toBeGreaterThan(300);
-  await page.getByRole("button", { name: "View all", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Accounts", exact: true }).first(),
-  ).toBeVisible();
-  await page
-    .getByRole("button", {
-      name: "View Business Checking transactions",
-      exact: true,
-    })
-    .click();
-  await expect(page).toHaveURL(/dashboards\/business\?view=transactions/);
-  await expect(
-    page.getByRole("heading", { name: "Transactions", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".bank-account-name")).toHaveText(
-    "Business Checking",
-  );
-});
+test.describe("Justine's mobile banking preview", () => {
+  test.describe.configure({ mode: "serial" });
 
-test("history groups, search and transaction filters work", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "See more" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Mon, Nov 25" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Need to call to dispute overage."),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Search transactions", exact: true })
-    .click();
-  await page
-    .getByRole("textbox", { name: "Search transactions" })
-    .fill("EL GRAN");
-  await expect(
-    page.locator(".bank-history-list .bank-transaction"),
-  ).toHaveCount(3);
-  await page
-    .getByRole("textbox", { name: "Search transactions" })
-    .fill("no merchant exists");
-  await expect(
-    page.getByRole("heading", { name: "No transactions found" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Clear filters" }).click();
-  await page
-    .getByRole("combobox", { name: "Filter transactions" })
-    .selectOption("credits");
-  await expect(
-    page.locator(".bank-history-list .bank-transaction"),
-  ).toHaveCount(1);
-  await expect(page.locator(".bank-history-list")).toContainText("ATM DEPOSIT");
-});
-
-test("transaction details save local notes and attach images", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: /EL GRAN RESTAURANTE/ }).click();
-  await expect(
-    page.getByRole("heading", { name: "Details", exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText("$104.80", { exact: true })).toBeVisible();
-  await expect(page.getByText("$9.54", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Add Notes" }).click();
-  await page
-    .getByRole("textbox", { name: "Your note" })
-    .fill("Dinner with family. Save this receipt.");
-  await page.getByRole("button", { name: "Save note" }).click();
-  await expect(page.locator(".bank-saved-note")).toHaveText(
-    "Dinner with family. Save this receipt.",
-  );
-  await page.getByLabel("Attach transaction image").setInputFiles({
-    name: "sample-receipt.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1cAAAAASUVORK5CYII=",
-      "base64",
-    ),
+  test.beforeEach(async ({ page }) => {
+    await signInAsJustine(page);
   });
-  await expect(
-    page.getByRole("img", { name: "Attachment: sample-receipt.png" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Remove attachment" }).click();
-  await expect(
-    page.getByRole("img", { name: "Attachment: sample-receipt.png" }),
-  ).toHaveCount(0);
-  await page.reload();
-  await expect(page.locator(".bank-saved-note")).toHaveText(
-    "Dinner with family. Save this receipt.",
-  );
+
+  test("validates password changes and changes the banking PIN only after confirming the current PIN", async ({ page }) => {
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+
+    await page.getByLabel("Current password", { exact: true }).fill("not-the-current-password");
+    await page.getByLabel("New password", { exact: true }).fill("AnotherStrongPass9!");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("AnotherStrongPass9!");
+    await page.getByRole("button", { name: "Update password" }).click();
+    await expect(page.locator(".bank-settings-error")).toHaveText("Your current password is incorrect.");
+
+    await page.getByLabel("Current password", { exact: true }).fill("bravera2024");
+    await page.getByLabel("New password", { exact: true }).fill("AnotherStrongPass9!");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("DifferentStrongPass9!");
+    await page.getByRole("button", { name: "Update password" }).click();
+    await expect(page.locator(".bank-settings-error")).toHaveText("The new passwords do not match.");
+
+    await page.getByLabel("Confirm new password", { exact: true }).fill("AnotherStrongPass9!");
+    await page.getByRole("button", { name: "Update password" }).click();
+    await expect(page.locator(".bank-settings-success")).toHaveText("Password changed. Use your new password the next time you sign in.");
+    await page.getByLabel("Current password", { exact: true }).fill("AnotherStrongPass9!");
+    await page.getByLabel("New password", { exact: true }).fill("bravera2024");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("bravera2024");
+    await page.getByRole("button", { name: "Update password" }).click();
+    await expect(page.locator(".bank-settings-success")).toHaveText("Password changed. Use your new password the next time you sign in.");
+
+    await page.getByLabel("Current four-digit PIN", { exact: true }).fill("0000");
+    await page.getByLabel("New four-digit PIN", { exact: true }).fill("4321");
+    await page.getByLabel("Confirm new PIN", { exact: true }).fill("4321");
+    await page.getByRole("button", { name: "Update PIN" }).click();
+    await expect(page.locator(".bank-settings-error")).toHaveText("Your current PIN is incorrect.");
+
+    const changePin = async (currentPin: string, nextPin: string) => {
+      await page.getByLabel("Current four-digit PIN", { exact: true }).fill(currentPin);
+      await page.getByLabel("New four-digit PIN", { exact: true }).fill(nextPin);
+      await page.getByLabel("Confirm new PIN", { exact: true }).fill(nextPin);
+      await page.getByRole("button", { name: "Update PIN" }).click();
+      await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
+      for (const digit of nextPin) {
+        await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
+      }
+      await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+    };
+
+    await changePin("1234", "4321");
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+    await changePin("4321", "1234");
+  });
+
+  test("locks and unlocks the signed-in session from Settings", async ({ page }) => {
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+    await page.getByRole("button", { name: "Lock banking session now" }).click();
+    await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
+    for (const digit of "1234") {
+      await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+  });
+
+  test("auto-locks after the selected inactivity period and can be unlocked again", async ({ page }) => {
+    await page.clock.install();
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+    await page.getByLabel("Auto-lock after inactivity").selectOption("1");
+    await page.clock.fastForward(66_000);
+    await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
+    for (const digit of "1234") {
+      await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
+    }
+    await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+  });
+
+  test("locks the Settings session after five incorrect PIN-change attempts", async ({ page }) => {
+    let attempts = 0;
+    await page.route("**/api/auth/pin/change", async (route) => {
+      attempts += 1;
+      if (attempts === 5) {
+        await route.fulfill({
+          status: 429,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Too many incorrect PIN attempts. Try again in 15 minutes." }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Security", exact: true }).click();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await page.getByLabel("Current four-digit PIN", { exact: true }).fill("0000");
+      await page.getByLabel("New four-digit PIN", { exact: true }).fill("1111");
+      await page.getByLabel("Confirm new PIN", { exact: true }).fill("1111");
+      await page.getByRole("button", { name: "Update PIN" }).click();
+      if (attempt < 4) {
+        await expect(page.locator(".bank-settings-error")).toContainText("Your current PIN is incorrect");
+      }
+    }
+    await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
+    await expect(page.locator(".bank-passcode-help")).toHaveText("Too many incorrect PIN attempts. Try again in 15 minutes.");
+    expect(attempts).toBe(5);
+  });
+
+  test("removes a signed-in profile from this browser and returns to sign in", async ({ page }) => {
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Remove profile", exact: false }).click();
+    await expect(page.getByRole("heading", { name: "Remove this profile from this browser?" })).toBeVisible();
+    await page.getByRole("button", { name: "Remove profile and sign out" }).click();
+    await expect(page).toHaveURL(/login/);
+    await expect(page.getByRole("heading", { name: "Sign in to online banking" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() =>
+      Object.keys(localStorage).some((key) => key.startsWith("bravera-mobile-") && key.endsWith(":user:justine.carrillo")),
+    )).toBe(false);
+  });
+
+  test("does not expose a destructive cached-data reset to signed-in customers", async ({ page }) => {
+    const resetRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/ledger/reset")) resetRequests.push(request.url());
+    });
+    await page.goto(`${open}?view=settings`);
+    await expect(page.getByRole("button", { name: "Reset cached data", exact: false })).toHaveCount(0);
+    expect(resetRequests).toEqual([]);
+  });
+
+  test("sends settings feedback through the signed-in customer support endpoint", async ({ page }) => {
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: "Send feedback", exact: true }).click();
+    await page.getByLabel("Your feedback").fill("The account summary was helpful.");
+    await page.getByRole("button", { name: "Send feedback", exact: true }).click();
+    await expect(page.locator(".bank-settings-success")).toHaveText("Feedback sent to Bravera support.");
+  });
+
+  test("shows the branded home, seeded accounts, and local imagery", async ({ page }) => {
+    await expect(page.getByText("2 Accounts", { exact: true })).toBeVisible();
+    await expect(page.locator(".bank-cash-card").first()).toContainText("$3.60");
+    await expect(page.getByRole("button", { name: "Transfer", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Documents", exact: true })).toBeVisible();
+    await expect(page.locator("img[src*='unsplash']")).toHaveCount(0);
+    await expect(page.locator(".bank-bulletin-image")).toHaveAttribute(
+      "src",
+      "/images/mobile/bulletin.jpg",
+    );
+    await expect(page.locator("footer")).toHaveCount(0);
+  });
+
+  test("keeps a centered mobile-width shell on desktop and avoids overflow on small phones", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const frame = page.locator(".bank-phone");
+    await expect(frame).toBeVisible();
+    const frameBox = await frame.boundingBox();
+    expect(frameBox).not.toBeNull();
+    expect(frameBox!.width).toBeLessThanOrEqual(590);
+    expect(Math.abs(frameBox!.x + frameBox!.width / 2 - 720)).toBeLessThanOrEqual(1);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
+  test("lists Daily and Money MK and opens authoritative transaction activity", async ({ page }) => {
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
+    const rows = page.locator(".bank-account-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Daily");
+    await expect(rows.nth(0)).toContainText("x5944");
+    await expect(rows.nth(0)).toContainText("$3.60");
+    await expect(rows.nth(1)).toContainText("Money MK 0001");
+    await expect(rows.nth(1)).toContainText("x3600");
+    await expect(rows.nth(1)).toContainText("$0.00");
+
+    await rows.nth(1).click();
+    await expect(page).toHaveURL(/view=transactions&account=money-mk/);
+    await expect(page.getByRole("heading", { name: "Transactions", exact: true })).toBeVisible();
+    // The preserved production Transactions screen combines all current accounts.
+    const authoritativeRow = page.getByRole("button", { name: /View details for Sezzle/ });
+    await expect(authoritativeRow).toBeVisible();
+    await expect(authoritativeRow).toContainText("Daily");
+  });
+
+  test("uses the reference light palette when the system prefers dark", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(`${open}?view=transactions`);
+    const nativeApp = page.locator(".bank-native");
+    const transactionPage = page.locator(".bank-transactions-page");
+    await expect(nativeApp).not.toHaveClass(/bank-dark/);
+    await expect(transactionPage).toBeVisible();
+
+    await expect(transactionPage).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    await expect(transactionPage.locator(".bank-screen-header")).toHaveCSS("background-color", "rgba(255, 255, 255, 0.97)");
+    await expect(transactionPage.locator(".bank-date-group h2").first()).toHaveCSS("color", "rgb(21, 23, 26)");
+    await expect(transactionPage.locator(".bank-transaction-name").first()).toHaveCSS("color", "rgb(21, 23, 26)");
+    await expect(transactionPage.locator(".bank-transaction-meta").first()).toHaveCSS("color", "rgb(119, 122, 124)");
+    await expect(transactionPage.locator(".bank-floating-search")).toHaveCSS("background-color", "rgba(255, 255, 255, 0.97)");
+  });
+
+  test("searches current activity and saves notes on a transaction", async ({ page }) => {
+    await page.getByRole("button", { name: "Search transactions", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Transactions", exact: true })).toBeVisible();
+    await page.getByRole("textbox", { name: "Search transactions" }).fill("Sezzle");
+    const row = page.locator(".bank-history-list .bank-transaction");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("$11.54");
+    await expect(row).toHaveAttribute("type", "button");
+    await expect(row).toHaveAttribute("aria-label", /View details for Sezzle/);
+    await expect(row.locator(".bank-transaction-chevron")).toBeVisible();
+    await row.focus();
+    await expect(row).toBeFocused();
+    await row.press("Enter");
+    await expect(page.getByRole("heading", { name: "Details", exact: true })).toBeVisible();
+    await expect(page.locator(".bank-detail-summary")).toContainText("Sezzle");
+    await page.getByRole("button", { name: "Add Notes" }).click();
+    await page.getByRole("textbox", { name: "Your note" }).fill("Receipt saved for review.");
+    await page.getByRole("button", { name: "Save note" }).click();
+    await expect(page.locator(".bank-saved-note")).toHaveText("Receipt saved for review.");
+    await page.reload();
+    await expect(page.locator(".bank-saved-note")).toHaveText("Receipt saved for review.");
+  });
+
+  test("transfers between Daily and Money MK update both balances", async ({ page }) => {
+    await page.getByRole("button", { name: "Transfer", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Transfer" })).toBeVisible();
+    await page.getByRole("spinbutton", { name: "Amount" }).fill("1.00");
+    await page.getByRole("button", { name: "Submit transfer" }).click();
+    await expect(page.getByRole("heading", { name: "Transfer complete" })).toBeVisible();
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+
+    await page.getByRole("button", { name: "View all", exact: true }).click();
+    const rows = page.locator(".bank-account-row");
+    await expect(rows.nth(0)).toContainText("$2.60");
+    await expect(rows.nth(1)).toContainText("$1.00");
+  });
+
+  test("opens the Payees tab from the payee picker and sends a secure message", async ({ page }) => {
+    await page.getByRole("button", { name: "Pay", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Select payee" })).toBeVisible();
+    await page.getByRole("button", { name: "Add payee" }).click();
+    await expect(page.getByRole("dialog", { name: "Bill pay" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Payees/ })).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Close dialog" }).click();
+    await page.getByRole("button", { name: "Close select payee" }).click();
+
+    await page.locator(".bank-quick-actions").getByRole("button", { name: "Message", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "New conversation" })).toBeVisible();
+    await page.getByRole("textbox", { name: "Type a message" }).fill("Please send me a statement copy.");
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.locator(".bank-conversation-messages")).toContainText("Please send me a statement copy.");
+  });
+
+  test("opens Documents and the card controls for the seeded debit card", async ({ page }) => {
+    await page.getByRole("button", { name: "Documents", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
+    await expect(page.locator(".bank-document-list")).toContainText("Statement November 2026");
+
+    await page.goto(`${open}?view=manage-card`);
+    await expect(page.getByRole("heading", { name: /Manage card/ })).toBeVisible();
+    await expect(page.locator(".bank-manage-card-page")).toContainText("Daily x5944");
+  });
+
+  test("keeps generous profile spacing while editing and removing it", async ({ page }) => {
+    await page.goto(`${open}?view=profile`);
+    await expect(page.getByRole("heading", { name: "Justine Carrillo" })).toBeVisible();
+    await expect(page.locator(".bank-profile-header")).toHaveCSS("min-height", "178px");
+    await expect(page.locator(".bank-profile-header")).toHaveCSS("padding-top", "108px");
+    await expect(page.locator(".bank-profile-header .bank-circle-button")).toHaveCSS("width", "60px");
+    await expect(page.locator(".bank-profile-content")).toHaveCSS("padding-top", "62px");
+    await expect(page.locator(".bank-profile-content")).toHaveCSS("padding-bottom", "72px");
+    await expect(page.locator(".bank-profile-identity")).toHaveCSS("margin-bottom", "52px");
+    await expect(page.locator(".bank-profile-identity h2")).toHaveCSS("margin-top", "20px");
+    await expect(page.locator(".bank-profile-section-label").first()).toHaveCSS("margin-top", "44px");
+    await expect(page.locator(".bank-profile-section-label").first()).toHaveCSS("margin-bottom", "14px");
+    await expect(page.locator(".bank-profile-section-label").nth(1)).toHaveCSS("margin-top", "28px");
+    await expect(page.locator(".bank-profile-note").first()).toHaveCSS("margin-top", "16px");
+    await expect(page.locator(".bank-profile-note").first()).toHaveCSS("margin-left", "27px");
+    await expect(page.locator(".bank-profile-contact-card > div").nth(1)).toHaveCSS("min-height", "72px");
+    await page.getByRole("button", { name: "Edit profile name" }).click();
+    await page.getByLabel("Preferred name").fill("Jules");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Jules Carrillo" })).toBeVisible();
+
+    await page.goto(`${open}?view=settings`);
+    await page.getByRole("button", { name: /Remove profile/ }).click();
+    await expect(page.getByRole("heading", { name: "Remove profile" })).toBeVisible();
+    await page.getByRole("button", { name: "Remove profile and sign out" }).click();
+    await expect(page).toHaveURL(/login/);
+    await expect(page.getByRole("heading", { name: "Sign in to online banking" })).toBeVisible();
+  });
+
+  test("saves customer contact details and shows the full account number on the profile", async ({ page }) => {
+    const address = "45 NE 4th St\nMiami, FL 33132";
+    const phone = "(305) 555-0147";
+    const resetContactDetails = async () => page.evaluate(async () => {
+      const response = await fetch("/api/customer/profile", {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: "", address: "" }),
+      });
+      if (!response.ok) throw new Error(`Profile cleanup failed: ${response.status}`);
+    });
+
+    try {
+      await page.goto(`${open}?view=profile`);
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      await page.getByLabel("Mailing address").fill(address);
+      await page.getByLabel("Mobile number").fill(phone);
+      await page.getByRole("button", { name: "Save contact details" }).click();
+
+      const contact = page.locator(".bank-profile-contact-card");
+      await expect(contact).toContainText("45 NE 4th St");
+      await expect(contact).toContainText("Miami, FL 33132");
+      await expect(contact).toContainText("zjxiera10@example.com");
+      await expect(contact).toContainText(phone);
+      await expect(page.locator(".bank-profile-content")).toContainText("801005944");
+
+      await page.goto(open);
+      await page.getByRole("button", { name: "Open menu" }).click();
+      const drawerUser = page.locator(".bank-drawer-user-main");
+      await expect(drawerUser).toContainText("Justine Carrillo");
+      await expect(drawerUser).toContainText("801005944");
+    } finally {
+      await resetContactDetails();
+    }
+  });
+
+  test("the menu uses the uploaded icon crops and navigates to transfers", async ({ page }) => {
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+    const drawerUser = page.locator(".bank-drawer-user-main");
+    await expect(drawerUser).toContainText("Justine Carrillo");
+    await expect(drawerUser).toContainText("801005944");
+    const menuIcons = page.locator(".bank-drawer-nav-icon");
+    await expect(menuIcons).toHaveCount(10);
+    const iconSources = await menuIcons.evaluateAll((icons) =>
+      icons.map((icon) => (icon as HTMLImageElement).getAttribute("src")),
+    );
+    expect(iconSources).toEqual([
+      "/images/mobile/menu-icons/dashboard.png",
+      "/images/mobile/menu-icons/messages.png",
+      "/images/mobile/menu-icons/accounts.png",
+      "/images/mobile/menu-icons/transfers.png",
+      "/images/mobile/menu-icons/bill-pay.png",
+      "/images/mobile/menu-icons/savings-center.png",
+      "/images/mobile/menu-icons/rewards.png",
+      "/images/mobile/menu-icons/giving-center.png",
+      "/images/mobile/menu-icons/switch-kit.png",
+      "/images/mobile/menu-icons/support.png",
+    ]);
+    await expect.poll(() => menuIcons.evaluateAll((icons) =>
+      icons.every((icon) => (icon as HTMLImageElement).naturalWidth > 0),
+    )).toBe(true);
+
+    await page.locator(".bank-drawer-user-main").click();
+    const accountMenuIcons = page.locator(".bank-drawer-user-icon");
+    await expect(accountMenuIcons).toHaveCount(3);
+    const accountIconSources = await accountMenuIcons.evaluateAll((icons) =>
+      icons.map((icon) => (icon as HTMLImageElement).getAttribute("src")),
+    );
+    expect(accountIconSources).toEqual([
+      "/images/mobile/menu-icons/add-account.png",
+      "/images/mobile/menu-icons/settings.png",
+      "/images/mobile/menu-icons/sign-out.png",
+    ]);
+    await expect.poll(() => accountMenuIcons.evaluateAll((icons) =>
+      icons.every((icon) => (icon as HTMLImageElement).naturalWidth > 0),
+    )).toBe(true);
+    await page.getByRole("button", { name: "Transfers", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Transfers", exact: true })).toBeVisible();
+    await expect(page.getByText("No transfers scheduled.", { exact: true })).toBeVisible();
+  });
 });
 
-test("transfer updates both local balances and survives refresh", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Transfer", exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("100");
-  await page.getByRole("button", { name: "Submit transfer" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Transfer complete" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,075.01");
-  await page.getByRole("button", { name: "Next account" }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").nth(1),
-  ).toContainText("$4,730.25");
-  await page.reload();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,075.01");
+test("removes simulated phone chrome without crowding the home header", async ({ page }) => {
+  await page.setViewportSize({ width: 590, height: 1280 });
+  await page.goto("/#/preview?view=home");
+  await expect(page.locator(".bank-ios-status-bar")).toHaveCount(0);
+
+  const stickyHeader = page.locator(".bank-home-sticky-header");
+  await expect(stickyHeader).toBeVisible();
+  await expect(stickyHeader).toHaveCSS("top", "0px");
+  const headerBox = await stickyHeader.boundingBox();
+  const greetingBox = await page.locator(".bank-greeting").boundingBox();
+  expect(headerBox).not.toBeNull();
+  expect(greetingBox).not.toBeNull();
+  expect(greetingBox!.y).toBeGreaterThanOrEqual(headerBox!.y + headerBox!.height);
 });
 
-test("deposit and payment update activity", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Deposit", exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("50");
-  await page
-    .getByRole("button", { name: "Use a sample check instead" })
-    .click();
-  await page.getByRole("button", { name: "Submit deposit" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Deposit complete" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,225.01");
-  await page.getByRole("button", { name: "Pay", exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("25");
-  await page.getByRole("button", { name: "Submit payment" }).click();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,200.01");
+test("keeps standalone reference pages white to the bottom of the screen", async ({ page }) => {
+  await page.setViewportSize({ width: 590, height: 1280 });
+  for (const view of ["accounts", "documents", "manage-card"]) {
+    await page.goto(`/#/preview?view=${view}`);
+    const screen = page.locator(".bank-standalone-page");
+    await expect(screen).toBeVisible();
+    await expect(screen).toHaveCSS("min-height", "1280px");
+    await expect(screen).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  }
 });
 
-test("locking the session requires the assigned PIN", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page
-    .getByRole("button", { name: "Lock session", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "Enter passcode" }),
-  ).toBeVisible();
-  for (const digit of ["0", "0", "0", "0"])
-    await page
-      .getByRole("button", { name: `Digit ${digit}`, exact: true })
-      .click();
-  await expect(
-    page.getByText("That PIN is incorrect. Try again."),
-  ).toBeVisible();
-  for (const digit of ["1", "2", "3", "4"])
-    await page
-      .getByRole("button", { name: `Digit ${digit}`, exact: true })
-      .click();
-  await expect(
-    page.getByRole("heading", { name: "Hi, Michael" }),
-  ).toBeVisible();
+test("uses screenshot-matched back and filter controls and aligns the transfer sheet", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1280 });
+  await page.goto("/#/preview?view=documents");
+  await expect(page.getByRole("button", { name: "Go back" })).toBeVisible();
+  await expect(page.locator(".bank-documents-page .bank-screen-header .lucide-chevron-left")).toBeVisible();
+
+  await page.goto("/#/preview?view=transactions");
+  await expect(page.getByRole("button", { name: "Go back" })).toBeVisible();
+  await expect(page.locator(".bank-transactions-page .lucide-list-filter")).toBeVisible();
+  await expect(page.getByText("Dey COUNTRY MARKET LOC: CARO...", { exact: true })).toBeVisible();
+  const merchantLogos = page.locator(".bank-transactions-page .bank-merchant-logo");
+  await expect(merchantLogos).toHaveCount(10);
+  await expect.poll(() => merchantLogos.evaluateAll((images) =>
+    images.every((image) => (image as HTMLImageElement).naturalWidth === 44),
+  )).toBe(true);
+
+  await page.goto("/#/preview?sheet=transfer");
+  const transferDialog = page.locator(".bank-sheet-fullscreen");
+  await expect.poll(() => transferDialog.evaluate((element) => element === document.activeElement)).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(transferDialog.getByRole("button", { name: "Close transfer" })).toBeFocused();
+  const sheetHeader = page.locator(".bank-sheet-fullscreen .bank-sheet-heading");
+  const titleBox = await sheetHeader.locator("h2").boundingBox();
+  const headerBox = await sheetHeader.boundingBox();
+  expect(titleBox).not.toBeNull();
+  expect(headerBox).not.toBeNull();
+  expect(Math.abs(titleBox!.x + titleBox!.width / 2 - (headerBox!.x + headerBox!.width / 2))).toBeLessThanOrEqual(1);
+
+  const dateRow = page.locator(".bank-transfer-option-row").nth(1);
+  const rowBox = await dateRow.boundingBox();
+  const valueBox = await dateRow.locator(".bank-transfer-option-value").boundingBox();
+  expect(rowBox).not.toBeNull();
+  expect(valueBox).not.toBeNull();
+  expect(Math.abs(rowBox!.x + rowBox!.width - (valueBox!.x + valueBox!.width))).toBeLessThanOrEqual(2);
 });
 
-test("menu switches account types and Escape dismisses it", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("link", { name: "Mortgages", exact: true }).click();
-  await expect(page).toHaveURL(/dashboards\/mortgages$/);
-  await expect(page.locator(".bank-account-name").first()).toHaveText(
-    "Home Mortgage",
-  );
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+test("matches the reference settings cards and compact row density", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 853 });
+  await page.goto("/#/preview?view=settings");
+  const screen = page.locator(".bank-settings-screen");
+  await expect.poll(() => screen.evaluate((element) =>
+    element.getAnimations({ subtree: true }).every((animation) => animation.playState === "finished"),
+  )).toBe(true);
+  const warning = screen.locator(".bank-settings-warning");
+  const profile = screen.locator(".bank-settings-profile-row");
+  const primaryGroup = screen.locator(".bank-settings-group").first();
+  const accountGroup = screen.locator(".bank-settings-group-accounts");
+  await expect(warning).toHaveCSS("padding", "9px 16px");
+  await expect(profile.locator(".bank-avatar-initials")).toHaveCSS("width", "50px");
+  await expect(primaryGroup.locator(".bank-settings-icon").first()).toHaveCSS("width", "28px");
+
+  const phoneBox = await page.locator(".bank-phone").boundingBox();
+  const warningBox = await warning.boundingBox();
+  const profileBox = await profile.boundingBox();
+  const primaryBox = await primaryGroup.boundingBox();
+  const accountBox = await accountGroup.boundingBox();
+  expect(phoneBox).not.toBeNull();
+  expect(warningBox).not.toBeNull();
+  expect(profileBox).not.toBeNull();
+  expect(primaryBox).not.toBeNull();
+  expect(accountBox).not.toBeNull();
+  expect(screen).toHaveCSS("padding-left", "18px");
+  expect(warningBox!.width).toBeCloseTo(phoneBox!.width - 36, 1);
+  expect(Math.abs(warningBox!.height - 97)).toBeLessThanOrEqual(1);
+  expect(Math.abs(profileBox!.height - 74)).toBeLessThanOrEqual(1);
+  expect(Math.abs(primaryBox!.height - 142)).toBeLessThanOrEqual(1);
+  expect(Math.abs(accountBox!.y - 570)).toBeLessThanOrEqual(1);
 });
 
-test("mobile messages stay in the conversation", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Message", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "Write a message" })
-    .fill("Can I try scheduling a meeting?");
-  await page.getByRole("button", { name: "Send message" }).click();
-  await expect(
-    page.getByText("Can I try scheduling a meeting?", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByText(/Message saved in your account/)).toBeVisible();
-});
+test("settings actions verify the device and save alert, security, travel, account, and feedback changes", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 853 });
+  await page.goto("/#/preview?view=settings");
+  await page.locator(".bank-settings-profile-row").click();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close profile" }).click();
+  await expect(page.locator(".bank-settings-screen")).toBeVisible();
 
-test("Windows desktop renders full-window online banking (no phone frame) and marketing site remains intact", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(open);
-  await expect(page.locator(".bank-phone")).toHaveCount(0);
-  const layout = await page.locator(".bank-web-layout").boundingBox();
-  expect(layout?.width).toBe(1440);
-  await expect(page.locator(".bank-web-sidebar")).toBeVisible();
-  await expect(page.locator(".bank-web-accounts-grid .bank-web-account-tile")).toHaveCount(3);
-  await expect(
-    page.getByRole("region", { name: "Selected account details" }),
-  ).toContainText("091310615");
-  await expect(
-    page.getByRole("button", { name: "Lock session", exact: true }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "Back to Bravera" }).click();
-  await expect(
-    page.getByRole("button", { name: "Quick Links", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator("footer")).toHaveCount(1);
-});
-
-test("Windows split master-detail inspector and live resize to mobile view work seamlessly", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 920 });
-  await page.goto(open);
-  await page
-    .locator(".bank-web-primary-nav")
-    .getByRole("button", { name: "Transactions" })
-    .click();
-  await expect(page.locator(".bank-web-split")).toBeVisible();
-  await expect(
-    page.getByRole("complementary", { name: "Transaction details inspector" }),
-  ).toContainText("Details");
-  await page
-    .locator(".bank-web-split-list")
-    .getByRole("button", { name: /EL GRAN RESTAURANTE/ })
-    .first()
-    .click();
-  await expect(
-    page.getByRole("complementary", { name: "Transaction details inspector" }),
-  ).toContainText("ELGRANREST#1298461YOURTOWNST");
-
-  // Resize down to mobile -> switches cleanly to Mobile View
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator(".bank-phone")).toHaveCount(1);
-  await expect(page.locator(".bank-web-sidebar")).toHaveCount(0);
-});
-
-test("transfer validates funds and keeps source and destination distinct", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Transfer", exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("999999");
-  await page.getByRole("button", { name: "Submit transfer" }).click();
-  await expect(page.getByRole("alert")).toContainText("exceeds");
-  await page
-    .getByRole("combobox", { name: "From", exact: true })
-    .selectOption("savings");
-  await expect(
-    page.getByRole("combobox", { name: "To", exact: true }),
-  ).toHaveValue("checking");
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("10");
-  await page.getByRole("button", { name: "Submit transfer" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Transfer complete" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,185.01");
-});
-
-test("options hide balances, profile changes persist, and search closes", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Account options" }).click();
-  await page
-    .getByRole("button", { name: "Hide balances", exact: true })
-    .click();
-  await expect(page.locator(".bank-account-balance").first()).toHaveText(
-    "****",
-  );
-  await page.getByRole("button", { name: "Open profile" }).click();
-  await page.getByRole("textbox", { name: "Display name" }).fill("Taylor");
-  await page.getByRole("button", { name: "Save display name" }).click();
-  await expect(page.getByRole("heading", { name: "Hi, Taylor" })).toBeVisible();
-  await page.getByRole("button", { name: "Transaction options" }).click();
-  await expect(
-    page.getByRole("textbox", { name: "Search transactions" }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Search transactions", exact: true })
-    .click();
-  await expect(
-    page.getByRole("textbox", { name: "Search transactions" }),
-  ).toHaveCount(0);
-  await page.reload();
-  await expect(page.locator(".bank-account-balance")).toHaveText("****");
-});
-
-test("small phones and reduced motion keep all screens usable", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(open);
-  await expect(
-    page.getByRole("heading", { name: "Hi, Michael" }),
-  ).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    320,
-  );
-  await page.getByRole("button", { name: "See more" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Transactions", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: /EL GRAN RESTAURANTE/ })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Add Notes" }).click();
-  await expect(page.getByRole("textbox", { name: "Your note" })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-    320,
-  );
-});
-
-test("paying a Bravera credit card or loan updates both balances", async ({
-  page,
-}) => {
-  await page.goto("/#/dashboards/credit-cards");
-  await page.getByRole("button", { name: "Pay", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Payee" })).toHaveValue(
-    "acct:rewards-card",
-  );
-  await page.getByRole("button", { name: /Min due/ }).click();
-  await page.getByRole("button", { name: "Submit payment" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Payment complete" }),
-  ).toBeVisible();
-  await expect(page.getByText(/Confirmation #BRV-/)).toBeVisible();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,249.32");
-  await page.goto(open);
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,140.01");
-});
-
-test("account info shows routing number, revealable account number, and card controls", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "See more" }).click();
-  await page.getByRole("button", { name: "Account information" }).click();
-  await expect(page.getByText("091310615")).toBeVisible();
-  await expect(page.getByText("••••••1234")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Show full account number" })
-    .click();
-  await expect(page.getByText("8010011234")).toBeVisible();
-  await page.getByRole("button", { name: "Card controls" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Card Management" }),
-  ).toBeVisible();
-  await page.getByRole("switch", { name: "Card activation" }).click();
-  await expect(page.locator(".bank-card-visual .bank-card-status")).toHaveText(
-    "Locked",
-  );
-  await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(page.locator(".bank-status-label")).toContainText("Card frozen");
-});
-
-test("card management mirrors Bravera's real controls: limits, travel, wallet, regions, lost card", async ({
-  page,
-}) => {
-  await page.goto("/#/dashboards/checking?sheet=cards");
-  await expect(
-    page.getByRole("heading", { name: "Card Management" }),
-  ).toBeVisible();
-  await expect(page.locator(".bank-card-visual")).toContainText("Michael Anderson");
-
-  // Spending limits validation + save
-  await page.getByRole("spinbutton", { name: "Per transaction" }).fill("6000");
-  await page.getByRole("button", { name: "Save limits" }).click();
-  await expect(page.getByRole("alert")).toContainText("cannot exceed");
-  await page.getByRole("spinbutton", { name: "Per transaction" }).fill("750");
-  await page.getByRole("button", { name: "Save limits" }).click();
-  await expect(page.locator(".bank-toast")).toContainText("limits updated");
-
-  // Travel alert
-  await page.getByRole("textbox", { name: "Destination" }).fill("Montana");
-  await page.getByLabel("Departure").fill("2024-12-20");
-  await page.getByLabel("Return").fill("2024-12-28");
-  await page.getByRole("button", { name: "Add travel notice" }).click();
-  await expect(page.locator(".bank-travel-item")).toContainText("Montana");
-
-  // Regions / wallet
-  await page.getByRole("switch", { name: "International transactions" }).click();
-  await page.getByRole("button", { name: "Add to Apple Wallet" }).click();
-  await expect(page.getByText("In mobile wallet")).toBeVisible();
-
-  // Parental controls
-  await page.getByRole("switch", { name: "Parental controls" }).click();
-  await page.getByRole("spinbutton", { name: "Weekly spending cap" }).fill("150");
-  await page.getByRole("button", { name: "Save cap" }).click();
-  await expect(page.locator(".bank-toast")).toContainText("weekly cap saved");
-
-  // Report lost -> replacement
-  await page.getByRole("button", { name: "Report lost or stolen" }).click();
-  await page.getByRole("button", { name: /Yes, report it lost/ }).click();
-  await expect(page.locator(".bank-card-visual .bank-card-status")).toHaveText(
-    "Reported lost",
-  );
-  await page.getByRole("button", { name: "Activate replacement card" }).click();
-  await expect(page.locator(".bank-card-visual .bank-card-status")).toHaveText(
-    "Active",
-  );
-  await page.reload();
-  await expect(page.locator(".bank-travel-item")).toContainText("Montana");
-});
-
-test("alerts engine fires from settings thresholds and notification center filters", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: /Alerts/ }).first().click();
-  await expect(page.getByRole("heading", { name: "Alerts", exact: true })).toBeVisible();
-  await expect(page.getByText(/payment due/i).first()).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Money" })).toBeVisible();
-
-  await page.getByRole("radio", { name: "Security" }).click();
-  await expect(page.getByText(/Card turned off|reported lost|Travel notice/).first()).toBeVisible();
-
-  // Dismiss + persistence are asserted in the "All" view, since a reload
-  // resets the selected filter to All.
-  await page.getByRole("radio", { name: "All" }).click();
-  const firstItem = page.locator(".bank-notif-item").first();
-  await expect(firstItem).toBeVisible();
-  const before = await page.locator(".bank-notif-item").count();
-  await firstItem.getByRole("button", { name: /Dismiss/ }).click();
-  await expect(page.locator(".bank-notif-item")).toHaveCount(before - 1);
-  await page.reload();
-  await page.getByRole("button", { name: /Alerts/ }).first().click();
-  await expect(page.locator(".bank-notif-item")).toHaveCount(before - 1);
-
-  await page.getByRole("button", { name: "Mark all as read" }).click();
-  await expect(page.getByText("No alerts")).toBeVisible();
-  await page.reload();
-  await page.getByRole("button", { name: /Alerts/ }).first().click();
-  await expect(page.getByText("No alerts")).toBeVisible();
-});
-
-test("recurring transfer creates a schedulable series with cancel and run now", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Transfer", exact: true }).click();
-  await page.getByRole("combobox", { name: "Frequency" }).selectOption("Monthly");
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("40");
-  await page.getByRole("button", { name: "Submit transfer" }).click();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("button", { name: /Scheduled & recurring/ }).first().click();
-  await expect(page.locator(".bank-sched-item").first()).toContainText("$40.00");
-  await expect(page.getByText("Monthly", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Next:/)).toBeVisible();
-
-  await page.getByRole("button", { name: "Run now" }).click();
-  await expect(page.locator(".bank-toast")).toContainText("completed");
-  await page.getByRole("button", { name: "Cancel series" }).click();
-  await expect(page.getByText("Nothing scheduled")).toBeVisible();
-});
-
-test("reports compute category spending and export CSV", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("button", { name: "Reports & export" }).first().click();
-  await expect(page.getByText("Spending by category")).toBeVisible();
-  await expect(page.getByText("Money in")).toBeVisible();
-  await expect(page.getByText("Net change")).toBeVisible();
-
-  await page.getByRole("radio", { name: "This month" }).click();
-  await expect(page.getByText("Spending by category")).toBeVisible();
-
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: /Export this month as CSV/ }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/bravera-checking-month\.csv/);
-});
-
-test("in-app branch and ATM locator searches real Bravera cities", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("button", { name: /Branch & ATM locator/ }).first().click();
-  await expect(page.getByText(/location/).first()).toBeVisible();
-  await page.getByRole("textbox", { name: "Search branches and ATMs" }).fill("Dickinson");
-  await expect(page.getByText("Bravera Dickinson")).toBeVisible();
-  await expect(page.getByText("Bravera Minot")).toHaveCount(0);
-  await page.getByRole("link", { name: "Bravera Dickinson" }).click();
-  await expect(page).toHaveURL(/dickinson-downtown/);
-});
-
-test("auto-lock setting is enforced and Lock now returns to passcode", async ({ page }) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("button", { name: "Lock now", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
-  for (const digit of ["1", "2", "3", "4"])
-    await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Hi, Michael" })).toBeVisible();
-  await expect(page.locator(".bank-status-label")).toContainText("Online banking");
-});
-
-test("settings persist alerts, auto-lock, statements and default account on mobile and desktop", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
+  await page.getByRole("button", { name: "Verify this device" }).click();
+  await expect(page.getByRole("heading", { name: "Verify this device" })).toBeVisible();
+  await page.getByLabel("Four-digit PIN").fill("0000");
+  await page.getByRole("button", { name: "Verify this device", exact: true }).click();
+  await expect(page.locator(".bank-settings-error")).toHaveText("That demo PIN is incorrect.");
+  await page.getByLabel("Four-digit PIN").fill("1234");
+  await page.getByRole("button", { name: "Verify this device", exact: true }).click();
+  await expect(page.locator(".bank-settings-success")).toHaveText("Device verified.");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await page.getByRole("radio", { name: "15 min" }).click();
-  await page.getByRole("switch", { name: "Promotional emails" }).click();
-  await page.getByRole("radio", { name: "Paper by mail" }).click();
-  await page.getByRole("combobox", { name: /Default account/ }).selectOption("savings");
-  await page.getByRole("spinbutton", { name: "Large purchase over" }).fill("500");
-  await page.getByRole("button", { name: "Save alert amounts" }).click();
-  await page.reload();
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(open);
-  await page.locator(".bank-web-primary-nav").getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("radio", { name: "15 min" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("switch", { name: "Promotional emails" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("radio", { name: "Paper by mail" })).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByRole("combobox", { name: /Default account/ })).toHaveValue("savings");
-  await expect(page.getByRole("spinbutton", { name: "Large purchase over" })).toHaveValue("500");
-});
+  await expect(page.locator(".bank-settings-warning strong")).toHaveText("This device is verified");
+  await page.getByRole("button", { name: "Manage device verification" }).click();
+  await page.getByRole("button", { name: "Remove device verification" }).click();
+  await expect(page.locator(".bank-settings-warning strong")).toHaveText("This device is unverified");
 
-test("real Bravera card pages render: Card Security and Personal Credit Cards", async ({ page }) => {
-  await page.goto("/#/digital-services/card-management");
-  await expect(page.getByRole("heading", { name: "Card Security" })).toBeVisible();
-  await expect(page.getByText("Turn your card on and off.")).toBeVisible();
-  await expect(page.getByText("Set parental controls and monitoring.")).toBeVisible();
-  await page.getByRole("button", { name: "Can I temporarily lock my card?" }).click();
-  await expect(page.getByText(/Card Management" tab/)).toBeVisible();
-  await page.getByRole("link", { name: "Open Card Management" }).click();
-  await expect(page).toHaveURL(/sheet=cards/);
-  await expect(page.getByRole("heading", { name: "Card Management" })).toBeVisible();
-
-  await page.goto("/#/personal/personal-credit-cards");
-  await expect(page.getByRole("heading", { name: "BRAVE Visa Signature® Card" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "BRAVE Visa Platinum® Card" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Apply Now/ }).first()).toHaveAttribute("href", /loanspq\.com/);
-  await expect(page.getByRole("table")).toContainText("20.92% APR for purchases, balance transfers and cash advances");
-  await page.getByRole("button", { name: "Payment Information" }).click();
-  await expect(page.getByText("PO Box 605789")).toBeVisible();
-});
-
-test("statements compute period summary and daily deposit limit is enforced", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Deposit", exact: true }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("5001");
-  await page
-    .getByRole("button", { name: "Use a sample check instead" })
-    .click();
-  await page.getByRole("button", { name: "Submit deposit" }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    "remaining daily mobile deposit limit",
-  );
-  await page.getByRole("button", { name: "Close dialog" }).click();
-
-  await page.getByRole("button", { name: "Account options" }).click();
-  await page
-    .getByRole("button", { name: "Statements & exports", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "Statements", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".bank-stmt-summary")).toContainText("$1,175.01");
-});
-
-test("transaction details show metadata and flag for review", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: /EL GRAN RESTAURANTE/ }).click();
-  await expect(page.getByText("Pending", { exact: true })).toBeVisible();
-  await expect(page.getByText("Debit Card ••1234")).toBeVisible();
-  await page.getByRole("button", { name: "Report an issue" }).click();
-  await expect(
-    page.getByRole("button", { name: "Flagged for review" }),
-  ).toBeVisible();
-});
-
-test("refreshing transactions shows banking shimmer skeleton then reveals rows", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await expect(
-    page.getByRole("button", { name: /YOUR TOWN CINEMA/ }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Refresh transactions" }).click();
-  await expect(
-    page.getByRole("status", { name: "Loading transactions" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /YOUR TOWN CINEMA/ }),
-  ).toBeVisible();
-
-  await page.getByRole("button", { name: "See more" }).click();
-  await expect(page.getByRole("heading", { name: "Mon, Nov 25" })).toBeVisible();
-  await page.getByRole("button", { name: "Refresh transactions" }).click();
-  await expect(
-    page.getByRole("status", { name: "Loading transactions" }),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Mon, Nov 25" })).toBeVisible();
-});
-
-test("Bravera Zelle page renders official guide, FAQs, and launches mobile banking", async ({
-  page,
-}) => {
-  await page.goto("/#/digital-services/zelle");
-  await expect(
-    page.getByRole("heading", {
-      name: /Send and receive money with Zelle/,
-    }),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Fast" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Safe" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Convenient" })).toBeVisible();
-  await page
-    .getByRole("button", { name: "Can I cancel a Zelle® payment?" })
-    .click();
-  await expect(page.getByText(/Cancel This Payment/)).toBeVisible();
-  await page
-    .getByRole("link", { name: /Send money with Zelle/ })
-    .click();
-  await expect(page).toHaveURL(/dashboards\/checking\?sheet=zelle/);
-  await expect(
-    page.getByRole("heading", { name: "Send money with Zelle®" }),
-  ).toBeVisible();
-});
-
-test("Zelle send, request, and pending unenrolled cancellation work like real banking", async ({
-  page,
-}) => {
-  await page.goto(open);
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page
-    .getByRole("button", { name: "Send money with Zelle®", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "Send money with Zelle®" }),
-  ).toBeVisible();
-
-  // Send to unenrolled recipient Alex Rivera -> Pending -> Cancel This Payment refunds balance
-  await page
-    .getByRole("combobox", { name: "Recipient" })
-    .selectOption("zc-alex");
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("50");
-  await page.getByRole("button", { name: "Send with Zelle®" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Zelle® invite sent (Pending)" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "View Zelle® activity" }).click();
-  await expect(
-    page.locator(".bank-zelle-activity").getByText(/ZELLE TO ALEX RIVERA/),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Cancel This Payment" }).click();
-  await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
-
-  // Request money and simulate fulfillment -> credits Checking
-  await page.getByRole("tab", { name: "Request" }).click();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("25");
-  await page.getByRole("button", { name: "Request with Zelle®" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Zelle® request sent" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Open Activity" }).click();
-  await page.getByRole("button", { name: "Simulate paid" }).click();
-  await page.getByRole("button", { name: "Close dialog" }).click();
-  await expect(
-    page.locator(".bank-account-carousel .bank-account-card").first(),
-  ).toContainText("$1,200.01");
-});
-
-test("overdraft coverage explains real fees and Reg E opt-in is reversible", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=overdraft");
-  await expect(page.getByText(/overdraft fee of \$35\.00/)).toBeVisible();
-  await expect(page.getByText(/capped at 4\s*fees per day/)).toBeVisible();
-  await expect(page.getByText(/Regulation E/)).toBeVisible();
-  await expect(page.locator(".bank-odp-status strong")).toHaveText("Not opted in");
-  await page.getByRole("button", { name: /Opt in to debit card overdraft coverage/ }).click();
-  await page.getByRole("button", { name: "Yes, opt in" }).click();
-  await expect(page.locator(".bank-odp-status strong")).toHaveText("Opted in");
-  await page.getByRole("button", { name: "Change election to decline" }).click();
-  await expect(page.locator(".bank-odp-status strong")).toHaveText("Not opted in");
-});
-
-test("giving center enforces $5 minimum, splits round-ups and records tax receipt", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=give");
-  await expect(page.getByRole("tab", { name: "Savings Center" })).toBeVisible();
-  await expect(page.locator(".bank-goal").first()).toContainText("Emergency fund");
-
-  await page.getByRole("tab", { name: "Giving Center" }).click();
-  await page.getByRole("textbox", { name: "Find your charity or cause" }).fill("EIN 45-0359303");
-  await expect(page.getByText("Great Plains Food Bank")).toBeVisible();
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("3");
-  await page.getByRole("button", { name: /Donate/ }).click();
-  await expect(page.getByRole("alert")).toContainText("minimum donation amount is $5");
-
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("25");
-  await page.getByRole("switch", { name: "Donate anonymously" }).click();
-  await page.getByRole("button", { name: /Donate \$25/ }).click();
-  await expect(page.locator(".bank-toast")).toContainText("Tax receipt issued immediately");
-
-  await page.getByRole("tab", { name: "Round-ups" }).click();
-  await page.getByRole("button", { name: /Simulate a round-up purchase/ }).click();
-  await expect(page.locator(".bank-give-history")).toContainText("Round-up");
-  await page.reload();
-  await page.goto("/#/dashboards/checking");
-  await expect(page.locator(".bank-transaction-list")).toContainText("DONATION \u2014 GREAT PLAINS FOOD BANK");
-});
-
-test("switch kit collects payroll details, updates bill switch list and persists", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=switchkit");
-  await expect(page.getByText("091310615")).toBeVisible();
-  await page.getByRole("textbox", { name: "Employer / payroll provider" }).fill("Prairie Mechanical LLC");
-  await page.getByRole("textbox", { name: "Bravera account number" }).fill("8010011234");
-  await page.getByRole("button", { name: /Submit deposit switch/ }).click();
-  await expect(page.getByText("Deposit switch submitted").first()).toBeVisible();
-  await expect(page.getByText("100% of each paycheck to Bravera")).toBeVisible();
-
-  await page.getByRole("tab", { name: "Bill Switch" }).click();
-  await page
-    .locator(".bank-travel-item", { hasText: "MIDCO FIBER INTERNET" })
-    .getByRole("button", { name: "Add" })
-    .click();
-  await page
-    .locator(".bank-travel-item", { hasText: "MIDCO FIBER INTERNET" })
-    .getByRole("button", { name: "Switch", exact: true })
-    .click();
-  await expect(page.locator(".bank-card-status")).toHaveText("Switched");
-  await page.reload();
-  await page.goto("/#/dashboards/checking?sheet=switchkit");
-  await page.getByRole("tab", { name: "Bill Switch" }).click();
-  await expect(page.locator(".bank-card-status")).toHaveText("Switched");
-});
-
-test("tax documents enroll per account and download a labeled sample", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=taxdocs");
-  await expect(page.getByText(/1098 — Mortgage Interest Statement/)).toBeVisible();
-  await expect(page.getByText(/1099-INT/).first()).toBeVisible();
-  const row = page.locator(".bank-tax-item", { hasText: "1098" });
-  await expect(row.locator(".bank-card-status")).toHaveText("By mail");
-  await row.getByRole("button", { name: "Enroll in eTax statements" }).click();
-  await expect(row.locator(".bank-card-status")).toHaveText("Enrolled");
-  const download = page.waitForEvent("download");
-  await row.getByRole("button", { name: "View sample" }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toContain("1098");
-  await page.reload();
-  await page.goto("/#/dashboards/checking?sheet=taxdocs");
-  await expect(page.locator(".bank-tax-item", { hasText: "1098" }).locator(".bank-card-status")).toHaveText("Enrolled");
-});
-
-test("rewards balance redeems for cash that posts to checking", async ({ page }) => {
-  await page.goto("/#/dashboards/credit-cards");
-  await page.getByRole("button", { name: "Open rewards redemption" }).click();
-  await expect(page.getByText(/rewards balance/)).toBeVisible();
-  const bal = await page.locator(".bank-rewards-hero strong").innerText();
-  expect(bal.replace(/,/g, "")).toMatch(/^\d+ points$/);
-  await expect(page.locator(".bank-form-intro")).toContainText("$650.35 of purchases");
-  await page
-    .locator(".bank-sheet-body")
-    .getByRole("button", { name: "Redeem", exact: true })
-    .first()
-    .click();
-  await expect(page.locator(".bank-toast")).toContainText("Redeemed");
-  await expect(page.getByText("Redemption history")).toBeVisible();
-});
-
-test("check images on card items and stop payment on ACH items use real rules", async ({ page }) => {
-  // Check images apply to card / ATM items
-  await page.goto(open);
-  await page.getByRole("button", { name: /YOUR TOWN CINEMA/ }).click();
-  await page.getByRole("button", { name: "View Check Images" }).click();
-  await expect(page.getByText("Check front")).toBeVisible();
-  await expect(page.getByText("Check back — endorsement")).toBeVisible();
-  await expect(page.getByText(/free to view for 18 months/)).toBeVisible();
-  await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "Back" }).click();
-
-  // Stop payment applies to ACH / check items only — debit card items must not offer it
-  await page.getByRole("button", { name: "See more" }).click();
-  await page.getByRole("button", { name: /YOUR TOWN UTILITIES/ }).click();
-  await expect(page.getByRole("button", { name: "Stop payment on this item" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "View Check Images" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Stop payment on this item" }).click();
-  await expect(page.getByText(/\$30\.00 fee/)).toBeVisible();
-  await page.getByRole("textbox", { name: "Check number" }).fill("1042");
-  await page.getByRole("textbox", { name: "Payee" }).fill("Your Town Utilities");
-  await page.getByRole("spinbutton", { name: "Check amount" }).fill("76.46");
-  await page.getByRole("button", { name: /Place stop payment/ }).click();
-  await expect(page.getByText(/Check 1042 — Your Town Utilities/)).toBeVisible();
-
-  // Validation: invalid check number is rejected with an explanation
-  await page.getByRole("textbox", { name: "Check number" }).fill("12");
-  await page.getByRole("textbox", { name: "Payee" }).fill("X");
-  await page.getByRole("spinbutton", { name: "Check amount" }).fill("10");
-  await page.getByRole("button", { name: /Place stop payment/ }).click();
-  await expect(page.getByRole("alert")).toContainText("3-8 digits");
-
-  await page.reload();
-  await page.goto("/#/dashboards/checking?sheet=stop-payments");
-  await expect(page.getByText(/Check 1042 — Your Town Utilities/)).toBeVisible();
-});
-
-test("linked institutions compute net worth and can be linked or unlinked", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=linked");
-  await expect(page.getByText(/Net worth across institutions/)).toBeVisible();
-  await expect(page.getByText("North Star Credit Union")).toBeVisible();
-  await expect(page.getByText(/assets •/)).toBeVisible();
-  const before = await page.locator(".bank-ext-item").count();
-  await page.getByRole("button", { name: "Link another institution" }).click();
-  await expect(page.locator(".bank-ext-item")).toHaveCount(before + 1);
-  await page.locator(".bank-ext-item").last().getByRole("button", { name: /Unlink/ }).click();
-  await expect(page.locator(".bank-ext-item")).toHaveCount(before);
-});
-
-test("ID Theft Smart shows real Kroll tiers and remembers enrollment", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=idtheft");
-  await expect(page.getByText(/Tier 3 — Three bureau monitoring/)).toBeVisible();
-  await expect(page.getByText("$7.95 per month")).toBeVisible();
-  await page.getByRole("button", { name: /Tier 3 — Three bureau monitoring/ }).click();
-  await expect(page.getByText(/Experian, Equifax, TransUnion/)).toBeVisible();
-  await page.getByRole("button", { name: "Enroll" }).last().click();
-  await expect(page.getByText(/Enrolled/)).toBeVisible();
-  await page.reload();
-  await page.goto("/#/dashboards/checking?sheet=idtheft");
-  await expect(page.getByText(/Currently enrolled/)).toBeVisible();
-});
-
-test("staff console shows portfolio KPIs and is visually separate from customer banking", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signInAsDianaSmith(page);
-});
-
-test("role gating blocks destructive actions for Compliance and Teller", async ({ page }) => {
-  test.setTimeout(60000);
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signInAsDianaSmith(page);
-  // Compliance cannot restrict customers
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("compliance");
-  await page.getByRole("button", { name: "Customers" }).evaluate((button: HTMLButtonElement) => button.click());
-  const restrict = page.getByRole("button", { name: /Restrict access for/ }).first();
-  await expect(restrict).toBeDisabled();
-  await page.getByRole("button", { name: "Limits & fees" }).evaluate((button: HTMLButtonElement) => button.click());
-  await expect(page.getByText(/Read-only/)).toBeVisible();
-
-  // Full Administrator can restrict and reinstates
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("super_admin");
-  await page.getByRole("button", { name: "Customers" }).evaluate((button: HTMLButtonElement) => button.click());
-  await page.getByRole("button", { name: /Restrict access for Michael Anderson/ }).evaluate((button: HTMLButtonElement) => button.click());
-  await expect(page.getByText("Access restricted — Michael Anderson")).toBeVisible();
-  await page.getByRole("button", { name: /Reinstate access for Michael Anderson/ }).evaluate((button: HTMLButtonElement) => button.click());
-  await expect(page.getByText("Access reinstated — Michael Anderson")).toBeVisible();
-});
-
-test("AML monitoring shows real typologies, links transactions and records decisions", async ({ page }) => {
-  await signInAsDianaSmith(page);
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.getByText("Structuring — J. Nguyen")).toBeVisible();
-  await expect(page.getByText(/31 CFR 1010\.313/)).toBeVisible();
-  await expect(page.getByText("Card testing — J. Nguyen")).toBeVisible();
-
-  await page.getByRole("radio", { name: "High", exact: true }).click();
-  await expect(page.locator(".adm-filter-row .adm-count")).toContainText("3 case");
-
-  // f-1 starts expanded, so its linked transactions are already visible
-  await expect(page.getByText("Linked transactions")).toBeVisible();
-  await expect(page.getByText("BRANCH DEPOSIT — DICKINSON")).toBeVisible();
-  await expect(page.getByText("$9,850.00")).toBeVisible();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-toggle")
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body"),
-  ).toHaveCount(0);
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-toggle")
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body"),
-  ).toBeVisible();
-
-  // Escalate first, then file the SAR
-  await page.locator(".adm-flag", { hasText: "Structuring" }).locator(".adm-flag-body").getByRole("button", { name: "Investigating" }).click();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-body")
-    .getByRole("button", { name: "File a SAR" })
-    .click();
-  await page.getByRole("textbox", { name: "Narrative" }).fill(
-    "Four cash deposits totalling $37,410 across four business days at three branches, each below the $10,000 CTR threshold, with no documented business activity.",
-  );
-  await page.getByRole("button", { name: "File SAR", exact: true }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.locator(".adm-flag", { hasText: "Structuring" })).toContainText("escalated");
-
-  await page.getByRole("radio", { name: "Any status" }).click();
-  await page.getByRole("radio", { name: "All", exact: true }).first().click();
-  await page
-    .locator(".adm-flag", { hasText: "Structuring" })
-    .locator(".adm-flag-body")
-    .getByRole("button", { name: "Dismiss" })
-    .click();
-  await expect(
-    page.locator(".adm-flag", { hasText: "Structuring" }),
-  ).toContainText("dismissed");
-});
-
-test("customer rows expand to show holdings and link to customer view", async ({ page }) => {
-  await signInAsDianaSmith(page);
-  await page.getByRole("button", { name: "Customers" }).click();
-  await expect(page.locator(".adm-table tbody tr")).toHaveCount(8);
-  await page.locator(".adm-row-toggle", { hasText: "Michael Anderson" }).click();
-  await expect(page.getByText("Customer since")).toBeVisible();
-  await expect(page.locator(".adm-holdings")).toContainText("Rewards Visa x5567");
-  await page.getByRole("link", { name: "View as customer" }).click();
-  await expect(page).toHaveURL(/dashboards\/checking/);
-});
-
-test("admin can change product limits and the audit log records every action", async ({ page }) => {
-  await signInAsDianaSmith(page);
-  await page.getByRole("button", { name: "Limits & fees" }).click();
-  const zelle = page.getByRole("spinbutton", { name: /Zelle® daily send limit/ });
-  await zelle.fill("3000");
-  await expect(page.getByText("$2,500.00 → $3,000.00")).toBeVisible();
-
-  await page.getByRole("button", { name: "Audit log" }).click();
-  await expect(page.locator(".adm-toast")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Limit updated");
-  await expect(page.locator(".adm-table")).toContainText("Zelle® daily send limit");
-
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export CSV" }).click();
-  const file = await download;
-  expect(file.suggestedFilename()).toBe("bravera-audit-log.csv");
-});
-
-test("bill pay payee directory validates and supports add, edit, delete, schedule and pay", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=billpay");
-  // Pay tab pre-populated with seeded payees
-  await expect(page.getByRole("combobox", { name: "Pay to" })).toBeVisible();
-  await expect(page.getByText(/Electronic delivery/)).toBeVisible();
-
-  await page.getByRole("tab", { name: /Payees/ }).click();
-  await page.getByRole("button", { name: "Add a payee" }).click();
-  // Validation: short name and short account number are rejected
-  await page.getByRole("textbox", { name: "Payee name" }).fill("AB");
-  await page.getByRole("textbox", { name: /account number with this payee/ }).fill("12");
-  await page.getByRole("button", { name: "Add payee" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "at least 3 characters" })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "at least 4 characters" })).toBeVisible();
-
-  // Add a check-delivery payee — mailing address appears
-  await page.getByRole("textbox", { name: "Payee name" }).fill("HIGH PRAIRIE CO-OP");
-  await page.getByRole("textbox", { name: /account number with this payee/ }).fill("SUB4471");
-  await page.getByRole("combobox", { name: "How the payment is delivered" }).selectOption("check");
-  await page.getByRole("textbox", { name: "Payee mailing address" }).fill("PO Box 77, Minot, ND");
-  await page.getByRole("button", { name: "Add payee" }).click();
-  const coOp = page.locator(".bank-goal", { hasText: "HIGH PRAIRIE CO-OP" });
-  await expect(coOp).toHaveCount(1);
-  await expect(coOp).toContainText("By mail");
-  await expect(coOp).toContainText("PO Box 77");
-
-  // Edit the nickname
-  await page.locator(".bank-goal", { hasText: "BISMARCK TRIBUNE" }).getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("textbox", { name: /Nickname/ }).fill("Newspaper");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.locator(".bank-goal", { hasText: "Newspaper" })).toBeVisible();
-
-  // Schedule a payment and pay it now — posts to checking
-  await page.getByRole("tab", { name: "Pay", exact: true }).click();
-  await page.getByRole("combobox", { name: "Pay to" }).selectOption({ label: "HIGH PRAIRIE CO-OP" });
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("18");
-  await page.getByRole("button", { name: /Schedule payment/ }).click();
-  await page.getByRole("tab", { name: /Scheduled/ }).click();
-  const sched = page.locator(".bank-goal", { hasText: "HIGH PRAIRIE CO-OP" });
-  await expect(sched).toContainText("$18.00");
-  await sched.getByRole("button", { name: "Pay now" }).click();
-  await expect(page.locator(".bank-toast")).toContainText("payment sent");
-  await page.getByRole("button", { name: "Close dialog" }).click();
-  await expect(page.locator(".bank-transaction-list")).toContainText("HIGH PRAIRIE CO-OP");
-
-  // Delete payee persists across reload
-  await page.goto("/#/dashboards/checking?sheet=billpay&tab=payees");
-  const billPaySheet = page.locator(".bank-sheet").last();
-  await expect(billPaySheet).toBeVisible();
-  await expect(billPaySheet.locator(".bank-zelle-tab.is-active")).toContainText("Payees");
-  await billPaySheet
-    .locator(".bank-goal", { hasText: "HIGH PRAIRIE CO-OP" })
-    .getByRole("button", { name: "Delete" })
-    .click();
-  await page.reload();
-  await expect(page.locator(".bank-sheet-heading h2")).toHaveText("Bill pay");
-  await expect(page.getByText("HIGH PRAIRIE CO-OP")).toHaveCount(0);
-});
-
-test("eStatements enrollment is per-account and unlocks the document vault", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=estatements");
-  // Unenrolled users land directly on the enrollment wizard
-  await expect(page.getByRole("tab", { name: "Enrollment" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("listitem")).toHaveCount(5);
-  // The "enrollment required" banner only renders on the Documents tab
-  await page.getByRole("tab", { name: "Documents" }).click();
-  await expect(page.getByText(/Enrollment required/)).toBeVisible();
-  // Switches live on the Enrollment tab
-  await page.getByRole("tab", { name: "Enrollment" }).click();
-  await page.getByRole("switch", { name: /Checking x1234/ }).click();
-  await page.getByRole("button", { name: /Agree to terms and enroll/ }).click();
-  await expect(page.locator(".bank-toast")).toContainText("enrollment saved");
-
-  // Vault now shows the enrolled account's statements only
-  await page.getByRole("tab", { name: "Documents" }).click();
-  await expect(page.getByText(/Enrollment required/)).toHaveCount(0);
-  await expect(page.getByText(/Checking — statement/).first()).toBeVisible();
-  await expect(page.getByText(/Savings — statement/)).toHaveCount(0);
-
-  // Preview shows running balances
-  await page.getByRole("button", { name: "Preview" }).first().click();
-  await expect(page.getByText("Opening balance")).toBeVisible();
-  await expect(page.getByText("Closing balance")).toBeVisible();
-
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download" }).first().click();
-  const file = await download;
-  expect(file.suggestedFilename()).toMatch(/bravera-statement-checking-\d{4}-\d{2}\.txt/);
-
-  // Enrollment survives reload; Savings stays unenrolled
-  await page.reload();
-  await page.goto("/#/dashboards/checking?sheet=estatements");
-  await expect(page.getByRole("tab", { name: "Documents" })).toBeVisible();
-  await page.getByRole("tab", { name: "Enrollment" }).click();
-  await expect(page.getByRole("switch", { name: /Savings x5678/ })).toHaveAttribute("aria-checked", "false");
-
-  // Tax documents are a separate opt-in per Bravera's guidance
-  await page.getByRole("tab", { name: "Documents" }).click();
-  await page.getByRole("radio", { name: "Tax documents" }).click();
-  await expect(page.getByText(/1098 — Mortgage Interest Statement/)).toBeVisible();
-});
-
-test("wire transfer validates ABA and IBAN checksums and requires callback over threshold", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=wires");
-  await expect(page.getByText(/Domestic wires \$25\.00/)).toBeVisible();
-
-  // Add a beneficiary with an invalid ABA checksum
-  await page.getByRole("tab", { name: /Beneficiaries/ }).click();
-  await page.getByRole("button", { name: "Add beneficiary" }).click();
-  await page.getByRole("textbox", { name: "Beneficiary name" }).fill("Test Vendor");
-  await page.getByRole("textbox", { name: "Beneficiary bank" }).fill("Test Bank");
-  await page.getByRole("textbox", { name: /ABA routing number/ }).fill("123456789");
-  await page.getByRole("textbox", { name: "Beneficiary account number" }).fill("9988776655");
-  await page.getByRole("textbox", { name: "Beneficiary address" }).fill("1 Main St");
-  await page.getByRole("button", { name: "Add beneficiary" }).click();
-  await expect(page.getByRole("alert")).toContainText("ABA checksum");
-
-  // Correct checksum passes
-  await page.getByRole("textbox", { name: /ABA routing number/ }).fill("121000248");
-  await page.locator("form.bank-action-form").getByRole("button", { name: "Add beneficiary" }).click();
-  const testVendor = page.locator(".bank-goal", { hasText: "Test Vendor" });
-  await expect(testVendor).toBeVisible();
-  await expect(testVendor).toContainText("Test Bank");
-
-  // Send a large wire -> held for callback. Business Checking has ~$48k available.
-  await page.getByRole("tab", { name: "Send wire" }).click();
-  await page.getByRole("combobox", { name: "Beneficiary" }).selectOption({ label: "Carter Equipment Supply — Domestic" });
-  await page.getByRole("combobox", { name: "From account" }).selectOption({ label: "Business Checking x6620" });
-  await page.getByRole("spinbutton", { name: "Amount" }).fill("12000");
-  await page.getByRole("button", { name: "Review wire details" }).click();
-  await expect(page.getByText("Verify before you send")).toBeVisible();
-  await expect(page.getByText("Callback required")).toContainText("Yes — over threshold");
-  await expect(page.getByText("Wire fee")).toContainText("$25.00");
-  await page.getByRole("button", { name: "Submit and hold for callback" }).click();
-  await expect(page.locator(".bank-toast")).toContainText("held for callback verification");
-
-  // Held wire appears in history with release / reject options
-  await page.getByRole("tab", { name: /History/ }).click();
-  await expect(page.getByText(/Held for callback/)).toBeVisible();
-  await page.getByRole("button", { name: /Callback verified — release/ }).click();
-  await expect(page.getByText("Sent")).toBeVisible();
-});
-
-test("international wire requires SWIFT and IBAN checksums", async ({ page }) => {
-  await page.goto("/#/dashboards/checking?sheet=wires");
-  await page.getByRole("tab", { name: /Beneficiaries/ }).click();
-  await page.getByRole("button", { name: "Add beneficiary" }).click();
-  await page.getByRole("combobox", { name: "Wire type" }).selectOption("i");
-  await page.getByRole("textbox", { name: "Beneficiary name" }).fill("Berg Handels GmbH");
-  await page.getByRole("textbox", { name: "Beneficiary bank" }).fill("Deutsche Bank AG");
-  // SWIFT: wrong length and an invalid IBAN — both checksum errors render
-  await page.getByRole("textbox", { name: /SWIFT \/ BIC/ }).fill("BAD");
-  await page.getByRole("textbox", { name: /IBAN or account number/ }).fill("DE89123");
-  await page.getByRole("textbox", { name: "Destination country" }).fill("Germany");
-  await page.getByRole("textbox", { name: "Beneficiary account number" }).fill("5544332211");
-  await page.getByRole("textbox", { name: "Beneficiary address" }).fill("Frankfurt");
-  await page.locator("form.bank-action-form").getByRole("button", { name: "Add beneficiary" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "SWIFT/BIC is 8 or 11 characters" })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "IBAN length must be 15-34" })).toBeVisible();
-
-  // A structurally valid SWIFT with a failing IBAN checksum still blocks the save
-  await page.getByRole("textbox", { name: /SWIFT \/ BIC/ }).fill("DEUTDEFF");
-  await page.getByRole("textbox", { name: /IBAN or account number/ }).fill("DE07370400440532013001");
-  await page.locator("form.bank-action-form").getByRole("button", { name: "Add beneficiary" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "IBAN fails the ISO 13616 checksum" })).toBeVisible();
-
-  // Valid details save
-  await page.getByRole("textbox", { name: /IBAN or account number/ }).fill("DE07370400440532013000");
-  await page.locator("form.bank-action-form").getByRole("button", { name: "Add beneficiary" }).click();
-  await expect(page.locator(".bank-goal", { hasText: "Berg Handels GmbH" }).first()).toBeVisible();
-});
-
-test("dark mode follows Settings and honours system preference", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.goto(open);
-  await expect(page.locator(".bank-native")).not.toHaveClass(/bank-dark/);
-  await page.getByRole("button", { name: "Open account menu" }).click();
+  await page.getByRole("button", { name: "Security", exact: true }).click();
+  await page.getByLabel("Auto-lock after inactivity").selectOption("1");
+  const biometric = page.getByRole("switch", { name: "Biometric unlock preference" });
+  await expect(biometric).toHaveAttribute("aria-checked", "true");
+  await biometric.click();
+  await expect(biometric).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByText(/Password changes are disabled in the development preview/)).toBeVisible();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("radio", { name: "Dark" }).click();
-  await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
-  await page.reload();
-  await page.goto(open);
-  await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
 
-  // System mode tracks the emulated preference
-  await page.getByRole("button", { name: "Open account menu" }).click();
+  await page.getByRole("button", { name: "Manage alert preferences" }).click();
+  const largePurchase = page.getByRole("switch", { name: "Large purchase alerts" });
+  await largePurchase.click();
+  await expect(largePurchase).toHaveAttribute("aria-checked", "false");
+  await largePurchase.click();
+  for (const label of ["Payment and transfer alerts", "Low balance alerts", "Payment reminders", "Deposit alerts", "Security alerts"]) {
+    const toggle = page.getByRole("switch", { name: label });
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await toggle.click();
+  }
+  const lowBalanceThreshold = page.locator("#settings-low-balance");
+  await lowBalanceThreshold.fill("60000");
+  await lowBalanceThreshold.blur();
+  await expect(lowBalanceThreshold).toHaveValue("50000");
+  await lowBalanceThreshold.fill("40");
+  const largePurchaseThreshold = page.locator("#settings-large-purchase");
+  await largePurchaseThreshold.fill("60000");
+  await largePurchaseThreshold.blur();
+  await expect(largePurchaseThreshold).toHaveValue("50000");
+  await largePurchaseThreshold.fill("400");
+  await expect(largePurchaseThreshold).toHaveValue("400");
+  await page.getByLabel("Default account").selectOption("money-mk");
+  await page.getByLabel("Statement delivery preference").selectOption("paper");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("radio", { name: "System" }).click();
-  await expect(page.locator(".bank-native")).not.toHaveClass(/bank-dark/);
+  await page.getByRole("button", { name: "Manage alert preferences" }).click();
+  await expect(page.locator("#settings-large-purchase")).toHaveValue("400");
+  await expect(page.getByLabel("Default account")).toHaveValue("money-mk");
+  await expect(page.getByLabel("Statement delivery preference")).toHaveValue("paper");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  await page.getByRole("button", { name: "Travel notices", exact: true }).click();
+  await page.getByLabel("Destination").fill("   ");
+  await page.getByRole("button", { name: "Save travel notice" }).click();
+  await expect(page.locator(".bank-settings-error")).toHaveText("Enter a travel destination.");
+  await expect(page.getByText("No travel notices have been added.")).toBeVisible();
+  await page.getByLabel("Destination").fill("New York, NY");
+  const start = new Date().toISOString().slice(0, 10);
+  const endDate = new Date();
+  endDate.setUTCDate(endDate.getUTCDate() + 2);
+  await page.getByLabel("Start date").fill(start);
+  await page.getByLabel("End date").fill(endDate.toISOString().slice(0, 10));
+  await page.getByRole("button", { name: "Save travel notice" }).click();
+  await expect(page.locator(".bank-settings-travel-item")).toContainText("New York, NY");
+  await page.getByRole("button", { name: "Remove travel notice for New York, NY" }).click();
+  await expect(page.getByText("No travel notices have been added.")).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  await page.getByRole("button", { name: "Send feedback", exact: false }).click();
+  await page.getByLabel("Your feedback").fill("Please add a clearer alert summary.");
+  await page.getByRole("button", { name: "Send feedback", exact: true }).click();
+  await expect(page.locator(".bank-settings-success")).toHaveText("Feedback saved for this local preview only; it was not sent to the bank.");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  await page.getByRole("button", { name: "User agreements", exact: true }).click();
+  const termsPagePromise = page.waitForEvent("popup");
+  await page.getByRole("link", { name: /Terms of service/ }).click();
+  const termsPage = await termsPagePromise;
+  await expect(termsPage).toHaveURL(/terms-of-service/);
+  await expect(termsPage.getByRole("heading", { name: "Terms of Service." })).toBeVisible();
+  await termsPage.close();
+  const securityPagePromise = page.waitForEvent("popup");
+  await page.getByRole("link", { name: /Privacy & security resources/ }).click();
+  const securityPage = await securityPagePromise;
+  await expect(securityPage).toHaveURL(/security-and-fraud-resources/);
+  await securityPage.close();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  await expect(page.getByRole("button", { name: "Version info", exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Bravera Bank", exact: true }).click();
+  await expect(page).toHaveURL(/view=accounts/);
+  await expect(page.getByRole("heading", { name: "Accounts", exact: true })).toBeVisible();
+  await page.goto("/#/preview?view=settings");
+  await page.getByRole("button", { name: /Add account/ }).click();
+  const linkedAccounts = page.getByRole("dialog", { name: "Linked institutions" });
+  await expect(linkedAccounts).toBeVisible();
+  await linkedAccounts.getByRole("button", { name: "Add an institution" }).click();
+  await page.locator("#linked-name").fill("Community Credit Union");
+  await page.locator("#linked-account-number").fill("1234567890");
+  await page.locator("#linked-routing-number").fill("091310615");
+  await page.locator("#linked-balance").fill("250.00");
+  await linkedAccounts.getByRole("button", { name: "Add to net worth" }).click();
+  await expect(linkedAccounts).toContainText("Community Credit Union");
+  await page.getByRole("button", { name: "Close dialog" }).click();
+
+  await expect(page.getByRole("button", { name: "Reset cached data", exact: false })).toHaveCount(0);
+  await expect(page.locator(".bank-settings-warning strong")).toHaveText("This device is unverified");
+});
+
+test("eStatements enrollment validates selections, commits only on save, and unlocks current statements", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 853 });
+  await page.goto("/#/preview?sheet=estatements");
+  let dialog = page.getByRole("dialog", { name: "eStatements" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: "Enrollment" })).toHaveAttribute("aria-selected", "true");
+
+  await dialog.getByRole("button", { name: "Agree to terms and enroll" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Select at least one account to enroll in eStatements.");
+  await expect(page.locator(".bank-toast")).toHaveCount(0);
+
+  await dialog.getByRole("switch", { name: /Daily x5944/ }).click();
+  await dialog.getByLabel("Delivery email").fill("justine.statements@example.com");
+  await expect(page.locator(".bank-toast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Enroll Now", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "eStatements" });
+  await expect(dialog.getByLabel("Delivery email")).toHaveValue("zjxiera10@example.com");
+  await expect(dialog.getByRole("switch", { name: /Daily x5944/ })).toHaveAttribute("aria-checked", "false");
+  await dialog.getByRole("switch", { name: /Daily x5944/ }).click();
+  await dialog.getByLabel("Delivery email").fill("justine.statements@example.com");
+  await dialog.getByRole("button", { name: "Agree to terms and enroll" }).click();
+  await expect(page.locator(".bank-toast")).toHaveText(/eStatements enrollment saved/);
+  await expect.poll(() => page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) => item.startsWith("bravera-mobile-estmt"));
+    const raw = key ? localStorage.getItem(key) : null;
+    if (!raw) return false;
+    const saved = JSON.parse(raw);
+    return saved.enrolled && saved.email === "justine.statements@example.com" && saved.accountIds.includes("daily");
+  })).toBe(true);
+
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Enroll Now", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "eStatements" });
+  await expect(dialog.getByRole("tab", { name: "Documents" })).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByText("Daily — statement", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Money MK 0001 — statement", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "Notices" }).click();
+  await expect(dialog.getByText("Overdraft coverage election", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Reg D withdrawal notice", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("radio", { name: "eStatements" }).click();
+  await dialog.getByRole("button", { name: "Preview" }).click();
+  await expect(dialog.locator(".bank-stmt-preview")).toContainText("Opening balance");
+
+  const downloadPromise = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download", exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^bravera-statement-daily-.*\.txt$/);
+});
+
+test("matches the reference document density without truncating the November notice", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 853 });
+  await page.goto("/#/preview?view=documents");
+  const rows = page.locator(".bank-document-row");
+  await expect(rows.first()).toHaveCSS("min-height", "53px");
+  const noticeTitle = rows.nth(1).locator(".bank-document-main strong");
+  await expect(noticeTitle).toHaveText("Charge Back Notices November 2026");
+  expect(await noticeTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
+  const firstRow = await rows.nth(0).boundingBox();
+  const secondRow = await rows.nth(1).boundingBox();
+  expect(firstRow).not.toBeNull();
+  expect(secondRow).not.toBeNull();
+  expect(secondRow!.y - firstRow!.y).toBeLessThanOrEqual(56);
+});
+
+test("lets users choose the transfer date and prevents unsupported future transfers", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 853 });
+  await page.goto("/#/preview?sheet=transfer");
+  const dateInput = page.getByLabel("Date", { exact: true });
+  await expect(dateInput).toHaveValue("");
+  await expect(page.locator(".bank-transfer-date-row .bank-transfer-option-value")).toContainText("Soonest available");
+
+  const tomorrow = await page.evaluate(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 1);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  });
+  await dateInput.fill(tomorrow);
+  await expect(dateInput).toHaveValue(tomorrow);
+  await expect(page.locator(".bank-transfer-date-row .bank-transfer-option-value")).not.toContainText("Soonest available");
+
+  await page.locator("#bank-amount").fill("1.00");
+  await page.getByRole("button", { name: "Submit transfer" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Future-dated transfers are not available here. Choose the soonest available date.");
+});
+
+test("matches standalone card-management and conversation reference landmarks", async ({ page }) => {
+  await page.setViewportSize({ width: 590, height: 1280 });
+  await page.goto("/#/preview?view=manage-card");
+  const phone = page.locator(".bank-phone");
+  const header = page.locator(".bank-manage-card-header");
+  await expect(header).toHaveCSS("min-height", "76px");
+  await expect(header).toHaveCSS("padding-left", "27px");
+  await expect(header.getByRole("button", { name: "Go back" })).toHaveCSS("width", "60px");
+  await expect(header.getByRole("button", { name: "Go back" })).toHaveCSS("height", "60px");
+  await expect(phone.locator(".bank-card-services-title").first()).toHaveCSS("margin-top", "32px");
+  await expect(phone.locator(".bank-card-services-title").first()).toHaveCSS("margin-bottom", "24px");
+  await expect(phone.locator(".bank-card-service-row").first()).toHaveCSS("min-height", "68px");
+  await expect(phone.locator(".bank-card-wallet-title")).toHaveCSS("margin-top", "28px");
+
+  await page.goto("/#/preview?view=conversation");
+  const conversationHeader = page.locator(".bank-conversation-header");
+  await expect(conversationHeader).toHaveCSS("padding-left", "27px");
+  await expect(conversationHeader.getByRole("button", { name: "Go back" })).toHaveCSS("width", "60px");
+  await expect(conversationHeader.getByRole("button", { name: "Close conversation" })).toHaveCSS("width", "60px");
+  await expect(page.locator(".bank-conversation-compose")).toHaveCSS("min-height", "122px");
+  await expect(page.locator(".bank-conversation-compose")).toHaveCSS("padding-top", "28px");
+  await expect(page.locator(".bank-conversation-compose")).toHaveCSS("padding-bottom", "68px");
+});
+
+test("matches the reference spacing on the standalone profile preview", async ({ page }) => {
+  await page.setViewportSize({ width: 590, height: 1280 });
+  await page.goto("/#/preview?view=profile");
+  const profile = page.locator(".bank-profile-page");
+  await expect(profile).toBeVisible();
+  await expect(profile.getByRole("heading", { name: "Justine Carrillo" })).toBeVisible();
+  await expect(profile.locator(".bank-profile-header")).toHaveCSS("min-height", "178px");
+  await expect(profile.locator(".bank-profile-header")).toHaveCSS("padding-top", "108px");
+  await expect(profile.locator(".bank-profile-content")).toHaveCSS("padding-top", "62px");
+  await expect(profile.locator(".bank-profile-section-label").first()).toHaveCSS("margin-top", "44px");
+  await expect(profile.locator(".bank-profile-section-label").nth(1)).toHaveCSS("margin-top", "28px");
+  await expect(profile.locator(".bank-profile-note").first()).toHaveCSS("margin-left", "27px");
+
+  const top = (selector: string, index = 0) => profile.locator(selector).nth(index).evaluate((element) => element.getBoundingClientRect().top);
+  expect(Math.abs((await top(".bank-profile-initials")) - 240)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await top(".bank-profile-row", 0)) - 472)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await top(".bank-profile-contact-card")) - 621)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await top(".bank-profile-content > .bank-profile-row:last-of-type")) - 976)).toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(590);
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(profile.locator(".bank-profile-row").first()).toHaveCSS("padding-left", "12px");
+  await expect(profile.locator(".bank-profile-contact-card")).toHaveCSS("padding-left", "16px");
+  expect(await profile.locator(".bank-profile-row").first().locator("span").first().evaluate((label) => label.getBoundingClientRect().height)).toBeLessThan(24);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await profile.locator(".bank-profile-contact-card").evaluate((card) => card.scrollWidth <= card.clientWidth)).toBe(true);
+});
+
+test("uses the uploaded reference icons on the card-management page and home card", async ({ page }) => {
+  await page.setViewportSize({ width: 590, height: 1280 });
+  await page.goto("/#/preview?view=manage-card");
+  const cardPage = page.locator(".bank-manage-card-page");
+  await expect(cardPage).toBeVisible();
+  const icons = cardPage.locator(".bank-card-service-icon");
+  await expect(icons).toHaveCount(5);
+  const iconSources = await icons.evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+  expect(iconSources).toEqual([
+    "/images/mobile/card-service-icons/alerts-and-protections.png",
+    "/images/mobile/card-service-icons/report-lost-stolen.png",
+    "/images/mobile/card-service-icons/reorder-card.png",
+    "/images/mobile/card-service-icons/activate-card.png",
+    "/images/mobile/card-service-icons/apple-pay.png",
+  ]);
+  await expect.poll(() => icons.evaluateAll((images) =>
+    images.every((image) => (image as HTMLImageElement).naturalWidth === 36),
+  )).toBe(true);
+  await expect(cardPage.getByRole("button", { name: "Activate new card" })).toBeDisabled();
+  await expect(cardPage.getByRole("button", { name: "Add to Apple Wallet" })).toBeVisible();
+
+  await page.goto("/#/preview?view=home");
+  const homeCard = page.locator(".bank-card").filter({ hasText: "JUSTINE REGINA CARRIL" });
+  await expect(homeCard).toHaveCount(1);
+  const homeIcons = homeCard.locator(".bank-card-management-travel-icon, .bank-card-management-card-icon");
+  await expect(homeIcons).toHaveCount(2);
+  const homeIconSources = await homeIcons.evaluateAll((images) => images.map((image) => image.getAttribute("src")));
+  expect(homeIconSources).toEqual([
+    "/images/mobile/card-management-icons/travel-notice.png",
+    "/images/mobile/card-management-icons/cardholder-card.png",
+  ]);
+  await expect.poll(() => homeIcons.evaluateAll((images) =>
+    images.every((image) => (image as HTMLImageElement).naturalWidth > 0),
+  )).toBe(true);
+});
+
+test("the banking preview is clean and the sign-in shortcut opens the login page", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.locator(".bank-native")).toHaveClass(/bank-dark/);
-});
+  const authRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/auth/")) authRequests.push(request.url());
+  });
 
-test("admin case notes, reassignment and SAR filing with 30-day deadline", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signInAsDianaSmith(page);
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.locator(".adm-flag").first()).toBeVisible();
-
-  // Seed notes render in the timeline
-  await expect(page.getByRole("heading", { name: "Case timeline" }).first()).toBeVisible();
-  await expect(page.getByText(/Branch staff confirmed/).first()).toBeVisible();
-
-  // Assignee dropdown includes the staff list
-  const assignee = page.getByRole("combobox", { name: "Assigned to" }).first();
-  await assignee.selectOption("D. Volk");
-  await expect(page.locator(".adm-toast")).toContainText("Case reassigned");
-
-  // Add a case note — it appears in the timeline
-  const noteBox = page.getByRole("textbox", { name: "Add a case note" }).first();
-  await noteBox.fill("Callback completed with the cardholder at the number on file. Confirmed the equipment purchase.");
-  await page.getByRole("button", { name: "Add note" }).first().click();
-  await expect(page.getByText("Customer structured four cash deposits totalling $37,410 across four business days at three branches, each below the $10,000 CTR threshold. Deposits were not traced to documented business activity.")).toBeVisible();
-  await page.getByRole("button", { name: "File SAR" }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.getByText(/30 days from initial detection/)).toBeVisible();
-
-  // Note and filing persist across reload
-  await page.reload();
-  await page.getByRole("button", { name: /Transaction monitoring/ }).click();
-  await expect(page.getByText(/SAR filed/).first()).toBeVisible();
-  await expect(page.getByText(/Callback completed with the cardholder/)).toBeVisible();
-});
-
-test("full administrator can assign a customer PIN", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await signInAsDianaSmith(page);
-  await page.getByRole("button", { name: "Customers", exact: true }).evaluate((button: HTMLButtonElement) => button.click());
-  await page.getByRole("button", { name: /Michael Anderson/ }).first().evaluate((button: HTMLButtonElement) => button.click());
-  const pinField = page.getByLabel("PIN for Michael Anderson");
-  await expect(pinField).toBeVisible();
-  await pinField.fill("1234");
-  await page.getByRole("button", { name: /Set PIN|Reset PIN/ }).click();
-  await expect(page.getByText("Customer PIN set — Michael Anderson", { exact: true })).toBeVisible();
-
-  await page.getByRole("combobox", { name: "Acting as" }).selectOption("teller");
-  await expect(page.getByText("Internal operations • Branch Teller", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Restrict access for Michael Anderson" })).toBeDisabled();
-});
-
-test("login page validates credentials then requires a one-time passcode", async ({ page }) => {
-  await page.goto("/#/login");
-  await expect(page.locator(".auth-card h1")).toContainText("Sign in to online banking");
-  await expect(page.getByText("Online Banking", { exact: true })).toBeVisible();
-
-  // Password too short
-  await page.getByLabel("User ID").fill("michael.anderson");
-  await page.getByLabel("Password").fill("abc");
-  await page.getByRole("button", { name: /Sign in securely/ }).click();
-  await expect(page.getByRole("alert")).toContainText("at least 6 characters");
-
-  // Missing user ID
-  await page.getByLabel("User ID").fill("");
-  await page.getByLabel("Password").fill("bravera2024");
-  await page.getByRole("button", { name: /Sign in securely/ }).click();
-  await expect(page.getByRole("alert")).toContainText("Enter your user ID");
-
-  // Valid credentials -> PIN gate, then online banking
-  await page.getByLabel("User ID").fill("michael.anderson");
-  await page.getByLabel("Password").fill("bravera2024");
-  await page.getByRole("button", { name: /Sign in securely/ }).click();
-  await expect(page).toHaveURL(/dashboards\/checking/);
-  await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
-  for (const digit of ["0", "0", "0", "0"])
-    await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
-  await expect(page.getByText("That PIN is incorrect. Try again.")).toBeVisible();
-  for (const digit of ["1", "2", "3", "4"])
-    await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Hi, Michael" })).toBeVisible();
-});
-
-test("password visibility toggle works and credentials sign in immediately", async ({ page }) => {
-  await page.goto("/#/login");
-  await page.getByLabel("Password").fill("bravera2024");
-  await expect(page.getByLabel("Password")).toHaveAttribute("type", "password");
-  await page.getByRole("button", { name: "Reveal or conceal the sign-in field" }).click();
-  await expect(page.getByLabel("Password")).toHaveAttribute("type", "text");
-  await page.getByRole("button", { name: "Reveal or conceal the sign-in field" }).click();
-
-  await page.getByLabel("User ID").fill("michael.anderson");
-  await page.getByRole("button", { name: /Sign in securely/ }).click();
-  await expect(page).toHaveURL(/dashboards\/checking/);
-  await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
-});
-
-test("signup validates each step and opens an account", async ({ page }) => {
-  await page.goto("/#/signup");
-  await expect(page.locator(".auth-card h1")).toContainText("Open your account");
-  await expect(page.locator(".auth-step.is-active")).toHaveText("1");
-
-  // Step 1 validation: invalid email and short phone
-  await page.getByRole("textbox", { name: "First name" }).fill("Sarah");
-  await page.getByRole("textbox", { name: "Last name" }).fill("Miller");
-  await page.getByRole("textbox", { name: "Email address" }).fill("not-an-email");
-  await page.getByRole("textbox", { name: /mobile number/ }).fill("701555");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toContainText("valid email");
-
-  await page.getByRole("textbox", { name: "Email address" }).fill("sarah.miller@example.com");
-  await page.getByRole("textbox", { name: /mobile number/ }).fill("7015550119");
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Step 2: weak password rejected, mismatch rejected
-  await page.getByLabel("Create a password").fill("abc");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toContainText("at least 8 characters");
-
-  await page.getByLabel("Create a password").fill("Bravera2024!");
-  await expect(page.locator(".auth-strength-label")).toContainText(/Strong|Very strong/);
-  await page.getByLabel("Confirm password").fill("different");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("alert")).toContainText("don't match");
-
-  await page.getByLabel("Confirm password").fill("Bravera2024!");
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // Step 3: disclosures required
-  await page.getByRole("combobox", { name: "Account type" }).selectOption("Interest Checking");
-  await page.getByRole("button", { name: /Open my account/ }).click();
-  await expect(page.getByRole("alert")).toContainText("Review and accept the disclosures");
-  await page.locator(".auth-consent input").first().check();
-  await page.getByRole("button", { name: /Open my account/ }).click();
-  await expect(page.getByRole("alert")).toContainText("consent to the credit check");
-
-  await page.locator(".auth-consent input").nth(1).check();
-  await page.getByRole("button", { name: /Open my account/ }).click();
-  await expect(page.locator(".auth-card h1")).toContainText("Application received");
-  await expect(page.locator(".auth-foot-links")).toContainText("Continue application");
-  await expect(page.getByRole("link", { name: /Continue application/ })).toHaveAttribute("href", /opennow\.bravera\.bank/);
-  await expect(page.getByText(/Interest Checking is open/)).toBeVisible();
-
-  await expect(page.getByText(/A Full Administrator must assign your PIN/)).toBeVisible();
-  await page.getByRole("button", { name: /Go to my dashboard/ }).click();
-  await expect(page).toHaveURL(/dashboards\/checking/);
-  await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Hi, Michael" })).toHaveCount(0);
-});
-
-test("auth pages link back to Bravera, to each other, and to the real portal", async ({ page }) => {
-  await page.goto("/#/login");
-  await expect(page.getByRole("link", { name: /Treasury login/ })).toHaveAttribute("href", /secure\.bravera\.bank/);
-  await page.getByRole("button", { name: /Open an account/ }).click();
-  await expect(page).toHaveURL(/signup/);
-  await expect(page.locator(".auth-card h1")).toContainText("Open your account");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in to online banking" }).click();
   await expect(page).toHaveURL(/login/);
-  await expect(page.getByRole("link", { name: /Treasury login/ })).toHaveAttribute("href", /secure\.bravera\.bank/);
-  await page.getByRole("button", { name: "Back to Bravera" }).click();
-  await expect(page).toHaveURL(/\/#\/$/);
+  await expect(page.getByRole("heading", { name: "Sign in to online banking" })).toBeVisible();
+  await expect(page.getByLabel("User ID")).toBeVisible();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  expect(authRequests).toEqual([]);
+
+  await page.goto("/#/preview?view=home");
+  await expect(page.locator(".bank-phone")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
+  await expect(page.locator(".bank-preview-sidebar")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Dashboard preview" })).toHaveCount(0);
+  await expect(page.getByText("Choose any page or sheet to preview it in the mobile banking app.")).toHaveCount(0);
+  const nativeApp = page.locator(".bank-native");
+  await expect(nativeApp).not.toHaveClass(/bank-dark/);
+  const switchCard = page.locator(".bank-switchkit-card");
+  await expect(switchCard).toBeVisible();
+  await expect(switchCard.locator(".bank-card-subtitle")).toHaveCSS("margin-bottom", "16px");
+  await expect(switchCard.locator(".bank-card-body")).toHaveCSS("margin-bottom", "24px");
+  await expect(switchCard.locator(".bank-powered-by")).toHaveCSS("margin-top", "12px");
+  const promoTitles = page.locator(".bank-card-title");
+  await expect(promoTitles).toHaveCount(2);
+  await expect(promoTitles.first()).toHaveCSS("margin-top", "18px");
+  await expect(promoTitles.first()).toHaveCSS("margin-bottom", "10px");
+  await expect(page.locator(".bank-card-body").nth(1)).toHaveCSS("margin-bottom", "22px");
+  await expect(page.locator(".bank-card-body").nth(2)).toHaveCSS("margin-bottom", "22px");
+
+  await page.goto("/#/preview?view=transactions");
+  const transactionPage = page.locator(".bank-transactions-page");
+  await expect(nativeApp).not.toHaveClass(/bank-dark/);
+  await expect(transactionPage).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(transactionPage.locator(".bank-date-group h2").first()).toHaveCSS("color", "rgb(21, 23, 26)");
+  await expect(transactionPage.locator(".bank-transaction-name").first()).toHaveCSS("color", "rgb(21, 23, 26)");
+
+  for (const [view, marker] of [
+    ["accounts", "Accounts"],
+    ["transactions", "Transactions"],
+    ["details&transaction=tx-sezzle&account=daily&from=home", "Details"],
+    ["transfers", "No transfers scheduled."],
+    ["documents", "Statement November 2026"],
+    ["payees", "Select payee"],
+    ["profile", "Justine Carrillo"],
+    ["settings", "Settings"],
+    ["manage-card", "Daily x5944"],
+    ["conversation", "New conversation"],
+    ["passcode", "Enter passcode"],
+  ]) {
+    const [viewName, query] = view.split("&");
+    await page.goto(`/#/preview?view=${viewName}${query ? `&${query}` : ""}`);
+    await expect(page).toHaveURL(new RegExp(`view=${viewName}`));
+    await expect(page.locator(".bank-phone")).toContainText(marker);
+    await expect(nativeApp).not.toHaveClass(/bank-dark/);
+  }
+
+  await page.goto("/#/preview?sheet=profile");
+  const profileEditor = page.getByRole("dialog", { name: "Profile" });
+  await expect(profileEditor).toBeVisible();
+  await expect(profileEditor.locator(".bank-profile-editor-form")).toHaveCSS("padding-top", "18px");
+  await expect(profileEditor.locator(".bank-profile-large-initials")).toHaveCSS("width", "88px");
+  await page.getByRole("button", { name: "Close dialog" }).click();
+
+  await page.goto("/#/preview?sheet=transfer");
+  const transferDialog = page.getByRole("dialog", { name: "Transfer" });
+  await expect(transferDialog).toBeVisible();
+  await expect(nativeApp).not.toHaveClass(/bank-dark/);
+  await transferDialog.getByRole("button", { name: "Close transfer" }).click();
+  await expect(transferDialog).toHaveCount(0);
+
+  await page.goto("/#/preview?sheet=switchkit");
+  await expect(page.getByRole("dialog", { name: "Switch Kit" })).toBeVisible();
+  await expect(nativeApp).not.toHaveClass(/bank-dark/);
+
+  expect(authRequests).toEqual([]);
+});
+
+test("Justine can sign in with her demo credentials and PIN", async ({ page }) => {
+  await page.goto("/#/login");
+  await page.getByLabel("User ID").fill("justine.carrillo");
+  await page.getByLabel("Password").fill("bravera2024");
+  await page.getByRole("button", { name: "Sign in securely" }).click();
+  await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
+  for (const digit of ["1", "2", "3", "4"]) {
+    await page.getByRole("button", { name: `Digit ${digit}`, exact: true }).click();
+  }
+  await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
 });

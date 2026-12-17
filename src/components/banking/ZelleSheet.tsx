@@ -77,7 +77,7 @@ export function ZelleSheet({
 
   const defaultSource = eligibleAccounts.some((a) => a.id === initialAccount)
     ? initialAccount
-    : enrollment.receiveAccountId || "checking";
+    : enrollment.receiveAccountId || "daily";
 
   const [tab, setTab] = useState<ZelleTab>(
     enrollment.enrolled ? "send" : "settings",

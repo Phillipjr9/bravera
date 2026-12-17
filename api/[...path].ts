@@ -1,21 +1,32 @@
 import { app } from "../server/index.js";
+import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
 
-// Vercel's catch-all function can expose the route tail without the /api prefix.
-// Normalize both forms so Express sees the same paths in production and locally.
+export { normalizeApiUrl, normalizeNamespaceApiUrl };
+
 export function dispatchApi(req: any, res: any) {
-  const requestUrl = typeof req.url === "string" ? req.url : "/";
-  const parsed = new URL(requestUrl, "http://vercel.local");
-  let pathname = parsed.pathname;
-  const catchAll = req.query?.path;
-  if ((pathname === "/" || pathname === "/api") && catchAll) {
-    const tail = Array.isArray(catchAll) ? catchAll.join("/") : String(catchAll);
-    pathname = `/api/${tail.replace(/^\/+|\/+$/g, "")}`;
-    parsed.searchParams.delete("path");
-  } else if (!pathname.startsWith("/api/")) {
-    pathname = `/api${pathname.startsWith("/") ? "" : "/"}${pathname}`;
-  }
-  req.url = `${pathname}${parsed.search}`;
+  req.url = normalizeApiUrl(req);
   return app(req, res);
+}
+
+export function dispatchNamespaceApi(req: any, res: any, namespace: string) {
+  req.url = normalizeNamespaceApiUrl(req, namespace);
+  return app(req, res);
+}
+
+export function dispatchAuthApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "auth");
+}
+
+export function dispatchCustomerApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "customer");
+}
+
+export function dispatchLedgerApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "ledger");
+}
+
+export function dispatchStaffApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "staff");
 }
 
 export default dispatchApi;

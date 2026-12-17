@@ -7,6 +7,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const apiPort = Number(process.env.API_PORT || 3002);
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -19,10 +20,11 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     allowedHosts: true,
-    port: 5173,
+    port: 3001,
+    strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:3001",
+        target: `http://127.0.0.1:${apiPort}`,
         changeOrigin: true,
       },
     },

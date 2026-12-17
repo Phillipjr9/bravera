@@ -5,7 +5,7 @@ export function useLocalStore<T>(
   initialValue: T,
   migrate?: (raw: unknown) => T,
 ) {
-  // Simulator state is browser-local, but must not be shared between users.
+  // Demo state is browser-local, but must not be shared between users.
   // The session key itself stays global so login and the route guard can use it.
   const storageKey = (() => {
     if (!key.startsWith("bravera-mobile-")) return key;

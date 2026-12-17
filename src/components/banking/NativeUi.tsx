@@ -1,7 +1,19 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import {
+  Banknote,
+  BriefcaseBusiness,
+  CarFront,
   ChevronLeft,
+  ChevronRight,
+  CircleDollarSign,
+  Coffee,
+  HeartPulse,
   Info,
+  Lightbulb,
+  ReceiptText,
+  ShoppingBasket,
+  ShoppingBag,
+  Store,
   MoreHorizontal,
   NotebookPen,
   Paperclip,
@@ -45,12 +57,22 @@ export function NativeSheet({
   onClose,
   drawer = false,
   wide = false,
+  fullScreen = false,
+  hideHandle = false,
+  className = "",
+  headerLeft,
+  headerRight,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   drawer?: boolean;
   wide?: boolean;
+  fullScreen?: boolean;
+  hideHandle?: boolean;
+  className?: string;
+  headerLeft?: ReactNode;
+  headerRight?: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -62,7 +84,7 @@ export function NativeSheet({
     const selector =
       "button:not(:disabled), a[href], input:not(:disabled), select, textarea, [tabindex='0']";
     const focusTimer = window.setTimeout(() => {
-      (el?.querySelector(selector) as HTMLElement | null)?.focus();
+      el?.focus({ preventScroll: true });
     }, 80);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
@@ -72,10 +94,10 @@ export function NativeSheet({
       ).filter((item) => item.offsetParent !== null);
       const first = controls[0];
       const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === el)) {
         event.preventDefault();
         last?.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === el)) {
         event.preventDefault();
         first?.focus();
       }
@@ -89,7 +111,7 @@ export function NativeSheet({
   }, []);
 
   return (
-    <div className={`bank-overlay ${drawer ? "bank-overlay-drawer" : ""}`}>
+    <div className={`bank-overlay ${drawer ? "bank-overlay-drawer" : ""} ${fullScreen ? "bank-overlay-fullscreen" : ""}`}>
       <button
         className="bank-scrim"
         aria-label={`Close ${title.toLowerCase()}`}
@@ -97,21 +119,29 @@ export function NativeSheet({
       />
       <div
         ref={panel}
-        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""}`}
+        className={`bank-sheet ${drawer ? "bank-drawer" : ""} ${wide ? "bank-sheet-wide" : ""} ${fullScreen ? "bank-sheet-fullscreen" : ""} ${className}`}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="bank-sheet-title"
       >
-        {!drawer && <div className="bank-sheet-handle" aria-hidden="true" />}
+        {!drawer && !hideHandle && <div className="bank-sheet-handle" aria-hidden="true" />}
         <header className="bank-sheet-heading">
+          <div className="bank-sheet-header-side">
+            {headerLeft ?? <span className="bank-sheet-header-spacer" />}
+          </div>
           <h2 id="bank-sheet-title">{title}</h2>
-          <button
-            className="bank-icon-button"
-            aria-label="Close dialog"
-            onClick={onClose}
-          >
-            <X size={22} />
-          </button>
+          <div className="bank-sheet-header-side">
+            {headerRight ?? (
+              <button
+                className="bank-icon-button"
+                aria-label="Close dialog"
+                onClick={onClose}
+              >
+                <X size={22} />
+              </button>
+            )}
+          </div>
         </header>
         <div className="bank-sheet-body">{children}</div>
       </div>
@@ -192,6 +222,53 @@ export function AccountSummary({
   );
 }
 
+function MerchantIcon({ transaction }: { transaction: Transaction }) {
+  const name = transaction.name.toLowerCase();
+  if (transaction.status === "Pending") return null;
+  if (transaction.metadata?.originalLogoId === "bravera-funding") return <img className="bank-merchant-icon bank-merchant-logo" src="/images/mobile/trimmed-menu-logo.png" alt="Bravera Bank" />;
+  const logo = (file: string, alt: string) => (
+    <img
+      className="bank-merchant-icon bank-merchant-logo"
+      src={`/images/mobile/transaction-icons/${file}.png`}
+      alt={alt}
+    />
+  );
+  if (name.includes("sezzle")) return logo("sezzle", "Sezzle");
+  if (name.includes("playstation")) return logo("playstation", "PlayStation");
+  if (name.includes("uphold")) return logo("uphold", "Uphold");
+  if (name.includes("kraken")) return logo("kraken", "Kraken");
+  const merchantLogo = (file: string, alt: string) => (
+    <img className="bank-merchant-icon bank-merchant-logo" src={`/images/mobile/transaction-logos/${file}.svg`} alt={alt} />
+  );
+  if (name.includes("instacart")) return merchantLogo("instacart", "Instacart");
+  if (name.includes("shell")) return merchantLogo("shell", "Shell");
+  if (name.includes("starbucks")) return merchantLogo("starbucks", "Starbucks");
+  if (name.includes("mcdonald")) return merchantLogo("mcdonalds", "McDonald's");
+  if (name.includes("taco bell")) return merchantLogo("tacobell", "Taco Bell");
+  if (name.includes("lyft")) return merchantLogo("lyft", "Lyft");
+  if (name.includes("uber")) return merchantLogo("uber", "Uber");
+  if (name.includes("target")) return merchantLogo("target", "Target");
+  if (name.includes("nike")) return merchantLogo("nike", "Nike");
+  if (name.includes("paypal")) return merchantLogo("paypal", "PayPal");
+  if (name.includes("netflix")) return merchantLogo("netflix", "Netflix");
+  if (name.includes("spotify")) return merchantLogo("spotify", "Spotify");
+
+  let Icon = ReceiptText;
+  let tone = "default";
+  if (/direct deposit|payroll|paycheck/.test(name)) { Icon = BriefcaseBusiness; tone = "income"; }
+  else if (/atm withdrawal|cash deposit/.test(name)) { Icon = Banknote; tone = "cash"; }
+  else if (/grocery|market/.test(name) || transaction.category === "Groceries") { Icon = ShoppingBasket; tone = "grocery"; }
+  else if (/gas station|fuel|transit|transportation/.test(name) || transaction.category === "Transportation") { Icon = CarFront; tone = "transport"; }
+  else if (/coffee/.test(name)) { Icon = Coffee; tone = "dining"; }
+  else if (/restaurant/.test(name) || transaction.category === "Dining") { Icon = Store; tone = "dining"; }
+  else if (/retail|online purchase/.test(name)) { Icon = ShoppingBag; tone = "shopping"; }
+  else if (/pharmacy|health|fitness/.test(name) || transaction.category === "Health") { Icon = HeartPulse; tone = "health"; }
+  else if (/electric|water|phone|internet|utility|bill payment/.test(name) || transaction.category === "Utilities") { Icon = Lightbulb; tone = "utilities"; }
+  else if (/interest/.test(name)) { Icon = CircleDollarSign; tone = "income"; }
+
+  return <span className={`bank-merchant-icon bank-merchant-symbol bank-merchant-symbol-${tone}`} aria-hidden="true"><Icon size={19} strokeWidth={1.8} /></span>;
+}
+
 export function TransactionRow({
   transaction,
   account,
@@ -217,46 +294,56 @@ export function TransactionRow({
 }) {
   return (
     <button
+      type="button"
       className={`bank-transaction bank-tx-enter ${overview ? "bank-transaction-overview" : ""} ${isNew ? "bank-tx-new" : ""} ${selected ? "is-selected-tx" : ""}`}
       style={{ "--tx-i": index } as CSSProperties}
       onClick={onOpen}
+      aria-label={`View details for ${transaction.name}. ${transaction.amount > 0 ? "Credit" : "Debit"} of ${money(Math.abs(transaction.amount))} on ${dateLabel(transaction.date, "full")}, ${account.name}${transaction.status === "Pending" ? ", pending" : ""}.`}
     >
-      <span className="bank-transaction-top">
-        <span className="bank-transaction-name">
-          {transaction.name}
-          {!overview && transaction.status === "Pending" && (
-            <span className="bank-pending-pill">Pending</span>
-          )}
+      <MerchantIcon transaction={transaction} />
+      <span className="bank-transaction-content">
+        <span className="bank-transaction-top">
+          <span className="bank-transaction-name">
+            {transaction.name}
+            {!overview && transaction.status === "Pending" && (
+              <span className="bank-pending-pill">Pending</span>
+            )}
+          </span>
+          <span
+            className={`bank-transaction-amount ${transaction.amount > 0 ? "bank-credit" : ""}`}
+          >
+            {transaction.amount > 0 ? "+" : ""}
+            {money(Math.abs(transaction.amount))}
+          </span>
         </span>
-        <span
-          className={`bank-transaction-amount ${transaction.amount > 0 ? "bank-credit" : ""}`}
-        >
-          {transaction.amount > 0 ? "+" : ""}
-          {money(Math.abs(transaction.amount))}
-        </span>
+        {overview ? (
+          <span className="bank-transaction-meta">
+            {transaction.status === "Pending" ? <span className="bank-pending-pill">Pending</span> : null}
+            {transaction.category && transaction.status !== "Pending" ? `${transaction.category}, ` : ""}
+            {dateLabel(transaction.date)}, {account.name}
+          </span>
+        ) : (
+          <span className="bank-transaction-meta">{account.name}</span>
+        )}
+        {!overview && note && (
+          <span className="bank-transaction-note">
+            <NotebookPen size={13} />
+            {note}
+          </span>
+        )}
+        {!overview && attached && (
+          <span className="bank-transaction-note">
+            <Paperclip size={13} />
+            Image attached
+          </span>
+        )}
+        {!overview && flagged && (
+          <span className="bank-transaction-flag">
+            Flagged for review
+          </span>
+        )}
       </span>
-      {overview && (
-        <span className="bank-transaction-meta">
-          {dateLabel(transaction.date)}, {account.name}
-        </span>
-      )}
-      {!overview && note && (
-        <span className="bank-transaction-note">
-          <NotebookPen size={13} />
-          {note}
-        </span>
-      )}
-      {!overview && attached && (
-        <span className="bank-transaction-note">
-          <Paperclip size={13} />
-          Image attached
-        </span>
-      )}
-      {!overview && flagged && (
-        <span className="bank-transaction-flag">
-          Flagged for review
-        </span>
-      )}
+      <ChevronRight className="bank-transaction-chevron" size={18} aria-hidden="true" />
     </button>
   );
 }

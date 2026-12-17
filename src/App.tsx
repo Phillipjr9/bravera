@@ -4,6 +4,7 @@ import { Footer, Header, LoginPanel, MenuPanel, QuickLinksPanel, type Flyout } f
 import Home from "./pages/Home";
 import { ResolvedRoute } from "./pages/Dynamic";
 import { LoginPage, SignupPage } from "./pages/Auth";
+import { BankingPreviewPage } from "./pages/BankingPreview";
 
 function Shell() {
   const [flyout, setFlyout] = useState<Flyout>(null);
@@ -14,7 +15,8 @@ function Shell() {
   const isDashboard =
     location.pathname === "/dashboards" ||
     location.pathname.startsWith("/dashboards/") ||
-    location.pathname === "/admin";
+    location.pathname === "/admin" ||
+    location.pathname === "/preview";
 
   /* scroll to top + close any open flyout on navigation */
   useEffect(() => {
@@ -48,11 +50,22 @@ function Shell() {
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<LoginPage onClose={() => navigate("/")} />} />
           <Route path="/signup" element={<SignupPage onClose={() => navigate("/")} />} />
+          <Route path="/preview" element={<BankingPreviewPage />} />
           <Route path="*" element={<ResolvedRoute />} />
         </Routes>
       </main>
 
       {!isDashboard && !isAuth && <Footer />}
+      {import.meta.env.DEV && location.pathname === "/" && (
+        <button
+          type="button"
+          className="fixed bottom-5 right-5 z-[250] inline-flex items-center gap-2 rounded-full border border-gold/40 bg-charcoal px-5 py-3 font-heading text-[13px] font-semibold text-white shadow-xl transition hover:bg-[#292725] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
+          onClick={() => navigate("/login")}
+          aria-label="Sign in to online banking"
+        >
+          Sign in to online banking <span aria-hidden="true">↗</span>
+        </button>
+      )}
     </div>
   );
 }

@@ -8,6 +8,8 @@ export type AuthSession = {
     email: string;
     memberSince: string;
     userId?: string;
+    phone?: string;
+    address?: string;
   } | null;
 };
 
@@ -19,9 +21,18 @@ export const EMPTY_SESSION: AuthSession = {
 };
 
 export const SEED_USER = {
-  first: "Michael",
-  last: "Anderson",
-  email: "michael.anderson@example.com",
+  first: "Justine",
+  last: "Carrillo",
+  email: "zjxiera10@example.com",
   memberSince: "2019",
-  userId: "michael.anderson",
+  userId: "justine.carrillo",
+  phone: "",
+  address: "",
+};
+
+export const PREVIEW_SESSION: AuthSession = {
+  signedIn: true,
+  pinVerified: true,
+  hasPin: true,
+  user: SEED_USER,
 };

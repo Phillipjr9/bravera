@@ -1,211 +1,551 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  BellRing, CreditCard, FileText, Fingerprint, LockKeyhole, Mail, Palette,
-  Receipt, Save, ShieldAlert, Trash2, UserRound, Wallet,
+  ArrowLeft, BellRing, ChevronRight, CircleAlert, FileText,
+  Lock, LogOut, Mail, Plane, Plus, ShieldCheck, Trash2,
 } from "lucide-react";
-import { ACCOUNTS, MOBILE_ASSETS, type Account, type AppSettings } from "../../data/mobileBanking";
-import { BankNotice } from "./NativeUi";
+import {
+  getDefaultCardSettings,
+  MOBILE_ASSETS,
+  type Account,
+  type AppSettings,
+  type BankCard,
+  type CardSettings,
+} from "../../data/mobileBanking";
 
-function Toggle({
-  label, description, checked, onChange, icon: Icon,
+type SettingsSubpage = "device" | "security" | "alerts" | "travel" | "feedback" | "agreements" | "remove";
+
+type SettingsPanelProps = {
+  settings: AppSettings;
+  onChange: (patch: Partial<AppSettings>) => void;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  onPasscode: () => void;
+  notify: (message: string) => void;
+  onOpenProfile: () => void;
+  onRemoveProfile: () => void;
+  previewMode?: boolean;
+  accounts: Account[];
+  cards: BankCard[];
+  cardPrefs: Record<string, CardSettings>;
+  onChangeCard: (cardId: string, patch: Partial<CardSettings>) => void;
+  onOpenAccounts: () => void;
+  onAddAccount: () => void;
+  onVerifyDevice: (pin: string) => Promise<void>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  onChangePin: (currentPin: string, newPin: string) => Promise<void>;
+  onSendFeedback: (message: string) => Promise<void>;
+};
+
+function SettingsToggle({
+  label,
+  description,
+  checked,
+  onChange,
 }: {
-  label: string; description?: string; checked: boolean; onChange: (v: boolean) => void; icon?: typeof BellRing;
+  label: string;
+  description?: string;
+  checked: boolean;
+  onChange: () => void;
 }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} className="bank-switch-row bank-control-row" onClick={() => onChange(!checked)}>
-      <span className="bank-control-text">
-        {Icon && <Icon size={17} className="bank-control-icon" />}
-        <span><strong>{label}</strong>{description && <small>{description}</small>}</span>
+    <div className="bank-settings-control-row">
+      <span className="bank-settings-control-copy">
+        <strong>{label}</strong>
+        {description && <small>{description}</small>}
       </span>
-      <span className={`bank-switch-pill ${checked ? "is-on" : ""}`}><span /></span>
-    </button>
-  );
-}
-
-function Segment<T extends string>({
-  label, value, options, onChange,
-}: {
-  label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div className="bank-segment-block">
-      <span className="bank-segment-label">{label}</span>
-      <div className="bank-segment" role="radiogroup" aria-label={label}>
-        {options.map((o) => (
-          <button key={o.value} type="button" role="radio" aria-checked={value === o.value} className={value === o.value ? "is-active" : ""} onClick={() => onChange(o.value)}>
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-label={label}
+        aria-checked={checked}
+        className={`bank-settings-switch ${checked ? "is-on" : ""}`}
+        onClick={onChange}
+      >
+        <span />
+      </button>
     </div>
   );
 }
 
-export function SettingsPanel({
-  settings, onChange, firstName, accounts = ACCOUNTS, onRename, hideBalances, onToggleHideBalances, onReset, onPasscode, notify, onChangePassword,
-}: {
-  settings: AppSettings;
-  accounts?: Account[];
-  onChange: (patch: Partial<AppSettings>) => void;
-  firstName: string;
-  onRename: (name: string) => void;
-  hideBalances: boolean;
-  onToggleHideBalances: () => void;
-  onReset: () => void;
-  onPasscode: () => void;
-  notify: (message: string) => void;
-  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
-}) {
-  const [nameDraft, setNameDraft] = useState(firstName);
-  const [thresholdDraft, setThresholdDraft] = useState({
-    large: String(settings.largePurchaseThreshold),
-    low: String(settings.lowBalanceThreshold),
-  });
-  const [passwordDraft, setPasswordDraft] = useState({ current: "", next: "", confirm: "" });
+function SettingsCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="bank-settings-detail-card">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
 
-  const saveName = (e: FormEvent) => {
-    e.preventDefault();
-    if (!nameDraft.trim()) return;
-    onRename(nameDraft.trim().slice(0, 20));
-    notify("Display name updated.");
+export function SettingsPanel({
+  settings,
+  onChange,
+  firstName,
+  lastName,
+  phone,
+  onPasscode,
+  notify,
+  onOpenProfile,
+  onRemoveProfile,
+  previewMode = false,
+  accounts,
+  cards,
+  cardPrefs,
+  onChangeCard,
+  onOpenAccounts,
+  onAddAccount,
+  onVerifyDevice,
+  onChangePassword,
+  onChangePin,
+  onSendFeedback,
+}: SettingsPanelProps) {
+  const [subpage, setSubpage] = useState<SettingsSubpage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordStatus, setPasswordStatus] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [pinStatus, setPinStatus] = useState("");
+  const [devicePin, setDevicePin] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
+  const [destination, setDestination] = useState("");
+  const [travelStart, setTravelStart] = useState(today);
+  const [travelEnd, setTravelEnd] = useState(today);
+  const [largePurchaseThreshold, setLargePurchaseThreshold] = useState(String(settings.largePurchaseThreshold));
+  const [lowBalanceThreshold, setLowBalanceThreshold] = useState(String(settings.lowBalanceThreshold));
+
+  useEffect(() => setLargePurchaseThreshold(String(settings.largePurchaseThreshold)), [settings.largePurchaseThreshold]);
+  useEffect(() => setLowBalanceThreshold(String(settings.lowBalanceThreshold)), [settings.lowBalanceThreshold]);
+
+  const openSubpage = (next: SettingsSubpage) => {
+    setError("");
+    setStatus("");
+    setPasswordError("");
+    setPasswordStatus("");
+    setPinError("");
+    setPinStatus("");
+    setSubpage(next);
   };
-  const saveThresholds = (e: FormEvent) => {
-    e.preventDefault();
-    const large = Math.round(Number(thresholdDraft.large) * 100) / 100;
-    const low = Math.round(Number(thresholdDraft.low) * 100) / 100;
-    if (!(large > 0) || !(low >= 0)) return notify("Alert amounts must be $0.00 or more.");
-    onChange({ largePurchaseThreshold: large, lowBalanceThreshold: low });
-    notify("Alert amounts saved.");
+  const closeSubpage = () => {
+    setError("");
+    setStatus("");
+    setPasswordError("");
+    setPasswordStatus("");
+    setPinError("");
+    setPinStatus("");
+    setDevicePin("");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setCurrentPin("");
+    setNewPin("");
+    setConfirmPin("");
+    setFeedback("");
+    setSubpage(null);
   };
-  const savePassword = async (e: FormEvent) => {
-    e.preventDefault();
-    if (passwordDraft.next.length < 8) return notify("New password must be at least 8 characters.");
-    if (passwordDraft.next !== passwordDraft.confirm) return notify("Passwords don't match.");
+  const submit = (callback: () => Promise<void>, successMessage: string) => async (event: FormEvent) => {
+    event.preventDefault();
+    setError("");
+    setStatus("");
+    setBusy(true);
     try {
-      await onChangePassword(passwordDraft.current, passwordDraft.next);
-      setPasswordDraft({ current: "", next: "", confirm: "" });
-      notify("Password changed successfully.");
-    } catch (error) {
-      notify(error instanceof Error ? error.message : "Unable to change password.");
+      await callback();
+      setStatus(successMessage);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't complete that request. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const updateThreshold = (key: "largePurchaseThreshold" | "lowBalanceThreshold", raw: string) => {
+    if (key === "largePurchaseThreshold") setLargePurchaseThreshold(raw);
+    else setLowBalanceThreshold(raw);
+    const amount = Number(raw);
+    if (Number.isInteger(amount) && amount >= 1 && amount <= 50_000) {
+      if (key === "largePurchaseThreshold") onChange({ largePurchaseThreshold: amount });
+      else onChange({ lowBalanceThreshold: amount });
+    }
+  };
+  const normalizeThreshold = (key: "largePurchaseThreshold" | "lowBalanceThreshold", raw: string) => {
+    const parsed = Number(raw);
+    const amount = Number.isFinite(parsed) ? Math.min(50_000, Math.max(1, Math.round(parsed))) : 1;
+    const normalized = String(amount);
+    if (key === "largePurchaseThreshold") {
+      setLargePurchaseThreshold(normalized);
+      onChange({ largePurchaseThreshold: amount });
+    } else {
+      setLowBalanceThreshold(normalized);
+      onChange({ lowBalanceThreshold: amount });
     }
   };
 
-  return (
-    <div className="bank-settings">
-      <aside className="bank-settings-side">
-      {/* Profile */}
-      <section className="bank-control-group">
-        <h3><UserRound size={16} /> Profile</h3>
-        <div className="bank-settings-profile">
-          <img src={MOBILE_ASSETS.avatar} alt="Profile photo" />
-          <div>
-            <strong>{firstName}</strong>
-            <span>Customer profile</span>
-          </div>
-        </div>
-        <form onSubmit={saveName} className="bank-inline-field">
-          <label htmlFor="settings-name">Display name</label>
-          <input id="settings-name" value={nameDraft} onChange={(e) => setNameDraft(e.target.value)} maxLength={20} required />
-          <button type="submit" className="bank-secondary-button"><Save size={15} /> Save</button>
-        </form>
-      </section>
+  const deviceVerified = Boolean(settings.deviceVerified);
+  const settingsCard = cards[0];
+  const activeCardPrefs = settingsCard
+    ? (cardPrefs[settingsCard.id] ?? getDefaultCardSettings(settingsCard.id))
+    : null;
+  const activeTravelNotices = activeCardPrefs?.travelNotices ?? [];
 
-      </aside>
-      <div className="bank-settings-main">
-      {/* Security */}
-      <section className="bank-control-group">
-        <h3><ShieldAlert size={16} /> Security</h3>
-        <button type="button" className="bank-settings-link" onClick={onPasscode}>
-          <LockKeyhole size={17} /> Lock session
+  const renderSubpage = () => {
+    if (!subpage) return null;
+    const pageTitles: Record<SettingsSubpage, string> = {
+      device: "Verify this device",
+      security: "Security",
+      alerts: "Alerts",
+      travel: "Travel notices",
+      feedback: "Send feedback",
+      agreements: "User agreements",
+      remove: "Remove profile",
+    };
+    const header = (
+      <div className="bank-settings-subpage-header">
+        <button type="button" className="bank-settings-back" onClick={closeSubpage}>
+          <ArrowLeft size={18} />
+          <span>Settings</span>
         </button>
-        <Segment label="Auto-lock after inactivity" value={settings.autoLock} options={[{ value: "1", label: "1 min" }, { value: "5", label: "5 min" }, { value: "15", label: "15 min" }, { value: "30", label: "30 min" }]} onChange={(v) => { onChange({ autoLock: v }); notify(`Auto-lock set to ${v} minute${v === "1" ? "" : "s"}.`); }} />
-        <Toggle label="Biometric sign-in" description="Face ID or fingerprint instead of passcode" checked={settings.biometricUnlock} icon={Fingerprint} onChange={(v) => { onChange({ biometricUnlock: v }); notify(v ? "Biometric sign-in enabled." : "Biometric sign-in disabled."); }} />
-        <Toggle label="Hide account balances" description="Mask balances on the dashboard" checked={hideBalances} icon={Wallet} onChange={() => { onToggleHideBalances(); notify(hideBalances ? "Balances shown." : "Balances hidden."); }} />
-        <form onSubmit={savePassword} className="bank-form-grid bank-mt-sm">
-          <label>
-            <span>Current password</span>
-            <input type="password" autoComplete="current-password" value={passwordDraft.current} onChange={(e) => setPasswordDraft((d) => ({ ...d, current: e.target.value }))} required />
-          </label>
-          <label>
-            <span>New password</span>
-            <input type="password" autoComplete="new-password" minLength={8} value={passwordDraft.next} onChange={(e) => setPasswordDraft((d) => ({ ...d, next: e.target.value }))} required />
-          </label>
-          <label>
-            <span>Confirm new password</span>
-            <input type="password" autoComplete="new-password" minLength={8} value={passwordDraft.confirm} onChange={(e) => setPasswordDraft((d) => ({ ...d, confirm: e.target.value }))} required />
-          </label>
-          <button type="submit" className="bank-secondary-button">Change password</button>
-        </form>
-      </section>
+        <h2>{pageTitles[subpage]}</h2>
+      </div>
+    );
 
-      {/* Alerts */}
-      <section className="bank-control-group">
-        <h3><BellRing size={16} /> Alerts &amp; notifications</h3>
-        <Toggle label="Transaction alerts" description="Push for every posted transaction" checked={settings.txAlerts} icon={Receipt} onChange={(v) => { onChange({ txAlerts: v }); notify(v ? "Transaction alerts on." : "Transaction alerts off."); }} />
-        <Toggle label="Large purchase alert" description={`Purchases over ${settings.largePurchaseThreshold >= 0 ? "$" + settings.largePurchaseThreshold.toFixed(2) : "$0.00"}`} checked={settings.largePurchaseAlert} icon={CreditCard} onChange={(v) => { onChange({ largePurchaseAlert: v }); notify(v ? "Large purchase alerts on." : "Large purchase alerts off."); }} />
-        <Toggle label="Low balance alert" description={`Balance under $${settings.lowBalanceThreshold.toFixed(2)}`} checked={settings.lowBalanceAlert} onChange={(v) => { onChange({ lowBalanceAlert: v }); notify(v ? "Low balance alerts on." : "Low balance alerts off."); }} />
-        <Toggle label="Payment due reminders" description="Loans, cards and bills" checked={settings.paymentReminders} onChange={(v) => { onChange({ paymentReminders: v }); notify(v ? "Payment reminders on." : "Payment reminders off."); }} />
-        <Toggle label="Deposit received alerts" checked={settings.depositAlerts} onChange={(v) => { onChange({ depositAlerts: v }); notify(v ? "Deposit alerts on." : "Deposit alerts off."); }} />
-        <Toggle label="Security alerts" description="Card lock, password changes and sign-ins" checked={settings.securityAlerts} icon={ShieldAlert} onChange={(v) => { onChange({ securityAlerts: v }); notify(v ? "Security alerts on." : "Security alerts off."); }} />
-        <form onSubmit={saveThresholds} className="bank-form-grid bank-mt-sm">
-          <div>
-            <label htmlFor="settings-large">Large purchase over</label>
-            <div className="bank-amount-field"><span>$</span><input id="settings-large" type="number" inputMode="decimal" min="0" step="0.01" value={thresholdDraft.large} onChange={(e) => setThresholdDraft((d) => ({ ...d, large: e.target.value }))} /></div>
-          </div>
-          <div>
-            <label htmlFor="settings-low">Low balance under</label>
-            <div className="bank-amount-field"><span>$</span><input id="settings-low" type="number" inputMode="decimal" min="0" step="0.01" value={thresholdDraft.low} onChange={(e) => setThresholdDraft((d) => ({ ...d, low: e.target.value }))} /></div>
-          </div>
-          <button type="submit" className="bank-secondary-button">Save alert amounts</button>
-        </form>
-      </section>
-
-      {/* Statements */}
-      <section className="bank-control-group">
-        <h3><FileText size={16} /> Statements &amp; documents</h3>
-        <Segment label="Statement delivery" value={settings.statements} options={[{ value: "electronic", label: "E-statements" }, { value: "paper", label: "Paper by mail" }]} onChange={(v) => { onChange({ statements: v }); notify(v === "electronic" ? "E-statements selected." : "Paper statements selected."); }} />
-        <label className="bank-select-block" htmlFor="settings-default-acct">
-          <span>Default account for transfers &amp; Zelle®</span>
-          <select id="settings-default-acct" value={settings.defaultAccountId} onChange={(e) => { onChange({ defaultAccountId: e.target.value }); notify("Default account updated."); }}>
-            {accounts.filter((a) => a.kind === "deposit").map((a) => (
-              <option key={a.id} value={a.id}>{a.name} x{a.number}</option>
-            ))}
-          </select>
-        </label>
-      </section>
-
-      {/* Communications & appearance */}
-      <section className="bank-control-group">
-        <h3><Mail size={16} /> Communications</h3>
-        <Toggle label="Promotional emails" description="Offers, product news and financial tips" checked={settings.marketingEmails} icon={Mail} onChange={(v) => { onChange({ marketingEmails: v }); notify(v ? "Promotional emails on." : "Promotional emails off."); }} />
-        <div className="bank-select-block">
-          <span><Palette size={15} /> Appearance</span>
-          <div className="bank-segment" role="radiogroup" aria-label="Appearance">
-            {([["light", "Light"], ["dark", "Dark"], ["system", "System"]] as const).map(([v, label]) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={settings.theme === v}
-                className={settings.theme === v ? "is-active" : ""}
-                onClick={() => { onChange({ theme: v }); notify(`Appearance set to ${label}.`); }}
-              >
-                {label}
+    let content: ReactNode = null;
+    if (subpage === "device") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          {deviceVerified ? (
+            <SettingsCard title="This device is verified">
+              <p className="bank-settings-detail-copy">This browser was verified after entering your account PIN. Verification is stored on this device.</p>
+              {status && <p className="bank-settings-success" role="status">{status}</p>}
+              <button type="button" className="bank-secondary-button" onClick={() => { onChange({ deviceVerified: false }); notify("Device verification removed from this browser."); closeSubpage(); }}>
+                Remove device verification
               </button>
-            ))}
+            </SettingsCard>
+          ) : (
+            <SettingsCard title="Confirm it’s you">
+              <p className="bank-settings-detail-copy">Re-enter your four-digit banking PIN to verify this browser. The PIN is checked by your signed-in banking session and is never saved in the settings.</p>
+              {previewMode && <p className="bank-settings-demo-note">Demo preview PIN: 1234. This preview verification is local to this browser.</p>}
+              <form className="bank-settings-form" onSubmit={submit(async () => {
+                await onVerifyDevice(devicePin);
+                onChange({ deviceVerified: true });
+                setDevicePin("");
+                notify("This browser has been verified.");
+              }, "Device verified.")}>
+                <label htmlFor="settings-device-pin">Four-digit PIN</label>
+                <input id="settings-device-pin" type="password" inputMode="numeric" autoComplete="current-password" pattern="[0-9]{4}" maxLength={4} minLength={4} value={devicePin} onChange={(event) => setDevicePin(event.target.value.replace(/\D/g, "").slice(0, 4))} required />
+                {error && <p className="bank-settings-error" role="alert">{error}</p>}
+                {status && <p className="bank-settings-success" role="status">{status}</p>}
+                <button type="submit" className="bank-primary-button" disabled={busy || devicePin.length !== 4}>{busy ? "Verifying…" : "Verify this device"}</button>
+              </form>
+            </SettingsCard>
+          )}
+        </div>
+      );
+    } else if (subpage === "security") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          <SettingsCard title="Session security">
+            <label className="bank-settings-field" htmlFor="settings-auto-lock">
+              <span>Auto-lock after inactivity</span>
+              <select id="settings-auto-lock" value={settings.autoLock} onChange={(event) => onChange({ autoLock: event.target.value as AppSettings["autoLock"] })}>
+                <option value="1">1 minute</option>
+                <option value="5">5 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+              </select>
+            </label>
+            <SettingsToggle
+              label="Biometric unlock preference"
+              description="Saved as a preference. This web version does not launch Face ID or fingerprint prompts."
+              checked={settings.biometricUnlock}
+              onChange={() => onChange({ biometricUnlock: !settings.biometricUnlock })}
+            />
+            <button type="button" className="bank-secondary-button" onClick={onPasscode}>
+              <Lock size={17} /> Lock banking session now
+            </button>
+          </SettingsCard>
+
+          <SettingsCard title="Change password">
+            {previewMode ? (
+              <p className="bank-settings-detail-copy">Password changes are disabled in the development preview. Sign in to your own banking profile to update your password.</p>
+            ) : (
+              <form className="bank-settings-form" onSubmit={async (event) => {
+                event.preventDefault(); setPasswordError(""); setPasswordStatus(""); setBusy(true);
+                try {
+                  if (newPassword !== confirmPassword) throw new Error("The new passwords do not match.");
+                  await onChangePassword(currentPassword, newPassword);
+                  setCurrentPassword(""); setNewPassword(""); setConfirmPassword("");
+                  setPasswordStatus("Password changed. Use your new password the next time you sign in.");
+                } catch (err) {
+                  setPasswordError(err instanceof Error ? err.message : "We couldn't update your password. Please try again.");
+                } finally { setBusy(false); }
+              }}>
+                <label htmlFor="settings-current-password">Current password</label>
+                <input id="settings-current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+                <label htmlFor="settings-new-password">New password</label>
+                <input id="settings-new-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+                <label htmlFor="settings-confirm-password">Confirm new password</label>
+                <input id="settings-confirm-password" type="password" autoComplete="new-password" minLength={8} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
+                {passwordError && <p className="bank-settings-error" role="alert">{passwordError}</p>}
+                {passwordStatus && <p className="bank-settings-success" role="status">{passwordStatus}</p>}
+                <button type="submit" className="bank-primary-button" disabled={busy}>{busy ? "Updating…" : "Update password"}</button>
+              </form>
+            )}
+          </SettingsCard>
+
+          <SettingsCard title="Change PIN">
+            {previewMode ? (
+              <p className="bank-settings-detail-copy">PIN changes are disabled in the development preview so the shared demo account stays unchanged. Sign in to your own banking profile to update your PIN.</p>
+            ) : (
+              <form className="bank-settings-form" onSubmit={async (event) => {
+                event.preventDefault(); setPinError(""); setPinStatus(""); setBusy(true);
+                try {
+                  if (newPin !== confirmPin) throw new Error("The new PINs do not match.");
+                  if (newPin === currentPin) throw new Error("Choose a new PIN that differs from your current PIN.");
+                  await onChangePin(currentPin, newPin);
+                  setCurrentPin(""); setNewPin(""); setConfirmPin("");
+                  setPinStatus("PIN changed. Enter your new PIN to unlock banking.");
+                } catch (err) {
+                  setPinError(err instanceof Error ? err.message : "We couldn't update your PIN. Please try again.");
+                } finally { setBusy(false); }
+              }}>
+                <label htmlFor="settings-current-pin">Current four-digit PIN</label>
+                <input id="settings-current-pin" type="password" inputMode="numeric" autoComplete="current-password" pattern="[0-9]{4}" maxLength={4} value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, "").slice(0, 4))} required />
+                <label htmlFor="settings-new-pin">New four-digit PIN</label>
+                <input id="settings-new-pin" type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4}" maxLength={4} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, "").slice(0, 4))} required />
+                <label htmlFor="settings-confirm-pin">Confirm new PIN</label>
+                <input id="settings-confirm-pin" type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4}" maxLength={4} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, "").slice(0, 4))} required />
+                {pinError && <p className="bank-settings-error" role="alert">{pinError}</p>}
+                {pinStatus && <p className="bank-settings-success" role="status">{pinStatus}</p>}
+                <p className="bank-settings-detail-copy">For your security, changing your PIN locks all active banking sessions.</p>
+                <button type="submit" className="bank-primary-button" disabled={busy || currentPin.length !== 4 || newPin.length !== 4 || confirmPin.length !== 4}>{busy ? "Updating…" : "Update PIN"}</button>
+              </form>
+            )}
+          </SettingsCard>
+        </div>
+      );
+    } else if (subpage === "alerts") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          <SettingsCard title="Account alerts">
+            <SettingsToggle label="Payment and transfer alerts" description="Includes incoming Zelle® payments." checked={settings.txAlerts} onChange={() => onChange({ txAlerts: !settings.txAlerts })} />
+            <SettingsToggle label="Large purchase alerts" checked={settings.largePurchaseAlert} onChange={() => onChange({ largePurchaseAlert: !settings.largePurchaseAlert })} />
+            {settings.largePurchaseAlert && <label className="bank-settings-field" htmlFor="settings-large-purchase"><span>Alert at or above</span><span className="bank-settings-money-field"><b>$</b><input id="settings-large-purchase" type="number" inputMode="decimal" min="1" max="50000" step="1" value={largePurchaseThreshold} onChange={(event) => updateThreshold("largePurchaseThreshold", event.target.value)} onBlur={() => normalizeThreshold("largePurchaseThreshold", largePurchaseThreshold)} /></span></label>}
+            <SettingsToggle label="Low balance alerts" checked={settings.lowBalanceAlert} onChange={() => onChange({ lowBalanceAlert: !settings.lowBalanceAlert })} />
+            {settings.lowBalanceAlert && <label className="bank-settings-field" htmlFor="settings-low-balance"><span>Alert below</span><span className="bank-settings-money-field"><b>$</b><input id="settings-low-balance" type="number" inputMode="decimal" min="1" max="50000" step="1" value={lowBalanceThreshold} onChange={(event) => updateThreshold("lowBalanceThreshold", event.target.value)} onBlur={() => normalizeThreshold("lowBalanceThreshold", lowBalanceThreshold)} /></span></label>}
+            <SettingsToggle label="Payment reminders" checked={settings.paymentReminders} onChange={() => onChange({ paymentReminders: !settings.paymentReminders })} />
+            <SettingsToggle label="Deposit alerts" checked={settings.depositAlerts} onChange={() => onChange({ depositAlerts: !settings.depositAlerts })} />
+            <SettingsToggle label="Security alerts" checked={settings.securityAlerts} description="Card activity and protection notices." onChange={() => onChange({ securityAlerts: !settings.securityAlerts })} />
+          </SettingsCard>
+          <SettingsCard title="Account preferences">
+            <label className="bank-settings-field" htmlFor="settings-default-account">
+              <span>Default account</span>
+              <select id="settings-default-account" value={accounts.some((item) => item.id === settings.defaultAccountId) ? settings.defaultAccountId : (accounts[0]?.id ?? "")} onChange={(event) => onChange({ defaultAccountId: event.target.value })}>
+                {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} ···· {item.number}</option>)}
+              </select>
+            </label>
+            <label className="bank-settings-field" htmlFor="settings-statements">
+              <span>Statement delivery preference</span>
+              <select id="settings-statements" value={settings.statements} onChange={(event) => onChange({ statements: event.target.value as AppSettings["statements"] })}>
+                <option value="electronic">Electronic statements</option>
+                <option value="paper">Paper statements</option>
+              </select>
+            </label>
+            <p className="bank-settings-detail-copy">These preferences are saved on this device. Electronic statement enrollment can be managed separately from eStatements.</p>
+          </SettingsCard>
+        </div>
+      );
+    } else if (subpage === "travel") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          {settingsCard ? (
+            <SettingsCard title={`Travel notices · ${settingsCard.label}`}>
+              <p className="bank-settings-detail-copy">Add a travel destination and dates for card ending in {settingsCard.last4}. These demo notices are saved on this device and do not contact the card network.</p>
+              {activeTravelNotices.length > 0 ? (
+                <div className="bank-settings-travel-list">
+                  {activeTravelNotices.map((notice) => (
+                    <div className="bank-settings-travel-item" key={notice.id}>
+                      <div><strong>{notice.destination}</strong><small>{notice.start} – {notice.end}</small></div>
+                      <button type="button" className="bank-settings-delete" aria-label={`Remove travel notice for ${notice.destination}`} onClick={() => { onChangeCard(settingsCard.id, { travelNotices: activeTravelNotices.filter((item) => item.id !== notice.id) }); notify(`Travel notice for ${notice.destination} removed.`); }}><Trash2 size={17} /></button>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="bank-settings-empty">No travel notices have been added.</p>}
+              <form className="bank-settings-form" onSubmit={(event) => {
+                event.preventDefault();
+                setError(""); setStatus("");
+                if (!destination.trim()) { setError("Enter a travel destination."); return; }
+                if (travelEnd < travelStart || travelStart < today) { setError("Choose valid travel dates that start today or later and end after they begin."); return; }
+                const notice = { id: `travel-${crypto.randomUUID()}`, destination: destination.trim(), start: travelStart, end: travelEnd };
+                onChangeCard(settingsCard.id, { travelNotices: [...activeTravelNotices, notice] });
+                setDestination(""); setTravelStart(today); setTravelEnd(today);
+                setStatus("Travel notice saved on this device.");
+                notify(`Travel notice saved for ${settingsCard.label}.`);
+              }}>
+                <label htmlFor="settings-travel-destination">Destination</label>
+                <input id="settings-travel-destination" value={destination} onChange={(event) => setDestination(event.target.value)} maxLength={80} required placeholder="City, state or country" />
+                <div className="bank-settings-date-grid">
+                  <label htmlFor="settings-travel-start">Start date<input id="settings-travel-start" type="date" min={today} value={travelStart} onChange={(event) => setTravelStart(event.target.value)} required /></label>
+                  <label htmlFor="settings-travel-end">End date<input id="settings-travel-end" type="date" min={travelStart || today} value={travelEnd} onChange={(event) => setTravelEnd(event.target.value)} required /></label>
+                </div>
+                {error && <p className="bank-settings-error" role="alert">{error}</p>}
+                {status && <p className="bank-settings-success" role="status">{status}</p>}
+                <button type="submit" className="bank-primary-button">Save travel notice</button>
+              </form>
+            </SettingsCard>
+          ) : (
+            <SettingsCard title="Travel notices">
+              <p className="bank-settings-empty">No cards are currently associated with your accounts.</p>
+            </SettingsCard>
+          )}
+        </div>
+      );
+    } else if (subpage === "feedback") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          <SettingsCard title="Tell us how we can help">
+            <p className="bank-settings-detail-copy">Send a message to Bravera support. Do not include passwords, PINs, full account numbers or other sensitive credentials.</p>
+            <form className="bank-settings-form" onSubmit={submit(async () => {
+              const message = feedback.trim();
+              if (message.length < 5) throw new Error("Enter at least five characters of feedback.");
+              await onSendFeedback(message);
+              setFeedback("");
+            }, previewMode ? "Feedback saved for this local preview only; it was not sent to the bank." : "Feedback sent to Bravera support.")}>
+              <label htmlFor="settings-feedback-message">Your feedback</label>
+              <textarea id="settings-feedback-message" value={feedback} onChange={(event) => setFeedback(event.target.value)} minLength={5} maxLength={4000} rows={6} required placeholder="Type your message" />
+              {error && <p className="bank-settings-error" role="alert">{error}</p>}
+              {status && <p className="bank-settings-success" role="status">{status}</p>}
+              <button type="submit" className="bank-primary-button" disabled={busy || feedback.trim().length < 5}>{busy ? "Sending…" : "Send feedback"}</button>
+            </form>
+          </SettingsCard>
+        </div>
+      );
+    } else if (subpage === "agreements") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          <SettingsCard title="Legal information">
+            <p className="bank-settings-detail-copy">Review Bravera’s public terms and security information. Account-specific agreements may differ from these website disclosures.</p>
+            <a className="bank-settings-link" href="/#/terms-of-service" target="_blank" rel="noreferrer"><FileText size={18} /> Terms of service <ChevronRight size={18} /></a>
+            <a className="bank-settings-link" href="/#/security-and-fraud-resources" target="_blank" rel="noreferrer"><ShieldCheck size={18} /> Privacy & security resources <ChevronRight size={18} /></a>
+            <p className="bank-settings-detail-copy">For copies of your signed account agreements, contact Bravera support or visit a branch.</p>
+          </SettingsCard>
+        </div>
+      );
+    } else if (subpage === "remove") {
+      content = (
+        <div className="bank-settings-subpage-content">
+          <SettingsCard title="Remove this profile from this browser?">
+            {previewMode ? (
+              <>
+                <p className="bank-settings-detail-copy">Profile removal is disabled in the development preview. Sign out from your own banking profile to remove its saved browser data.</p>
+                <button type="button" className="bank-secondary-button" onClick={closeSubpage}>Back to settings</button>
+              </>
+            ) : (
+              <>
+                <p className="bank-settings-detail-copy">You’ll be signed out and this browser’s saved profile data will be removed. This does not close your bank account or delete server records.</p>
+                {error && <p className="bank-settings-error" role="alert">{error}</p>}
+                <div className="bank-settings-action-row">
+                  <button type="button" className="bank-secondary-button" onClick={closeSubpage} disabled={busy}>Cancel</button>
+                  <button type="button" className="bank-settings-danger-button" onClick={() => { setBusy(true); onRemoveProfile(); }} disabled={busy}>{busy ? "Signing out…" : "Remove profile and sign out"}</button>
+                </div>
+              </>
+            )}
+          </SettingsCard>
+        </div>
+      );
+    }
+
+    return <div className="bank-settings-detail">{header}{content}</div>;
+  };
+
+  return (
+    <div className={`bank-settings-screen ${subpage ? "bank-settings-screen-detail" : ""}`}>
+      {subpage ? renderSubpage() : <>
+        <div className={`bank-settings-warning ${deviceVerified ? "is-verified" : ""}`}>
+          {deviceVerified ? <ShieldCheck size={22} className="bank-settings-warning-icon" /> : <CircleAlert size={22} className="bank-settings-warning-icon" />}
+          <div>
+            <strong>{deviceVerified ? "This device is verified" : "This device is unverified"}</strong>
+            <p>{deviceVerified ? "This browser was verified with your banking PIN." : "For your security, this device is blocked from performing certain actions until it's been verified."}</p>
+            <button type="button" className="bank-settings-verify" onClick={() => openSubpage("device")}>
+              {deviceVerified ? "Manage device verification" : "Verify this device"}
+            </button>
           </div>
         </div>
-      </section>
 
-      {/* Data */}
-      <section className="bank-control-group bank-control-group-lost">
-        <h3><Trash2 size={16} /> Account data</h3>
-        <p className="bank-form-intro">Reset sample balances, notes, card controls, Zelle® activity and settings to their defaults.</p>
-        <button type="button" className="bank-secondary-button" onClick={onReset}><Trash2 size={15} /> Reset sample data</button>
-        <a href="tel:877-483-6811" className="bank-text-button bank-mt-sm">Call Bravera: 877-483-6811</a>
-      </section>
-      <BankNotice>Settings are saved to your profile.</BankNotice>
-      </div>
+        <button type="button" className="bank-settings-profile-row" onClick={onOpenProfile}>
+          <span className="bank-avatar-initials">{`${firstName.slice(0, 1)}${lastName.slice(0, 1)}`.toUpperCase() || "C"}</span>
+          <span className="bank-settings-profile-text">
+            <strong>{[firstName.trim(), lastName.trim()].filter(Boolean).join(" ") || "Customer"}</strong>
+            <small>{phone.trim() || "Mobile number not provided"}</small>
+          </span>
+          <ChevronRight size={20} />
+        </button>
+
+        <div className="bank-settings-group">
+          <button type="button" className="bank-settings-row" onClick={() => openSubpage("security")}>
+            <span className="bank-settings-icon bank-settings-icon-grey"><Lock size={20} /></span>
+            <span>Security</span>
+            <ChevronRight size={20} />
+          </button>
+          <button type="button" className="bank-settings-row" aria-label="Manage alert preferences" onClick={() => openSubpage("alerts")}>
+            <span className="bank-settings-icon bank-settings-icon-red"><BellRing size={20} /></span>
+            <span>Alerts</span>
+            <ChevronRight size={20} />
+          </button>
+          <button type="button" className="bank-settings-row" onClick={() => openSubpage("travel")}>
+            <span className="bank-settings-icon bank-settings-icon-orange"><Plane size={20} /></span>
+            <span>Travel notices</span>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <h3 className="bank-settings-section-label">Accounts</h3>
+        <div className="bank-settings-group bank-settings-group-accounts">
+          <button type="button" className="bank-settings-row" onClick={onOpenAccounts}>
+            <img src={MOBILE_ASSETS.menuLogo} alt="" className="bank-settings-logo-icon" />
+            <span>Bravera Bank</span>
+            <ChevronRight size={20} />
+          </button>
+          <button type="button" className="bank-settings-row" onClick={onAddAccount}>
+            <span className="bank-settings-icon bank-settings-icon-grey"><Plus size={20} /></span>
+            <span className="bank-settings-row-text">
+              <strong>Add account</strong>
+              <small>Add an account</small>
+            </span>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <div className="bank-settings-group bank-settings-group-compact">
+          <button type="button" className="bank-settings-row" onClick={() => openSubpage("feedback")}>
+            <span className="bank-settings-icon bank-settings-icon-blue"><Mail size={20} /></span>
+            <span>Send feedback</span>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+
+        <div className="bank-settings-group">
+          <button type="button" className="bank-settings-row" onClick={() => openSubpage("agreements")}>
+            <span className="bank-settings-icon bank-settings-icon-blue"><FileText size={20} /></span>
+            <span>User agreements</span>
+            <ChevronRight size={20} />
+          </button>
+          <button type="button" className="bank-settings-row" onClick={() => openSubpage("remove")}>
+            <span className="bank-settings-icon bank-settings-icon-grey"><LogOut size={20} /></span>
+            <span className="bank-settings-row-text">
+              <strong>Remove profile</strong>
+              <small>Signs out and removes this browser’s saved profile.</small>
+            </span>
+            <ChevronRight size={20} />
+          </button>
+        </div>
+      </>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { ArrowLeft, ArrowRight, MapPin, Phone } from "lucide-react";
 import { SmartLink } from "../components/SmartLink";
 import { Reveal } from "../components/Chrome";
@@ -319,6 +319,7 @@ export function ResolvedRoute() {
   const { pathname } = useLocation();
   const slug = pathname.replace(/\/+$/, "") || "/";
 
+  if (slug === "/support") return <Navigate to="/contact-us" replace />;
   if (slug === "/news-and-blog") return <NewsPage />;
   if (slug === "/locations") return <LocationsPage />;
   if (slug === "/digital-services/zelle") return <ZellePage />;

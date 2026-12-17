@@ -79,7 +79,7 @@ async function seedLegacyLedgerCache(page: Page) {
   }, ledgerWithDeletedTransaction);
 }
 
-test("deleted history is not rehydrated from a legacy browser ledger", async ({ page }) => {
+test("deleted history and hardcoded samples are not rehydrated from a legacy browser ledger", async ({ page }) => {
   await seedLegacyLedgerCache(page);
   await mockCustomerApi(page, async (route) => {
     // Keep the authoritative response pending long enough to catch a cached flash.
@@ -92,6 +92,8 @@ test("deleted history is not rehydrated from a legacy browser ledger", async ({ 
   await expect(page.getByText("DELETED HARDCODED HISTORY", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "No transactions found" })).toBeVisible();
   await expect(page.getByText("DELETED HARDCODED HISTORY", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Sezzle", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("PlayStation", { exact: true })).toHaveCount(0);
 
   const cachedKeys = await page.evaluate(() => [
     window.localStorage.getItem("bravera-mobile-ledger"),
@@ -150,8 +152,9 @@ test("PIN unlock refreshes history deleted while the session was locked", async 
 
   await page.goto("/#/dashboards/checking");
   await expect(page.getByText("DELETED HARDCODED HISTORY", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Open account menu" }).click();
-  await page.getByRole("button", { name: "Lock session", exact: true }).click();
+  await page.goto("/#/dashboards/checking?view=settings");
+  await page.getByRole("button", { name: "Security", exact: true }).click();
+  await page.getByRole("button", { name: "Lock banking session now" }).click();
   await expect(page.getByRole("heading", { name: "Enter passcode" })).toBeVisible();
   deletedOnServer = true;
 

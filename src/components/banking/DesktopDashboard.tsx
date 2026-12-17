@@ -47,12 +47,12 @@ import {
   ACCOUNT_LABELS,
   BRAVERA_ROUTING,
   DASHBOARD_TYPES,
-  CARDS,
   MOBILE_ASSETS,
   dateLabel,
   formatAccountDetails,
   money,
   type DashboardType,
+  type BankCard,
   type CardSettings,
   type Account,
   type Transaction,
@@ -77,7 +77,7 @@ const ACCOUNT_ICONS = {
   "private-banking": ShieldCheck,
 };
 
-type View = "home" | "accounts" | "transactions" | "details" | "passcode";
+type View = "home" | "accounts" | "transactions" | "details" | "passcode" | "transfers" | "documents" | "payees" | "conversation" | "profile" | "settings" | "manage-card";
 type DesktopSheet =
   | "transfer"
   | "deposit"
@@ -112,6 +112,7 @@ export function DesktopDashboard({
   onSelectActiveAccount,
   account,
   firstName,
+  lastName,
   hideBalances,
   onToggleHideBalances,
   balance,
@@ -134,6 +135,7 @@ export function DesktopDashboard({
   showFullAcct,
   onToggleFullAcct,
   onCopyText,
+  cards,
   cardPrefs,
   onToggleCardLock,
   zelleEnrollment,
@@ -158,6 +160,7 @@ export function DesktopDashboard({
   onSelectActiveAccount: (id: string) => void;
   account: Account;
   firstName: string;
+  lastName: string;
   hideBalances: boolean;
   onToggleHideBalances: () => void;
   balance: (id: string) => number;
@@ -184,11 +187,9 @@ export function DesktopDashboard({
   showFullAcct: boolean;
   onToggleFullAcct: () => void;
   onCopyText: (value: string, label: string) => void;
-  cardPrefs: Record<
-    string,
-    CardSettings
-  >;
-  onToggleCardLock: (cardId: string) => void;
+  cards: BankCard[];
+  cardPrefs: Record<string, CardSettings>;
+  onToggleCardLock: (cardId: string, active: boolean) => void;
   zelleEnrollment: ZelleEnrollment;
   notificationCount: number;
   scheduledCount: number;
@@ -207,11 +208,14 @@ export function DesktopDashboard({
 }) {
   const navigate = useNavigate();
   const focusedAcct = ACCOUNT_BY_ID[activeAccount] || account;
-  const linkedCard = CARDS.find(
-    (c) => c.id === (view === "home" ? focusedAcct.cardId : account.cardId),
-  );
+  const linkedCardAccountId = view === "home" ? focusedAcct.id : account.id;
+  const linkedCard =
+    cards.find((card) => card.accountId === linkedCardAccountId && card.active !== false) ??
+    cards.find((card) => card.accountId === linkedCardAccountId);
   const linkedCardFrozen = linkedCard
-    ? Boolean(cardPrefs[linkedCard.id]) && !cardPrefs[linkedCard.id].on
+    ? linkedCard.active === undefined
+      ? Boolean(cardPrefs[linkedCard.id]) && !cardPrefs[linkedCard.id].on
+      : !linkedCard.active
     : false;
 
   const inspectorTx = selectedTransaction || history[0];
@@ -393,9 +397,9 @@ export function DesktopDashboard({
             aria-label="Open profile"
             onClick={() => onOpenSheet("profile")}
           >
-            <img src={MOBILE_ASSETS.avatar} alt="" />
+            <span className="bank-web-user-avatar" aria-hidden="true">{`${firstName.slice(0, 1)}${lastName.slice(0, 1)}`.toUpperCase() || "C"}</span>
             <div>
-              <strong>{firstName}</strong>
+              <strong>{[firstName.trim(), lastName.trim()].filter(Boolean).join(" ") || "Customer"}</strong>
               <span>Online banking</span>
             </div>
           </button>
@@ -718,39 +722,32 @@ export function DesktopDashboard({
                         <dt>Account number</dt>
                         <dd className="bank-inline-actions">
                           <span>
-                            {showFullAcct
+                            {showFullAcct && focusedAcct.fullNumber
                               ? focusedAcct.fullNumber
                               : `••••••${focusedAcct.number}`}
                           </span>
-                          <button
-                            type="button"
-                            className="bank-mini-btn"
-                            aria-label={
-                              showFullAcct
-                                ? "Hide full account number"
-                                : "Show full account number"
-                            }
-                            onClick={onToggleFullAcct}
-                          >
-                            {showFullAcct ? (
-                              <EyeOff size={14} />
-                            ) : (
-                              <Eye size={14} />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            className="bank-mini-btn"
-                            aria-label="Copy account number"
-                            onClick={() =>
-                              onCopyText(
-                                focusedAcct.fullNumber,
-                                "Account number",
-                              )
-                            }
-                          >
-                            <Copy size={14} />
-                          </button>
+                          {focusedAcct.fullNumber && <>
+                            <button
+                              type="button"
+                              className="bank-mini-btn"
+                              aria-label={
+                                showFullAcct
+                                  ? "Hide full account number"
+                                  : "Show full account number"
+                              }
+                              onClick={onToggleFullAcct}
+                            >
+                              {showFullAcct ? <EyeOff size={14} /> : <Eye size={14} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="bank-mini-btn"
+                              aria-label="Copy account number"
+                              onClick={() => onCopyText(focusedAcct.fullNumber!, "Account number")}
+                            >
+                              <Copy size={14} />
+                            </button>
+                          </>}
                         </dd>
                       </div>
                       {focusedAcct.routingNumber && (
@@ -845,7 +842,7 @@ export function DesktopDashboard({
                           aria-checked={linkedCardFrozen}
                           aria-label="Lock card immediately"
                           className="bank-switch-row"
-                          onClick={() => onToggleCardLock(linkedCard.id)}
+                          onClick={() => onToggleCardLock(linkedCard.id, linkedCardFrozen)}
                         >
                           <span>Lock card immediately</span>
                           <span
