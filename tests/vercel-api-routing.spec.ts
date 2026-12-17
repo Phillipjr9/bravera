@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../api/normalizePath";
+import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath";
 
 test("root Vercel catch-all retains complete API paths", () => {
   expect(normalizeApiUrl({ url: "/", query: { path: ["staff", "users", "customer.one"] } }))

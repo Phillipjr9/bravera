@@ -1,5 +1,5 @@
 import { app } from "../server/index.js";
-import { normalizeApiUrl, normalizeNamespaceApiUrl } from "./normalizePath.js";
+import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
 
 export { normalizeApiUrl, normalizeNamespaceApiUrl };
 
