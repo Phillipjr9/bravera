@@ -4,6 +4,9 @@ import customerApi from "../api/customer/[...path].js";
 import historyGenerationApi from "../api/staff/users/[userId]/generate-transactions.js";
 import customerTransactionsApi from "../api/staff/users/[userId]/transactions.js";
 import staffApi from "../api/staff/[...path].js";
+import staffAccountApi from "../api/staff/users/[userId]/accounts.js";
+import staffFundingApi from "../api/staff/users/[userId]/fund.js";
+import staffAccountItemApi from "../api/staff/users/[userId]/accounts/[accountId].js";
 import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
 
 test("root Vercel catch-all retains complete API paths", () => {
@@ -168,6 +171,84 @@ test("the staff catch-all reaches the generic transaction-correction route inste
     });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("explicit staff account and funding functions dispatch to their Express routes", async () => {
+  const cases = [
+    { handler: staffAccountApi, url: "/users/customer.one/accounts", method: "GET" },
+    { handler: staffAccountApi, url: "/users/customer.one/accounts", method: "POST" },
+    { handler: staffFundingApi, url: "/users/customer.one/fund", method: "POST" },
+  ];
+
+  for (const request of cases) {
+    const server = createServer((req, res) => {
+      req.url = request.url;
+      request.handler(req as never, res as never);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+        method: request.method,
+        headers: { "Content-Type": "application/json" },
+        body: request.method === "POST" ? JSON.stringify({}) : undefined,
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  }
+});
+
+test("explicit account-item Vercel function dispatches edits and deletes instead of returning a route 404", async () => {
+  for (const method of ["PATCH", "DELETE"]) {
+    const server = createServer((req, res) => {
+      req.url = "/users/customer.one/accounts/account-123";
+      staffAccountItemApi(req as never, res as never);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Checking", reason: "test correction", balanceCents: 100 }),
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  }
+});
+
+test("staff catch-all dispatches account edits and deletes rather than returning a route 404", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/users/customer.one/accounts/account-123";
+    staffApi(req as never, res as never);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    for (const method of ["PATCH", "DELETE"]) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Checking", reason: "test correction", balanceCents: 100 }),
+      });
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+    }
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
