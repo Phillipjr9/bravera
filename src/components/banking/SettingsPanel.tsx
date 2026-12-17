@@ -12,7 +12,7 @@ import {
   type CardSettings,
 } from "../../data/mobileBanking";
 
-type SettingsSubpage = "device" | "security" | "alerts" | "travel" | "feedback" | "agreements" | "reset" | "remove";
+type SettingsSubpage = "device" | "security" | "alerts" | "travel" | "feedback" | "agreements" | "remove";
 
 type SettingsPanelProps = {
   settings: AppSettings;
@@ -20,7 +20,6 @@ type SettingsPanelProps = {
   firstName: string;
   lastName: string;
   phone: string;
-  onReset: () => void | Promise<void>;
   onPasscode: () => void;
   notify: (message: string) => void;
   onOpenProfile: () => void;
@@ -84,7 +83,6 @@ export function SettingsPanel({
   firstName,
   lastName,
   phone,
-  onReset,
   onPasscode,
   notify,
   onOpenProfile,
@@ -205,7 +203,6 @@ export function SettingsPanel({
       travel: "Travel notices",
       feedback: "Send feedback",
       agreements: "User agreements",
-      reset: "Reset cached data",
       remove: "Remove profile",
     };
     const header = (
@@ -440,24 +437,6 @@ export function SettingsPanel({
           </SettingsCard>
         </div>
       );
-    } else if (subpage === "reset") {
-      content = (
-        <div className="bank-settings-subpage-content">
-          <SettingsCard title="Clear this browser’s banking cache?">
-            <p className="bank-settings-detail-copy">This resets local app preferences and cached demo data, then reloads available account information. It does not close your account, change your credentials or delete bank records.</p>
-            {error && <p className="bank-settings-error" role="alert">{error}</p>}
-            <div className="bank-settings-action-row">
-              <button type="button" className="bank-secondary-button" onClick={closeSubpage} disabled={busy}>Cancel</button>
-              <button type="button" className="bank-primary-button" onClick={async () => {
-                setBusy(true); setError("");
-                try { await onReset(); closeSubpage(); }
-                catch (err) { setError(err instanceof Error ? err.message : "Unable to clear cached data."); }
-                finally { setBusy(false); }
-              }} disabled={busy}>{busy ? "Resetting…" : "Reset cached data"}</button>
-            </div>
-          </SettingsCard>
-        </div>
-      );
     } else if (subpage === "remove") {
       content = (
         <div className="bank-settings-subpage-content">
@@ -555,14 +534,6 @@ export function SettingsPanel({
           <button type="button" className="bank-settings-row" onClick={() => openSubpage("agreements")}>
             <span className="bank-settings-icon bank-settings-icon-blue"><FileText size={20} /></span>
             <span>User agreements</span>
-            <ChevronRight size={20} />
-          </button>
-          <button type="button" className="bank-settings-row" onClick={() => openSubpage("reset")}>
-            <span className="bank-settings-icon bank-settings-icon-grey"><Trash2 size={20} /></span>
-            <span className="bank-settings-row-text">
-              <strong>Reset cached data</strong>
-              <small>Clears local cache and refreshes data from the server.</small>
-            </span>
             <ChevronRight size={20} />
           </button>
           <button type="button" className="bank-settings-row" onClick={() => openSubpage("remove")}>

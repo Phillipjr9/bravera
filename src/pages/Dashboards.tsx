@@ -1720,100 +1720,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     }
   };
 
-  const resetAccounts = async () => {
-    const userId = authSession.user?.userId;
-    const suffix = userId ? `:user:${encodeURIComponent(userId)}` : ":anonymous";
-    try {
-      const cacheKeys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
-        .filter((key): key is string => Boolean(key?.startsWith("bravera-mobile-") && key.endsWith(suffix)));
-      cacheKeys.forEach((key) => window.localStorage.removeItem(key));
-      window.localStorage.removeItem("bravera-mobile-messages");
-    } catch {
-      /* The in-memory reset still works if browser storage is unavailable. */
-    }
-
-    setLedger(EMPTY_LEDGER);
-    setNotes(INITIAL_NOTES);
-    setFlags({});
-    setCardPrefs(DEFAULT_CARD_SETTINGS);
-    setAppSettings(DEFAULT_APP_SETTINGS);
-    setScheduled([]);
-    setReadState({ ids: [], clearedAt: null });
-    setGoals([{ id: "goal-1", name: "Emergency fund", accountId: "money-mk", target: 6000, balance: 3480.75, roundUpEnabled: true, roundUpSplitPct: 50 }]);
-    setDonations([]);
-    setDepositSwitch(null);
-    setSwitchBills([]);
-    setTaxDocs(DEFAULT_TAX_DOCS);
-    setRewardsPoints(4820);
-    setRedemptions([]);
-    setStops(DEFAULT_STOP_PAYMENTS);
-    setInstitutions(DEFAULT_INSTITUTIONS);
-    setOdConsent({ optedIn: false });
-    setIdTheftTier("t2");
-    setPayees(DEFAULT_PAYEES);
-    setBillPayments([]);
-    setWireBeneficiaries(DEFAULT_WIRE_BENEFICIARIES);
-    setWires([]);
-    setEstmtEnrollment(DEFAULT_ESTATEMENT_ENROLLMENT);
-    setZelleEnrollment(DEFAULT_ZELLE_ENROLLMENT);
-    setZelleRequests([]);
-    setFirstName(authSession.user?.first || "Customer");
-    setHideBalances(false);
-    setAttachments({});
-    setConversationMessages([]);
-    setConversationDraft("");
-    setRecentTxIds([]);
-
-    let refreshed = true;
-    if (!previewMode) {
-      const [accountData, ledgerData, scheduledData, cardData] = await Promise.all([
-        apiGetAccounts(),
-        apiGetLedger(),
-        apiGetScheduled(),
-        apiGetCustomerCards(),
-      ]);
-      if (accountData) {
-        setRemoteAccounts(accountData.accounts.map((item) => ({ ...item, routingNumber: "084009519" })));
-        setAccountsLoaded(true);
-        setAccountsLoadFailed(false);
-      } else {
-        setAccountsLoadFailed(true);
-        refreshed = false;
-      }
-      if (ledgerData) setLedger(withDesignTransactions({
-        adjustments: ledgerData.adjustments ?? {},
-        transactions: ledgerData.transactions ?? [],
-      }));
-      else refreshed = false;
-      setScheduled(scheduledData ?? []);
-      if (cardData) {
-        setCustomerCards(cardData.cards);
-        setCustomerCardsPersistent(cardData.persistent);
-        setCustomerCardsLoaded(true);
-        setCustomerCardsLoadFailed(false);
-        customerCardsHaveSucceeded.current = true;
-        setCardPrefs(() => {
-          const next: CardPrefs = { ...DEFAULT_CARD_SETTINGS };
-          for (const card of cardData.cards) {
-            const defaults = getDefaultCardSettings(card.id);
-            next[card.id] = { ...defaults, ...card.settings, on: card.settings?.on ?? defaults.on };
-          }
-          return next;
-        });
-      } else {
-        setCustomerCardsLoadFailed(true);
-        refreshed = false;
-      }
-    }
-
-    closeSheet();
-    setToast(previewMode
-      ? "Local preview data reset to its defaults."
-      : refreshed
-        ? "Local cache cleared and account data refreshed."
-        : "Local cache cleared, but some account data could not be refreshed.");
-  };
-
   const applyPinCooldown = (error: unknown) => {
     if (!(error instanceof Error) || !error.message.toLowerCase().includes("15 minutes")) return;
     lockCustomerSession();
@@ -2760,7 +2666,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   firstName={firstName}
                   lastName={customerLastName}
                   phone={authSession.user?.phone || ""}
-                  onReset={resetAccounts}
                   onPasscode={lockNow}
                   onOpenProfile={() => go("profile", { from: "settings" })}
                   onRemoveProfile={removeProfile}
@@ -3301,11 +3206,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                 Settings
                 <ChevronRight size={18} />
               </button>
-              <button onClick={resetAccounts}>
-                <ArrowLeftRight size={21} />
-                Reset sample data
-                <ChevronRight size={18} />
-              </button>
             </div>
             <BankNotice />
           </NativeSheet>
@@ -3503,7 +3403,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               firstName={firstName}
               lastName={customerLastName}
               phone={authSession.user?.phone || ""}
-              onReset={resetAccounts}
               onPasscode={() => {
                 closeSheet();
                 lockNow();

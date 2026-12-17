@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CustomerSupportChat } from "../components/CustomerSupportChat";
 import { apiSession, type ApiUser } from "../utils/api";
 import { DashboardPage, type DashboardType } from "./Dashboards";
 import "../styles/customer-dashboard.css";
@@ -34,5 +33,5 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
 
   if (loading) return <main className="customer-loading" role="status">Verifying your session…</main>;
   if (!session) return <main className="customer-loading"><p role="alert">{error || "Your session has ended."}</p><button onClick={() => window.location.reload()}>Try again</button></main>;
-  return <><DashboardPage key={session.user?.userId} type={type} /><CustomerSupportChat /></>;
+  return <DashboardPage key={session.user?.userId} type={type} />;
 }
