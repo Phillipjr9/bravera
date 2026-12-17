@@ -4615,6 +4615,16 @@ input[type="range"] {
 .bank-transaction-icon,
 .bank-merchant-icon { display: inline-flex; width: 30px; height: 30px; flex: 0 0 30px; align-items: center; justify-content: center; border-radius: 7px; }
 .bank-merchant-logo { display: block; object-fit: cover; }
+.bank-merchant-symbol { border-radius: 9px; }
+.bank-merchant-symbol-default { background: #f0f1f3; color: #525861; }
+.bank-merchant-symbol-income { background: #e7f5eb; color: #238247; }
+.bank-merchant-symbol-cash { background: #fff1dc; color: #a76408; }
+.bank-merchant-symbol-grocery { background: #e8f5e9; color: #31824b; }
+.bank-merchant-symbol-transport { background: #e8f0fb; color: #376ca9; }
+.bank-merchant-symbol-dining { background: #fff0e5; color: #bd6432; }
+.bank-merchant-symbol-shopping { background: #f1eafa; color: #7750a6; }
+.bank-merchant-symbol-health { background: #fdebed; color: #c24f5d; }
+.bank-merchant-symbol-utilities { background: #fff8d9; color: #9a7819; }
 .bank-transactions-page { min-height: 100dvh; background: #fff; }
 .bank-transactions-page .bank-history-content-full { padding: 10px 14px 100px; }
 .bank-transactions-page .bank-date-group { margin: 22px 0 24px; }

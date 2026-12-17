@@ -468,7 +468,8 @@ export function generateSimulatedHistory(
     if (cards.some((account) => account.balanceCents > 0)) add("card_refund");
     if (checkings.length) {
       add("checking_purchase", 3);
-      add("payroll", 3);
+      // Direct deposits are periodic; keep them much less common than daily spending.
+      add("payroll");
       add("atm_withdrawal");
       add("bill_payment", 2);
       add("cash_deposit");

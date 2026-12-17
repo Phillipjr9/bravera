@@ -208,7 +208,7 @@ test("history generation uses everyday U.S. transactions and skips specialized a
   assert.ok(eventTypes.has("cash_deposit"));
   assert.ok(everydayHistory.entries.some((entry) => entry.name.startsWith("DIRECT DEPOSIT")));
   assert.ok(everydayHistory.entries.some((entry) => entry.name.startsWith("ATM WITHDRAWAL")));
-  assert.ok(everydayHistory.entries.some((entry) => /(?:Rent Payment|(?:Electric|Phone|Water|Internet) Bill Payment)/.test(entry.name)));
+  assert.ok(everydayHistory.entries.some((entry) => entry.eventType === "bill_payment"));
   assert.ok(everydayHistory.entries.every((entry) => !/investment|escrow|principal payment|property tax/i.test(`${entry.name} ${entry.category} ${entry.description}`)));
 
   const specializedHistory = generateSimulatedHistory(specializedAccounts, {

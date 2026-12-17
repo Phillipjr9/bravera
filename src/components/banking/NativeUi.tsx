@@ -1,8 +1,19 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import {
+  Banknote,
+  BriefcaseBusiness,
+  CarFront,
   ChevronLeft,
   ChevronRight,
+  CircleDollarSign,
+  Coffee,
+  HeartPulse,
   Info,
+  Lightbulb,
+  ReceiptText,
+  ShoppingBasket,
+  ShoppingBag,
+  Store,
   MoreHorizontal,
   NotebookPen,
   Paperclip,
@@ -221,14 +232,25 @@ function MerchantIcon({ transaction }: { transaction: Transaction }) {
       alt={alt}
     />
   );
-  if (name.includes("sezzle")) return logo("sezzle", "");
-  if (name.includes("market") || name.includes("docemation") || name.includes("walmart") || name.includes("target")) {
-    return logo("market", "");
-  }
-  if (name.includes("playstation")) return logo("playstation", "");
-  if (name.includes("uphold")) return logo("uphold", "");
-  if (name.includes("kraken")) return logo("kraken", "");
-  return logo("tag", "");
+  if (name.includes("sezzle")) return logo("sezzle", "Sezzle");
+  if (name.includes("playstation")) return logo("playstation", "PlayStation");
+  if (name.includes("uphold")) return logo("uphold", "Uphold");
+  if (name.includes("kraken")) return logo("kraken", "Kraken");
+
+  let Icon = ReceiptText;
+  let tone = "default";
+  if (/direct deposit|payroll|paycheck/.test(name)) { Icon = BriefcaseBusiness; tone = "income"; }
+  else if (/atm withdrawal|cash deposit/.test(name)) { Icon = Banknote; tone = "cash"; }
+  else if (/grocery|market/.test(name) || transaction.category === "Groceries") { Icon = ShoppingBasket; tone = "grocery"; }
+  else if (/gas station|fuel|transit|transportation/.test(name) || transaction.category === "Transportation") { Icon = CarFront; tone = "transport"; }
+  else if (/coffee/.test(name)) { Icon = Coffee; tone = "dining"; }
+  else if (/restaurant/.test(name) || transaction.category === "Dining") { Icon = Store; tone = "dining"; }
+  else if (/retail|online purchase/.test(name)) { Icon = ShoppingBag; tone = "shopping"; }
+  else if (/pharmacy|health|fitness/.test(name) || transaction.category === "Health") { Icon = HeartPulse; tone = "health"; }
+  else if (/electric|water|phone|internet|utility|bill payment/.test(name) || transaction.category === "Utilities") { Icon = Lightbulb; tone = "utilities"; }
+  else if (/interest/.test(name)) { Icon = CircleDollarSign; tone = "income"; }
+
+  return <span className={`bank-merchant-icon bank-merchant-symbol bank-merchant-symbol-${tone}`} aria-hidden="true"><Icon size={19} strokeWidth={1.8} /></span>;
 }
 
 export function TransactionRow({
