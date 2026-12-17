@@ -52,7 +52,7 @@ function simplifyGeneratedTransactionDetails(name: string, description: string):
 }
 
 type SimulatedHistoryCandidate = Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">> & {
-  metadata?: { simulated?: unknown; generator?: unknown } | null;
+  metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown } | null;
 };
 
 /**
@@ -70,8 +70,32 @@ export function isSimulatedHistoryTransaction(transaction: SimulatedHistoryCandi
     || SIMULATED_HISTORY_REFERENCE.test(transaction.reference || "");
 }
 
+const CUSTOMER_VISIBLE_GENERATED_EVENT_TYPES = new Set([
+  "card_purchase",
+  "card_refund",
+  "checking_purchase",
+  "payroll",
+  "atm_withdrawal",
+  "cash_deposit",
+  "bill_payment",
+  "internal_transfer",
+  "card_payment",
+  "savings_interest",
+  "savings_transfer_in",
+  "savings_withdrawal",
+]);
+
+/** Generated everyday banking rows affect account balances, so customers need to see them. */
+export function isCustomerVisibleGeneratedHistoryTransaction(transaction: SimulatedHistoryCandidate): boolean {
+  return (transaction.metadata?.simulated === true || transaction.metadata?.simulated === "true")
+    && transaction.metadata?.generator === "staff-history-v1"
+    && CUSTOMER_VISIBLE_GENERATED_EVENT_TYPES.has(String(transaction.metadata?.eventType || ""));
+}
+
 export function withoutSimulatedHistoryTransactions<T extends SimulatedHistoryCandidate>(transactions: readonly T[]): T[] {
-  return transactions.filter((transaction) => !isSimulatedHistoryTransaction(transaction));
+  return transactions.filter((transaction) =>
+    !isSimulatedHistoryTransaction(transaction) || isCustomerVisibleGeneratedHistoryTransaction(transaction),
+  );
 }
 
 /** Build a customer-safe display copy while preserving the underlying ledger row. */

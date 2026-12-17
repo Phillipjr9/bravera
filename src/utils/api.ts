@@ -74,6 +74,7 @@ export type ApiLedger = {
     reference?: string;
     cancellableZelle?: boolean;
     zelleRecipient?: string;
+    metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown } | null;
   }>;
 };
 

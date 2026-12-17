@@ -109,7 +109,7 @@ test("simulated marker text is normalized in customer transaction display copies
   ]);
 });
 
-test("simulated history is hidden while generator-tagged staff injections remain customer-visible", () => {
+test("everyday generated history is customer-visible while unrelated simulated rows stay hidden", () => {
   const ordinary = transaction({ id: "ordinary" });
   const marker = transaction({ id: "marker", method: "Simulated Activity" });
   const reference = transaction({ id: "reference", reference: "sim-event-1" });
@@ -117,11 +117,15 @@ test("simulated history is hidden while generator-tagged staff injections remain
     ...transaction({ id: "staff-injected", name: "Account credit", amount: 25 }),
     metadata: { generator: "staff-history-v1" },
   };
-  const explicitlySimulated = {
-    ...transaction({ id: "explicitly-simulated", name: "Account credit", amount: 150 }),
-    metadata: { generator: "staff-history-v1", simulated: true },
+  const generatedEveryday = {
+    ...transaction({ id: "generated-everyday", name: "Grocery Store Purchase · simulated", amount: -35, method: "Simulated Activity", reference: "sim-event-everyday" }),
+    metadata: { generator: "staff-history-v1", simulated: true, eventType: "checking_purchase" },
   };
-  const saved = [ordinary, marker, reference, staffInjected, explicitlySimulated];
+  const explicitlySimulated = {
+    ...transaction({ id: "explicitly-simulated", name: "Portfolio purchase · simulated", amount: -150, method: "Simulated Activity", reference: "sim-event-specialized" }),
+    metadata: { generator: "staff-history-v1", simulated: true, eventType: "investment_purchase" },
+  };
+  const saved = [ordinary, marker, reference, staffInjected, generatedEveryday, explicitlySimulated];
   const snapshot = structuredClone(saved);
 
   assert.equal(isSimulatedHistoryTransaction(ordinary), false);
@@ -129,7 +133,7 @@ test("simulated history is hidden while generator-tagged staff injections remain
   assert.equal(isSimulatedHistoryTransaction(reference), true);
   assert.equal(isSimulatedHistoryTransaction(staffInjected), false);
   assert.equal(isSimulatedHistoryTransaction(explicitlySimulated), true);
-  assert.deepEqual(withoutSimulatedHistoryTransactions(saved), [ordinary, staffInjected]);
+  assert.deepEqual(withoutSimulatedHistoryTransactions(saved), [ordinary, staffInjected, generatedEveryday]);
   assert.deepEqual(saved, snapshot);
 });
 
@@ -145,7 +149,7 @@ test("only simulated rows are excluded from customer daily debit limits", () => 
   ]), 8500);
 });
 
-test("customer history and statements retain staff injections while omitting simulated rows", async () => {
+test("customer history and statements include everyday generated rows but omit unrelated simulation", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({
     ledger: {
@@ -187,6 +191,7 @@ test("customer history and statements retain staff injections while omitting sim
           category: "Income",
           method: "ACH",
           reference: "sim-event-1",
+          metadata: { generator: "staff-history-v1", simulated: true, eventType: "payroll" },
         }),
       ],
     },
@@ -195,7 +200,7 @@ test("customer history and statements retain staff injections while omitting sim
   try {
     const ledger = await apiGetLedger();
     assert.ok(ledger);
-    assert.deepEqual(ledger.transactions.map((entry) => entry.id), ["customer-visible", "staff-injected-history"]);
+    assert.deepEqual(ledger.transactions.map((entry) => entry.id), ["customer-visible", "staff-injected-history", "simulated-test"]);
 
     const statement = buildStatementLines(account.id, "2026-12", ledger.transactions, 100);
     const exportedStatement = statementText({
@@ -206,7 +211,8 @@ test("customer history and statements retain staff injections while omitting sim
       closingBalance: statement.closingBalance,
       lines: statement.lines,
     });
-    assert.doesNotMatch(exportedStatement, /Northstar Payroll|simulated/i);
+    assert.match(exportedStatement, /Northstar Pay/);
+    assert.doesNotMatch(exportedStatement, /simulated/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
