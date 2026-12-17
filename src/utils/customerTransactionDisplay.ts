@@ -99,7 +99,7 @@ export function withoutSimulatedHistoryTransactions<T extends SimulatedHistoryCa
 }
 
 /** Build a customer-safe display copy while preserving the underlying ledger row. */
-export function toCustomerFacingTransaction(transaction: Transaction): Transaction {
+export function toCustomerFacingTransaction(transaction: Transaction & SimulatedHistoryCandidate): Transaction {
   const originalFields = [
     transaction.name,
     transaction.description,
@@ -111,8 +111,21 @@ export function toCustomerFacingTransaction(transaction: Transaction): Transacti
   const categoryHasInternalLabel = CUSTOMER_HIDDEN_LABEL.test(transaction.category || "");
   const methodHasInternalLabel = CUSTOMER_HIDDEN_LABEL.test(transaction.method || "");
   const referenceHasInternalLabel = CUSTOMER_HIDDEN_LABEL.test(transaction.reference || "");
-  const displayName = normalizeCustomerTransactionText(transaction.name)
+  let displayName = normalizeCustomerTransactionText(transaction.name)
     || (isStaffFunding ? "Account credit" : "Account activity");
+  if (transaction.metadata?.generator === "staff-history-v1") {
+    const legacyMerchantName: Array<[RegExp, string]> = [
+      [/^Grocery Store Purchase$/i, "Instacart"],
+      [/^Gas Station Purchase$/i, "Shell"],
+      [/^Coffee Shop Purchase$/i, "Starbucks"],
+      [/^Restaurant Purchase$/i, "McDonald's"],
+      [/^Public Transit Fare$/i, "Lyft"],
+      [/^Retail Store Purchase$/i, "Target"],
+      [/^Online Purchase$/i, "PayPal"],
+    ];
+    const match = legacyMerchantName.find(([pattern]) => pattern.test(displayName));
+    if (match) displayName = match[1];
+  }
   const description = isStaffFunding && STAFF_FUNDING_DESCRIPTION.test(transaction.description)
     ? "Account credit"
     : isGeneratedHistory

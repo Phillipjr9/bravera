@@ -86,6 +86,14 @@ test("manual history uses neutral customer labels and hides staff-only methods",
   expectNoInternalLabels([displayed.name, displayed.description, displayed.category, displayed.method, displayed.reference]);
 });
 
+test("legacy generated purchase labels are resolved to real merchant logos for display", () => {
+  const displayed = toCustomerFacingTransaction({
+    ...transaction({ name: "Grocery Store Purchase · simulated", description: "Simulated activity · Debit card transaction from Everyday Checking" }),
+    metadata: { simulated: true, generator: "staff-history-v1", eventType: "checking_purchase" },
+  });
+  assert.equal(displayed.name, "Instacart");
+});
+
 test("simulated marker text is normalized in customer transaction display copies", () => {
   const displayed = toCustomerFacingTransaction(transaction({
     name: "Direct deposit · Northstar Payroll · simulated",

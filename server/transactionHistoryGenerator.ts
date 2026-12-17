@@ -135,15 +135,18 @@ export function buildHistoryPeriods(
 }
 
 const purchases = [
-  { merchant: "Grocery Store Purchase", category: "Groceries", minCents: 1_800, maxCents: 18_500 },
-  { merchant: "Gas Station Purchase", category: "Transportation", minCents: 2_200, maxCents: 12_000 },
-  { merchant: "Coffee Shop Purchase", category: "Dining", minCents: 500, maxCents: 5_500 },
-  { merchant: "Restaurant Purchase", category: "Dining", minCents: 1_000, maxCents: 12_000 },
-  { merchant: "Public Transit Fare", category: "Transportation", minCents: 250, maxCents: 4_500 },
-  { merchant: "Retail Store Purchase", category: "Shopping", minCents: 1_000, maxCents: 21_000 },
-  { merchant: "Online Purchase", category: "Shopping", minCents: 1_000, maxCents: 21_000 },
-  { merchant: "Pharmacy Purchase", category: "Health", minCents: 900, maxCents: 9_500 },
-  { merchant: "Convenience Store Purchase", category: "Shopping", minCents: 300, maxCents: 5_000 },
+  { merchant: "Instacart", category: "Groceries", minCents: 1_800, maxCents: 18_500 },
+  { merchant: "Shell", category: "Transportation", minCents: 2_200, maxCents: 12_000 },
+  { merchant: "Starbucks", category: "Dining", minCents: 500, maxCents: 5_500 },
+  { merchant: "McDonald's", category: "Dining", minCents: 1_000, maxCents: 12_000 },
+  { merchant: "Taco Bell", category: "Dining", minCents: 1_000, maxCents: 12_000 },
+  { merchant: "Lyft", category: "Transportation", minCents: 250, maxCents: 4_500 },
+  { merchant: "Uber", category: "Transportation", minCents: 250, maxCents: 4_500 },
+  { merchant: "Target", category: "Shopping", minCents: 1_000, maxCents: 21_000 },
+  { merchant: "Nike", category: "Shopping", minCents: 1_000, maxCents: 21_000 },
+  { merchant: "PayPal", category: "Shopping", minCents: 1_000, maxCents: 21_000 },
+  { merchant: "CVS Pharmacy", category: "Health", minCents: 900, maxCents: 9_500 },
+  { merchant: "7-Eleven", category: "Shopping", minCents: 300, maxCents: 5_000 },
 ] as const;
 
 const everydayBills = [

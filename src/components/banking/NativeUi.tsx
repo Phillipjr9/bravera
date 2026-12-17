@@ -236,6 +236,21 @@ function MerchantIcon({ transaction }: { transaction: Transaction }) {
   if (name.includes("playstation")) return logo("playstation", "PlayStation");
   if (name.includes("uphold")) return logo("uphold", "Uphold");
   if (name.includes("kraken")) return logo("kraken", "Kraken");
+  const merchantLogo = (file: string, alt: string) => (
+    <img className="bank-merchant-icon bank-merchant-logo" src={`/images/mobile/transaction-logos/${file}.svg`} alt={alt} />
+  );
+  if (name.includes("instacart")) return merchantLogo("instacart", "Instacart");
+  if (name.includes("shell")) return merchantLogo("shell", "Shell");
+  if (name.includes("starbucks")) return merchantLogo("starbucks", "Starbucks");
+  if (name.includes("mcdonald")) return merchantLogo("mcdonalds", "McDonald's");
+  if (name.includes("taco bell")) return merchantLogo("tacobell", "Taco Bell");
+  if (name.includes("lyft")) return merchantLogo("lyft", "Lyft");
+  if (name.includes("uber")) return merchantLogo("uber", "Uber");
+  if (name.includes("target")) return merchantLogo("target", "Target");
+  if (name.includes("nike")) return merchantLogo("nike", "Nike");
+  if (name.includes("paypal")) return merchantLogo("paypal", "PayPal");
+  if (name.includes("netflix")) return merchantLogo("netflix", "Netflix");
+  if (name.includes("spotify")) return merchantLogo("spotify", "Spotify");
 
   let Icon = ReceiptText;
   let tone = "default";
