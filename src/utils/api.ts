@@ -172,10 +172,12 @@ export async function apiCustomerDisputes() {
   const result = await request<{ disputes: CustomerDispute[] }>("/api/customer/disputes");
   return {
     ...result,
-    disputes: result.disputes.map((dispute) => ({
-      ...dispute,
-      transactionName: normalizeCustomerTransactionText(dispute.transactionName) || "Account activity",
-    })),
+    disputes: result.disputes
+      .filter((dispute) => !isSimulatedHistoryTransaction({ name: dispute.transactionName }))
+      .map((dispute) => ({
+        ...dispute,
+        transactionName: normalizeCustomerTransactionText(dispute.transactionName) || "Account activity",
+      })),
   };
 }
 export async function apiCreateCustomerDispute(transactionId: string, reason: string, details: string) { return request<{ ok: true; id: string }>("/api/customer/disputes", { method: "POST", body: JSON.stringify({ transactionId, reason, details }) }); }

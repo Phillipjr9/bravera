@@ -490,7 +490,7 @@ app.get("/api/customer/disputes", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (!staffSql || !user.databaseBacked) return res.json({ disputes: [] });
-  const disputes = await staffSql`SELECT d.id, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt" FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.user_id = ${user.userId} ORDER BY d.created_at DESC LIMIT 200`;
+  const disputes = await staffSql`SELECT d.id, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt" FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND COALESCE(t.metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY d.created_at DESC LIMIT 200`;
   return res.json({ disputes });
 });
 
@@ -504,7 +504,7 @@ app.post("/api/customer/disputes", async (req, res) => {
   if (!transactionId || !["Unauthorized transaction", "Incorrect amount", "Duplicate charge", "Goods/services not received", "Other"].includes(reason) || details.length < 10 || details.length > 2000) return res.status(400).json({ error: "Choose a reason and provide 10–2,000 characters of details." });
   const id = randomUUID();
   const result = await staffSql.begin(async (tx) => {
-    const transaction = await tx`SELECT id FROM transactions WHERE id = ${transactionId} AND user_id = ${user.userId} LIMIT 1`;
+    const transaction = await tx`SELECT id FROM transactions WHERE id = ${transactionId} AND user_id = ${user.userId} AND COALESCE(metadata->>'simulated', 'false') <> 'true' AND COALESCE(metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', name, description, category, method, reference) NOT ILIKE '%simulated%' AND COALESCE(reference, '') NOT ILIKE 'sim-%' LIMIT 1`;
     if (!transaction.length) return "missing" as const;
     const duplicate = await tx`SELECT id FROM transaction_disputes WHERE transaction_id = ${transactionId} AND status IN ('open', 'investigating') LIMIT 1`;
     if (duplicate.length) return "duplicate" as const;

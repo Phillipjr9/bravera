@@ -11,7 +11,7 @@ import {
   normalizeCustomerTransactionText,
   toCustomerFacingTransaction,
 } from "../src/utils/customerTransactionDisplay.js";
-import { apiGetLedger } from "../src/utils/api.js";
+import { apiCustomerDisputes, apiGetLedger } from "../src/utils/api.js";
 import { staffTransactionDisplay } from "../src/utils/staffTransactionDisplay.js";
 
 const account: Account = {
@@ -149,6 +149,45 @@ test("customer history and statements omit simulated rows from the customer ledg
       lines: statement.lines,
     });
     assert.doesNotMatch(exportedStatement, /Northstar Payroll|simulated/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("customer dispute history omits disputes linked to simulated transactions", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    disputes: [
+      {
+        id: "dispute-visible",
+        transactionId: "customer-visible",
+        transactionName: "Market purchase",
+        amountCents: -1234,
+        transactionDate: "2026-12-10",
+        reason: "Unauthorized transaction",
+        details: "I do not recognize this purchase.",
+        status: "open",
+        resolution: null,
+        createdAt: "2026-12-11T12:00:00.000Z",
+      },
+      {
+        id: "dispute-simulated",
+        transactionId: "simulated-test",
+        transactionName: "Direct deposit · Northstar Payroll · simulated",
+        amountCents: 150000,
+        transactionDate: "2026-12-10",
+        reason: "Incorrect amount",
+        details: "This transaction amount does not match.",
+        status: "open",
+        resolution: null,
+        createdAt: "2026-12-11T13:00:00.000Z",
+      },
+    ],
+  }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+
+  try {
+    const result = await apiCustomerDisputes();
+    assert.deepEqual(result.disputes.map((dispute) => dispute.id), ["dispute-visible"]);
   } finally {
     globalThis.fetch = originalFetch;
   }

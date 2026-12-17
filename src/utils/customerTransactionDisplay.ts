@@ -53,7 +53,7 @@ function simplifyGeneratedTransactionDetails(name: string, description: string):
 
 /** True for transaction rows created by the staff simulated-history generator. */
 export function isSimulatedHistoryTransaction(
-  transaction: Pick<Transaction, "name" | "description" | "category" | "method" | "reference">,
+  transaction: Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">>,
 ): boolean {
   return [transaction.name, transaction.description, transaction.category, transaction.method, transaction.reference]
     .some((value) => SIMULATED_HISTORY_MARKER.test(value || ""))
