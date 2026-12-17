@@ -4,11 +4,11 @@ import {
   Lock, LogOut, Mail, Plane, Plus, ShieldCheck, Trash2,
 } from "lucide-react";
 import {
-  CARDS,
-  DEFAULT_CARD_SETTINGS,
+  getDefaultCardSettings,
   MOBILE_ASSETS,
   type Account,
   type AppSettings,
+  type BankCard,
   type CardSettings,
 } from "../../data/mobileBanking";
 
@@ -27,6 +27,7 @@ type SettingsPanelProps = {
   onRemoveProfile: () => void;
   previewMode?: boolean;
   accounts: Account[];
+  cards: BankCard[];
   cardPrefs: Record<string, CardSettings>;
   onChangeCard: (cardId: string, patch: Partial<CardSettings>) => void;
   onOpenAccounts: () => void;
@@ -90,6 +91,7 @@ export function SettingsPanel({
   onRemoveProfile,
   previewMode = false,
   accounts,
+  cards,
   cardPrefs,
   onChangeCard,
   onOpenAccounts,
@@ -188,9 +190,11 @@ export function SettingsPanel({
   };
 
   const deviceVerified = Boolean(settings.deviceVerified);
-  const settingsCard = CARDS[0];
-  const activeCardPrefs = cardPrefs[settingsCard.id] ?? DEFAULT_CARD_SETTINGS[settingsCard.id];
-  const activeTravelNotices = activeCardPrefs.travelNotices ?? [];
+  const settingsCard = cards[0];
+  const activeCardPrefs = settingsCard
+    ? (cardPrefs[settingsCard.id] ?? getDefaultCardSettings(settingsCard.id))
+    : null;
+  const activeTravelNotices = activeCardPrefs?.travelNotices ?? [];
 
   const renderSubpage = () => {
     if (!subpage) return null;
@@ -363,40 +367,46 @@ export function SettingsPanel({
     } else if (subpage === "travel") {
       content = (
         <div className="bank-settings-subpage-content">
-          <SettingsCard title={`Travel notices · ${settingsCard.label}`}>
-            <p className="bank-settings-detail-copy">Add a travel destination and dates for card ending in {settingsCard.last4}. These demo notices are saved on this device and do not contact the card network.</p>
-            {activeTravelNotices.length > 0 ? (
-              <div className="bank-settings-travel-list">
-                {activeTravelNotices.map((notice) => (
-                  <div className="bank-settings-travel-item" key={notice.id}>
-                    <div><strong>{notice.destination}</strong><small>{notice.start} – {notice.end}</small></div>
-                    <button type="button" className="bank-settings-delete" aria-label={`Remove travel notice for ${notice.destination}`} onClick={() => { onChangeCard(settingsCard.id, { travelNotices: activeTravelNotices.filter((item) => item.id !== notice.id) }); notify(`Travel notice for ${notice.destination} removed.`); }}><Trash2 size={17} /></button>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="bank-settings-empty">No travel notices have been added.</p>}
-            <form className="bank-settings-form" onSubmit={(event) => {
-              event.preventDefault();
-              setError(""); setStatus("");
-              if (!destination.trim()) { setError("Enter a travel destination."); return; }
-              if (travelEnd < travelStart || travelStart < today) { setError("Choose valid travel dates that start today or later and end after they begin."); return; }
-              const notice = { id: `travel-${crypto.randomUUID()}`, destination: destination.trim(), start: travelStart, end: travelEnd };
-              onChangeCard(settingsCard.id, { travelNotices: [...activeTravelNotices, notice] });
-              setDestination(""); setTravelStart(today); setTravelEnd(today);
-              setStatus("Travel notice saved on this device.");
-              notify(`Travel notice saved for ${settingsCard.label}.`);
-            }}>
-              <label htmlFor="settings-travel-destination">Destination</label>
-              <input id="settings-travel-destination" value={destination} onChange={(event) => setDestination(event.target.value)} maxLength={80} required placeholder="City, state or country" />
-              <div className="bank-settings-date-grid">
-                <label htmlFor="settings-travel-start">Start date<input id="settings-travel-start" type="date" min={today} value={travelStart} onChange={(event) => setTravelStart(event.target.value)} required /></label>
-                <label htmlFor="settings-travel-end">End date<input id="settings-travel-end" type="date" min={travelStart || today} value={travelEnd} onChange={(event) => setTravelEnd(event.target.value)} required /></label>
-              </div>
-              {error && <p className="bank-settings-error" role="alert">{error}</p>}
-              {status && <p className="bank-settings-success" role="status">{status}</p>}
-              <button type="submit" className="bank-primary-button">Save travel notice</button>
-            </form>
-          </SettingsCard>
+          {settingsCard ? (
+            <SettingsCard title={`Travel notices · ${settingsCard.label}`}>
+              <p className="bank-settings-detail-copy">Add a travel destination and dates for card ending in {settingsCard.last4}. These demo notices are saved on this device and do not contact the card network.</p>
+              {activeTravelNotices.length > 0 ? (
+                <div className="bank-settings-travel-list">
+                  {activeTravelNotices.map((notice) => (
+                    <div className="bank-settings-travel-item" key={notice.id}>
+                      <div><strong>{notice.destination}</strong><small>{notice.start} – {notice.end}</small></div>
+                      <button type="button" className="bank-settings-delete" aria-label={`Remove travel notice for ${notice.destination}`} onClick={() => { onChangeCard(settingsCard.id, { travelNotices: activeTravelNotices.filter((item) => item.id !== notice.id) }); notify(`Travel notice for ${notice.destination} removed.`); }}><Trash2 size={17} /></button>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="bank-settings-empty">No travel notices have been added.</p>}
+              <form className="bank-settings-form" onSubmit={(event) => {
+                event.preventDefault();
+                setError(""); setStatus("");
+                if (!destination.trim()) { setError("Enter a travel destination."); return; }
+                if (travelEnd < travelStart || travelStart < today) { setError("Choose valid travel dates that start today or later and end after they begin."); return; }
+                const notice = { id: `travel-${crypto.randomUUID()}`, destination: destination.trim(), start: travelStart, end: travelEnd };
+                onChangeCard(settingsCard.id, { travelNotices: [...activeTravelNotices, notice] });
+                setDestination(""); setTravelStart(today); setTravelEnd(today);
+                setStatus("Travel notice saved on this device.");
+                notify(`Travel notice saved for ${settingsCard.label}.`);
+              }}>
+                <label htmlFor="settings-travel-destination">Destination</label>
+                <input id="settings-travel-destination" value={destination} onChange={(event) => setDestination(event.target.value)} maxLength={80} required placeholder="City, state or country" />
+                <div className="bank-settings-date-grid">
+                  <label htmlFor="settings-travel-start">Start date<input id="settings-travel-start" type="date" min={today} value={travelStart} onChange={(event) => setTravelStart(event.target.value)} required /></label>
+                  <label htmlFor="settings-travel-end">End date<input id="settings-travel-end" type="date" min={travelStart || today} value={travelEnd} onChange={(event) => setTravelEnd(event.target.value)} required /></label>
+                </div>
+                {error && <p className="bank-settings-error" role="alert">{error}</p>}
+                {status && <p className="bank-settings-success" role="status">{status}</p>}
+                <button type="submit" className="bank-primary-button">Save travel notice</button>
+              </form>
+            </SettingsCard>
+          ) : (
+            <SettingsCard title="Travel notices">
+              <p className="bank-settings-empty">No cards are currently associated with your accounts.</p>
+            </SettingsCard>
+          )}
         </div>
       );
     } else if (subpage === "feedback") {

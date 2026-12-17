@@ -47,12 +47,12 @@ import {
   ACCOUNT_LABELS,
   BRAVERA_ROUTING,
   DASHBOARD_TYPES,
-  CARDS,
   MOBILE_ASSETS,
   dateLabel,
   formatAccountDetails,
   money,
   type DashboardType,
+  type BankCard,
   type CardSettings,
   type Account,
   type Transaction,
@@ -135,6 +135,7 @@ export function DesktopDashboard({
   showFullAcct,
   onToggleFullAcct,
   onCopyText,
+  cards,
   cardPrefs,
   onToggleCardLock,
   zelleEnrollment,
@@ -186,11 +187,9 @@ export function DesktopDashboard({
   showFullAcct: boolean;
   onToggleFullAcct: () => void;
   onCopyText: (value: string, label: string) => void;
-  cardPrefs: Record<
-    string,
-    CardSettings
-  >;
-  onToggleCardLock: (cardId: string) => void;
+  cards: BankCard[];
+  cardPrefs: Record<string, CardSettings>;
+  onToggleCardLock: (cardId: string, active: boolean) => void;
   zelleEnrollment: ZelleEnrollment;
   notificationCount: number;
   scheduledCount: number;
@@ -209,11 +208,14 @@ export function DesktopDashboard({
 }) {
   const navigate = useNavigate();
   const focusedAcct = ACCOUNT_BY_ID[activeAccount] || account;
-  const linkedCard = CARDS.find(
-    (c) => c.id === (view === "home" ? focusedAcct.cardId : account.cardId),
-  );
+  const linkedCardAccountId = view === "home" ? focusedAcct.id : account.id;
+  const linkedCard =
+    cards.find((card) => card.accountId === linkedCardAccountId && card.active !== false) ??
+    cards.find((card) => card.accountId === linkedCardAccountId);
   const linkedCardFrozen = linkedCard
-    ? Boolean(cardPrefs[linkedCard.id]) && !cardPrefs[linkedCard.id].on
+    ? linkedCard.active === undefined
+      ? Boolean(cardPrefs[linkedCard.id]) && !cardPrefs[linkedCard.id].on
+      : !linkedCard.active
     : false;
 
   const inspectorTx = selectedTransaction || history[0];
@@ -840,7 +842,7 @@ export function DesktopDashboard({
                           aria-checked={linkedCardFrozen}
                           aria-label="Lock card immediately"
                           className="bank-switch-row"
-                          onClick={() => onToggleCardLock(linkedCard.id)}
+                          onClick={() => onToggleCardLock(linkedCard.id, linkedCardFrozen)}
                         >
                           <span>Lock card immediately</span>
                           <span

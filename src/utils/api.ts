@@ -1,4 +1,10 @@
-import { isSimulatedHistoryTransaction, normalizeCustomerTransactionText, toCustomerFacingTransaction } from "./customerTransactionDisplay.js";
+import {
+  isSimulatedHistoryTransaction,
+  normalizeCustomerTransactionText,
+  toCustomerFacingTransaction,
+  withoutSimulatedHistoryTransactions,
+} from "./customerTransactionDisplay.js";
+import type { BankCard, CardSettings } from "../data/mobileBanking.js";
 
 export type ApiUser = {
   first: string;
@@ -23,8 +29,34 @@ export type StaffBankingUser = {
 };
 
 export type ApiAccount = { id: string; name: string; kind: "deposit" | "credit" | "loan" | "escrow" | "wealth"; type: "checking" | "savings" | "business" | "loans" | "mortgages" | "credit-cards" | "private-banking"; number: string; fullNumber?: string; balance: number; balanceLabel: string; description: string; canSpend?: boolean; isLocked?: boolean; };
+export type CustomerAccountProduct = "checking" | "savings" | "business";
 export async function apiGetAccounts() {
   try { return await request<{ accounts: ApiAccount[] }>("/api/accounts"); } catch { return null; }
+}
+export async function apiCreateOwnAccount(input: { name: string; productType: CustomerAccountProduct }) {
+  return request<{ account: ApiAccount }>("/api/customer/accounts", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export type ApiCustomerCard = BankCard & {
+  accountName: string;
+  active: boolean;
+  settings: Partial<CardSettings>;
+};
+export async function apiGetCustomerCards() {
+  try {
+    return await request<{ cards: ApiCustomerCard[]; persistent: boolean }>("/api/customer/cards");
+  } catch {
+    return null;
+  }
+}
+export async function apiSetCustomerCardOn(id: string, on: boolean, reportedLost = false) {
+  return request<{ ok: true; id: string; on: boolean; active: boolean }>(`/api/customer/cards/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ on, ...(reportedLost ? { reportedLost: true } : {}) }),
+  });
 }
 
 export type ApiLedger = {
@@ -48,9 +80,7 @@ export type ApiLedger = {
 function customerFacingLedger(ledger: ApiLedger): ApiLedger {
   return {
     ...ledger,
-    transactions: ledger.transactions
-      .filter((transaction) => !isSimulatedHistoryTransaction(transaction))
-      .map(toCustomerFacingTransaction),
+    transactions: withoutSimulatedHistoryTransactions(ledger.transactions).map(toCustomerFacingTransaction),
   };
 }
 

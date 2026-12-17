@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import {
   ChevronLeft,
+  ChevronRight,
   Info,
   MoreHorizontal,
   NotebookPen,
@@ -255,9 +256,11 @@ export function TransactionRow({
 }) {
   return (
     <button
+      type="button"
       className={`bank-transaction bank-tx-enter ${overview ? "bank-transaction-overview" : ""} ${isNew ? "bank-tx-new" : ""} ${selected ? "is-selected-tx" : ""}`}
       style={{ "--tx-i": index } as CSSProperties}
       onClick={onOpen}
+      aria-label={`View details for ${transaction.name}. ${transaction.amount > 0 ? "Credit" : "Debit"} of ${money(Math.abs(transaction.amount))} on ${dateLabel(transaction.date, "full")}, ${account.name}${transaction.status === "Pending" ? ", pending" : ""}.`}
     >
       <MerchantIcon transaction={transaction} />
       <span className="bank-transaction-content">
@@ -302,6 +305,7 @@ export function TransactionRow({
           </span>
         )}
       </span>
+      <ChevronRight className="bank-transaction-chevron" size={18} aria-hidden="true" />
     </button>
   );
 }

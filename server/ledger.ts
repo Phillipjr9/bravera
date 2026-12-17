@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ACCOUNT_BY_ID } from "./accounts.js";
+import { isSimulatedHistoryTransaction } from "../src/utils/customerTransactionDisplay.js";
 import type { Transaction, Ledger } from "./store.js";
 
 export type BankingOperation = {
@@ -14,6 +15,18 @@ export type BankingOperation = {
 };
 
 const MAX_AMOUNT = 50_000;
+
+type DailySpendTransaction = Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">> & {
+  amountCents: number;
+  metadata?: { simulated?: unknown; generator?: unknown } | null;
+};
+
+export function customerDailyDebitSpendCents(transactions: readonly DailySpendTransaction[]): number {
+  return transactions.reduce((spent, transaction) => {
+    if (transaction.amountCents >= 0 || isSimulatedHistoryTransaction(transaction)) return spent;
+    return spent + Math.abs(transaction.amountCents);
+  }, 0);
+}
 
 function roundMoney(value: number) {
   return Math.round(value * 100) / 100;

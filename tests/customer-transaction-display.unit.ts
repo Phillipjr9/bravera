@@ -10,9 +10,11 @@ import {
   isSimulatedHistoryTransaction,
   normalizeCustomerTransactionText,
   toCustomerFacingTransaction,
+  withoutSimulatedHistoryTransactions,
 } from "../src/utils/customerTransactionDisplay.js";
-import { apiCustomerDisputes, apiGetLedger } from "../src/utils/api.js";
+import { apiCustomerDisputes, apiGetLedger, apiPostOperation, apiResetLedger } from "../src/utils/api.js";
 import { staffTransactionDisplay } from "../src/utils/staffTransactionDisplay.js";
+import { customerDailyDebitSpendCents } from "../server/ledger.js";
 
 const account: Account = {
   id: "checking-test",
@@ -107,19 +109,75 @@ test("simulated marker text is normalized in customer transaction display copies
   ]);
 });
 
-test("simulated history detection covers marker text and generated references", () => {
-  assert.equal(isSimulatedHistoryTransaction(transaction()), false);
-  assert.equal(isSimulatedHistoryTransaction(transaction({ method: "Simulated Activity" })), true);
-  assert.equal(isSimulatedHistoryTransaction(transaction({ reference: "sim-event-1" })), true);
+test("simulated history is hidden while generator-tagged staff injections remain customer-visible", () => {
+  const ordinary = transaction({ id: "ordinary" });
+  const marker = transaction({ id: "marker", method: "Simulated Activity" });
+  const reference = transaction({ id: "reference", reference: "sim-event-1" });
+  const staffInjected = {
+    ...transaction({ id: "staff-injected", name: "Account credit", amount: 25 }),
+    metadata: { generator: "staff-history-v1" },
+  };
+  const explicitlySimulated = {
+    ...transaction({ id: "explicitly-simulated", name: "Account credit", amount: 150 }),
+    metadata: { generator: "staff-history-v1", simulated: true },
+  };
+  const saved = [ordinary, marker, reference, staffInjected, explicitlySimulated];
+  const snapshot = structuredClone(saved);
+
+  assert.equal(isSimulatedHistoryTransaction(ordinary), false);
+  assert.equal(isSimulatedHistoryTransaction(marker), true);
+  assert.equal(isSimulatedHistoryTransaction(reference), true);
+  assert.equal(isSimulatedHistoryTransaction(staffInjected), false);
+  assert.equal(isSimulatedHistoryTransaction(explicitlySimulated), true);
+  assert.deepEqual(withoutSimulatedHistoryTransactions(saved), [ordinary, staffInjected]);
+  assert.deepEqual(saved, snapshot);
 });
 
-test("customer history and statements omit simulated rows from the customer ledger", async () => {
+test("only simulated rows are excluded from customer daily debit limits", () => {
+  assert.equal(customerDailyDebitSpendCents([
+    { amountCents: -2500, name: "Market purchase", method: "Debit Card" },
+    { amountCents: -3000, name: "Card purchase", method: "Simulated Activity" },
+    { amountCents: -4000, name: "Card purchase", reference: "sim-event-3" },
+    { amountCents: -5000, name: "Card purchase", metadata: { simulated: true } },
+    { amountCents: -6000, name: "Card purchase", metadata: { generator: "staff-history-v1" } },
+    { amountCents: -7000, name: "Card purchase", metadata: { generator: "staff-history-v1", simulated: true } },
+    { amountCents: 1000, name: "Refund", method: "ACH" },
+  ]), 8500);
+});
+
+test("customer history and statements retain staff injections while omitting simulated rows", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({
     ledger: {
       adjustments: { [account.id]: 0 },
       transactions: [
         transaction({ id: "customer-visible", accountId: account.id }),
+        {
+          ...transaction({
+            id: "staff-injected-history",
+            accountId: account.id,
+            name: "Account credit",
+            amount: 25,
+            description: "Account credit posted to the account",
+            category: "Account credit",
+            method: "Account credit",
+            reference: "BRV-STAFF-CREDIT-1",
+          }),
+          metadata: { generator: "staff-history-v1" },
+        },
+        {
+          ...transaction({
+            id: "explicitly-simulated-test",
+            accountId: account.id,
+            name: "Account credit",
+            amount: 1500,
+            description: "Account credit posted to the account",
+            category: "Account credit",
+            method: "ACH",
+            reference: "BRV-SAMPLE-CREDIT-1",
+          }),
+          metadata: { generator: "staff-history-v1", simulated: true },
+        },
         transaction({
           id: "simulated-test",
           accountId: account.id,
@@ -137,7 +195,7 @@ test("customer history and statements omit simulated rows from the customer ledg
   try {
     const ledger = await apiGetLedger();
     assert.ok(ledger);
-    assert.deepEqual(ledger.transactions.map((entry) => entry.id), ["customer-visible"]);
+    assert.deepEqual(ledger.transactions.map((entry) => entry.id), ["customer-visible", "staff-injected-history"]);
 
     const statement = buildStatementLines(account.id, "2026-12", ledger.transactions, 100);
     const exportedStatement = statementText({
@@ -149,6 +207,41 @@ test("customer history and statements omit simulated rows from the customer ledg
       lines: statement.lines,
     });
     assert.doesNotMatch(exportedStatement, /Northstar Payroll|simulated/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("customer operation and reset client responses filter rows without changing adjustments", async () => {
+  const originalFetch = globalThis.fetch;
+  const response = {
+    ledger: {
+      adjustments: { [account.id]: 17.66 },
+      transactions: [
+        transaction({ id: "customer-visible" }),
+        transaction({ id: "simulated-operation", method: "Simulated Activity" }),
+      ],
+    },
+  };
+  globalThis.fetch = (async () => new Response(JSON.stringify(response), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  })) as typeof fetch;
+
+  try {
+    const operation = await apiPostOperation({
+      kind: "deposit",
+      sourceId: account.id,
+      amount: 1.25,
+      reference: "BRV-OPERATION-TEST",
+    });
+    const reset = await apiResetLedger();
+
+    assert.deepEqual(operation.ledger.transactions.map((entry) => entry.id), ["customer-visible"]);
+    assert.deepEqual(operation.ledger.adjustments, { [account.id]: 17.66 });
+    assert.ok(reset);
+    assert.deepEqual(reset.transactions.map((entry) => entry.id), ["customer-visible"]);
+    assert.deepEqual(reset.adjustments, { [account.id]: 17.66 });
   } finally {
     globalThis.fetch = originalFetch;
   }

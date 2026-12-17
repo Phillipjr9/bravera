@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   apiGenerateCustomerHistory,
   type HistoryCadence,
@@ -34,13 +34,14 @@ function productLabel(account: StaffAccount) {
     } as Record<string, string>)[account.dashboardType] || "deposit";
   }
   if (account.kind === "credit") return "credit card";
-  if (account.kind === "loan") return account.dashboardType === "mortgages" ? "mortgage" : "loan";
-  if (account.kind === "wealth") return "investment";
-  if (account.kind === "escrow") return "escrow";
-  return account.kind.replace(/_/g, " ");
+  return "deposit account";
 }
 
 export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRefresh }: Props) {
+  const everydayAccounts = useMemo(
+    () => accounts.filter((account) => account.kind === "deposit" || account.kind === "credit"),
+    [accounts],
+  );
   const [accountId, setAccountId] = useState("all");
   const [startDate, setStartDate] = useState(() => dateDaysAgo(90));
   const [endDate, setEndDate] = useState(todayIso);
@@ -52,15 +53,15 @@ export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRe
   const today = todayIso();
 
   useEffect(() => {
-    if (accountId !== "all" && !accounts.some((account) => account.id === accountId)) {
+    if (accountId !== "all" && !everydayAccounts.some((account) => account.id === accountId)) {
       setAccountId("all");
     }
-  }, [accountId, accounts]);
+  }, [accountId, everydayAccounts]);
 
   async function generate(event: FormEvent) {
     event.preventDefault();
     const eventCount = Number(perPeriod);
-    if (!userId || accounts.length === 0) return;
+    if (!userId || everydayAccounts.length === 0) return;
     if (!startDate || !endDate || startDate > endDate || endDate > today) {
       setError("Choose a valid date range that ends today or earlier.");
       return;
@@ -71,9 +72,9 @@ export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRe
     }
 
     const scope = accountId === "all"
-      ? "all customer accounts"
-      : accounts.find((account) => account.id === accountId)?.name || "the selected account";
-    if (!window.confirm(`Generate simulated history for ${scope}, from ${startDate} through ${endDate}? This adds clearly marked transactions and applies their balance changes.`)) return;
+      ? "all everyday accounts"
+      : everydayAccounts.find((account) => account.id === accountId)?.name || "the selected account";
+    if (!window.confirm(`Generate everyday transaction history for ${scope}, from ${startDate} through ${endDate}? This adds clearly marked sample transactions and applies their balance changes.`)) return;
 
     setBusy(true);
     setError("");
@@ -104,13 +105,14 @@ export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRe
   return (
     <section className="ac-history-generator" aria-labelledby="ac-history-generator-title">
       <h3 id="ac-history-generator-title">Ledger history generator</h3>
-      <p>Build a varied, clearly labeled sample ledger. Purchases, deposits, transfers, card and loan payments, interest, investment activity, and escrow activity can affect account balances.</p>
+      <p>Generate familiar U.S. everyday activity: direct deposits, ATM withdrawals, debit and credit card purchases, common bills, cash deposits, refunds, and transfers between checking and savings.</p>
+      {!everydayAccounts.length && <p className="ac-history-note">Add an everyday checking, savings, or credit card account to generate sample activity.</p>}
       <form onSubmit={generate}>
         <div className="ac-history-generator-fields">
           <label>Accounts to include
             <select value={accountId} onChange={(event) => { setAccountId(event.target.value); setError(""); setNotice(""); }}>
-              <option value="all">All customer accounts</option>
-              {accounts.map((account) => (
+              <option value="all">All everyday accounts</option>
+              {everydayAccounts.map((account) => (
                 <option key={account.id} value={account.id}>
                   {account.name} · {productLabel(account)} ···· {account.maskedNumber}
                 </option>
@@ -145,10 +147,10 @@ export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRe
           <input type="checkbox" checked={randomize} onChange={(event) => { setRandomize(event.target.checked); setError(""); setNotice(""); }} />
           Randomize timing, merchants, amounts, and activity mix
         </label>
-        <p className="ac-history-note">Generated entries are marked “simulated.” Dates stay within the chosen range and account opening dates. Transfers and payments create matching entries when both accounts are included. Each run is limited to 25,000 events.</p>
+        <p className="ac-history-note">Entries are marked “simulated” and use everyday checking, savings, and credit-card activity only. Dates stay within the chosen range and account opening dates. Transfers and card payments create matching entries when both accounts are included. Each run is limited to 25,000 events.</p>
         {error && <p className="ac-error" role="alert">{error}</p>}
         {notice && <p className="ac-history-notice" role="status">{notice}</p>}
-        <button className="ac-primary" disabled={busy || accounts.length === 0}>
+        <button className="ac-primary" disabled={busy || everydayAccounts.length === 0}>
           {busy ? "Generating…" : "Generate simulated history"}
         </button>
       </form>

@@ -249,7 +249,12 @@ test.describe("Justine's mobile banking preview", () => {
     const row = page.locator(".bank-history-list .bank-transaction");
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("$11.54");
-    await row.click();
+    await expect(row).toHaveAttribute("type", "button");
+    await expect(row).toHaveAttribute("aria-label", /View details for Sezzle/);
+    await expect(row.locator(".bank-transaction-chevron")).toBeVisible();
+    await row.focus();
+    await expect(row).toBeFocused();
+    await row.press("Enter");
     await expect(page.getByRole("heading", { name: "Details", exact: true })).toBeVisible();
     await expect(page.locator(".bank-detail-summary")).toContainText("Sezzle");
     await page.getByRole("button", { name: "Add Notes" }).click();

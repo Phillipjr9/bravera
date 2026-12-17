@@ -82,10 +82,12 @@ import {
   dateLabel,
   formatAccountDetails,
   money,
+  getDefaultCardSettings,
   normalizeCardSettings,
   REWARD_CATALOG,
   type AppSettings,
   type CardSettings,
+  type BankCard,
   type DashboardType,
   type Account,
   type Transaction,
@@ -134,9 +136,12 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiChangePin, apiGetAccounts, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type ApiCustomerMessage } from "../utils/api";
+import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
-import { isSimulatedHistoryTransaction, toCustomerFacingTransaction } from "../utils/customerTransactionDisplay.js";
+import {
+  toCustomerFacingTransaction,
+  withoutSimulatedHistoryTransactions,
+} from "../utils/customerTransactionDisplay.js";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
 
@@ -187,6 +192,7 @@ type Sheet =
   | "zelle"
   | "menu"
   | "options"
+  | "create-account"
   | "account-info"
   | "cards"
   | "statements"
@@ -511,6 +517,164 @@ function PinwheelMark() {
   );
 }
 
+function toDashboardAccount(account: ApiAccount): Account {
+  return { ...account, routingNumber: "084009519" };
+}
+
+function cardForAccount(cards: BankCard[], accountId?: string) {
+  if (!accountId) return undefined;
+  return cards.find((card) => card.accountId === accountId && card.active !== false)
+    ?? cards.find((card) => card.accountId === accountId);
+}
+
+function firstAvailableCard(cards: BankCard[]) {
+  return cards.find((card) => card.active !== false) ?? cards[0];
+}
+
+function AccountTotalsCarousel({
+  accountCount,
+  totalCash,
+  hideBalances,
+  onCashClick,
+  onViewAll,
+  onAddAccount,
+}: {
+  accountCount: number;
+  totalCash: number;
+  hideBalances: boolean;
+  onCashClick: () => void;
+  onViewAll: () => void;
+  onAddAccount: () => void;
+}) {
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  const selectSlide = (index: number) => {
+    const carousel = carouselRef.current;
+    const card = carousel?.querySelectorAll<HTMLButtonElement>(".bank-cash-card")[index];
+    if (!carousel || !card) return;
+    const left = card.getBoundingClientRect().left - carousel.getBoundingClientRect().left + carousel.scrollLeft;
+    carousel.scrollTo({ left, behavior: "smooth" });
+    setActiveSlide(index);
+  };
+
+  const updateActiveSlide = () => {
+    const carousel = carouselRef.current;
+    if (!carousel) return;
+    setActiveSlide(carousel.scrollLeft > (carousel.scrollWidth - carousel.clientWidth) / 2 ? 1 : 0);
+  };
+
+  return (
+    <>
+      <div
+        ref={carouselRef}
+        className="bank-account-carousel bank-cash-carousel"
+        role="group"
+        aria-label="Account totals. Swipe left or right to view account options."
+        onScroll={updateActiveSlide}
+      >
+        <button
+          type="button"
+          className="bank-cash-card bank-account-card"
+          onClick={onCashClick}
+          aria-label={`Cash balance, ${accountCount} accounts${hideBalances ? "" : `, ${money(totalCash)}`}`}
+        >
+          <span className="bank-cash-left">
+            <strong>Cash</strong>
+            <small>{accountCount} Accounts</small>
+          </span>
+          <span className="bank-cash-right">
+            <strong>{hideBalances ? "Hidden" : money(totalCash)}</strong>
+            <small>Balance</small>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="bank-cash-card bank-account-card bank-add-account-card"
+          onClick={onAddAccount}
+          aria-label="Add account"
+        >
+          <span className="bank-add-account-icon" aria-hidden="true"><Plus size={22} /></span>
+          <span className="bank-cash-left">
+            <strong>Add account</strong>
+            <small>Open a new account</small>
+          </span>
+          <ChevronRight className="bank-add-account-chevron" size={20} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="bank-carousel-controls">
+        <div className="bank-carousel-pagination" role="group" aria-label="Account summary panels">
+          <button type="button" aria-label="Cash balance panel" aria-pressed={activeSlide === 0} onClick={() => selectSlide(0)}>
+            <span className={`bank-carousel-dot${activeSlide === 0 ? " is-active" : ""}`} aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Add account panel" aria-pressed={activeSlide === 1} onClick={() => selectSlide(1)}>
+            <span className={`bank-carousel-dot${activeSlide === 1 ? " is-active" : ""}`} aria-hidden="true" />
+          </button>
+        </div>
+        <button type="button" className="bank-view-all" onClick={onViewAll}>View all</button>
+      </div>
+    </>
+  );
+}
+
+function CustomerAccountOpeningForm({
+  previewMode,
+  onCreated,
+}: {
+  previewMode: boolean;
+  onCreated: (account: ApiAccount) => void | Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [productType, setProductType] = useState<CustomerAccountProduct>("checking");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (previewMode) return;
+    setSaving(true);
+    setError("");
+    try {
+      const result = await apiCreateOwnAccount({ name, productType });
+      await onCreated(result.account);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "We couldn't open your account. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="bank-action-form bank-account-opening-form" onSubmit={submit}>
+      <div className="bank-action-intro">
+        <span><Wallet size={21} /></span>
+        <p>Choose a name and type for your new account.</p>
+      </div>
+      <label htmlFor="bank-new-account-name">Account name</label>
+      <input
+        id="bank-new-account-name"
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        maxLength={80}
+        required
+        placeholder="e.g. Everyday checking"
+      />
+      <label htmlFor="bank-new-account-type">Account type</label>
+      <select id="bank-new-account-type" value={productType} onChange={(event) => setProductType(event.target.value as CustomerAccountProduct)}>
+        <option value="checking">Checking</option>
+        <option value="savings">Savings</option>
+        <option value="business">Business checking</option>
+      </select>
+      <p className="bank-field-help">New accounts start at $0.00 and will be available in Bravera admin tools for funding.</p>
+      {previewMode && <p className="bank-form-error" role="status">Sign in to your customer account to open an account.</p>}
+      {error && <p className="bank-form-error" role="alert">{error}</p>}
+      <button className="bank-primary-button" type="submit" disabled={saving || previewMode}>
+        {saving ? "Opening account…" : "Open account"}
+      </button>
+    </form>
+  );
+}
+
 export function DashboardPage({ type, previewMode = false }: { type: DashboardType; previewMode?: boolean }) {
   const isDesktop = useIsDesktop();
   const navigate = useNavigate();
@@ -543,23 +707,97 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const [remoteAccounts, setRemoteAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
+  const accountsHaveSucceeded = useRef(false);
+  const [customerCards, setCustomerCards] = useState<BankCard[]>(previewMode ? CARDS : []);
+  const [customerCardsLoaded, setCustomerCardsLoaded] = useState(previewMode);
+  const [customerCardsLoadFailed, setCustomerCardsLoadFailed] = useState(false);
+  const [customerCardsPersistent, setCustomerCardsPersistent] = useState(false);
+  const customerCardsHaveSucceeded = useRef(false);
+  const [cardPrefs, setCardPrefs] = useLocalStore<CardPrefs>(
+    "bravera-mobile-cards",
+    DEFAULT_CARD_SETTINGS,
+    normalizeCardSettings,
+  );
   useEffect(() => {
     if (previewMode) {
       setRemoteAccounts(ACCOUNTS);
       setAccountsLoaded(true);
       setAccountsLoadFailed(false);
+      accountsHaveSucceeded.current = true;
+      setCustomerCards(CARDS);
+      setCustomerCardsLoaded(true);
+      setCustomerCardsLoadFailed(false);
+      setCustomerCardsPersistent(false);
+      customerCardsHaveSucceeded.current = true;
       return;
     }
-    if (!authSession.pinVerified) return;
+    if (!authSession.pinVerified) {
+      setCustomerCards([]);
+      setCustomerCardsLoaded(false);
+      setCustomerCardsLoadFailed(false);
+      setCustomerCardsPersistent(false);
+      customerCardsHaveSucceeded.current = false;
+      return;
+    }
     let cancelled = false;
-    void apiGetAccounts().then((result) => {
-      if (!cancelled) {
-        if (result) setRemoteAccounts(result.accounts.map((a: ApiAccount) => ({ ...a, routingNumber: "084009519" })));
-        else setAccountsLoadFailed(true);
-        setAccountsLoaded(true);
+    let loading = false;
+    const loadCustomerData = async () => {
+      if (loading) return;
+      loading = true;
+      const [accountResult, cardResult] = await Promise.all([
+        apiGetAccounts(),
+        apiGetCustomerCards(),
+      ]);
+      loading = false;
+      if (cancelled) return;
+      if (accountResult) {
+        setRemoteAccounts(accountResult.accounts.map(toDashboardAccount));
+        setAccountsLoadFailed(false);
+        accountsHaveSucceeded.current = true;
+      } else if (!accountsHaveSucceeded.current) {
+        setAccountsLoadFailed(true);
       }
-    });
-    return () => { cancelled = true; };
+      setAccountsLoaded(true);
+      if (cardResult) {
+        setCustomerCards(cardResult.cards);
+        setCustomerCardsPersistent(cardResult.persistent);
+        if (cardResult.persistent) {
+          setCardPrefs((current) => {
+            const next = { ...current };
+            for (const card of cardResult.cards) {
+              const defaults = getDefaultCardSettings(card.id);
+              const saved = current[card.id] ?? defaults;
+              const remote = card.settings ?? {};
+              next[card.id] = {
+                ...defaults,
+                ...saved,
+                ...remote,
+                on: typeof remote.on === "boolean" ? remote.on : saved.on,
+              };
+            }
+            return next;
+          });
+        }
+        setCustomerCardsLoadFailed(false);
+        customerCardsHaveSucceeded.current = true;
+      } else if (!customerCardsHaveSucceeded.current) {
+        setCustomerCardsLoadFailed(true);
+      }
+      setCustomerCardsLoaded(true);
+    };
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void loadCustomerData();
+    };
+    void loadCustomerData();
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    const refreshTimer = window.setInterval(refreshWhenActive, 60_000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+      window.clearInterval(refreshTimer);
+    };
   }, [previewMode, authSession.pinVerified]);
   useEffect(() => {
     if (previewMode) return;
@@ -569,6 +807,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   }, [previewMode]);
   const accountMap = useMemo(() => accountsLoaded ? { ...ACCOUNT_BY_ID, ...Object.fromEntries(remoteAccounts.map((a) => [a.id, a])) } : ACCOUNT_BY_ID, [remoteAccounts, accountsLoaded]);
   const displayAccounts = accountsLoaded ? remoteAccounts : ACCOUNTS;
+  const cashAccounts = useMemo(() => displayAccounts.filter((item) => item.kind === "deposit"), [displayAccounts]);
   const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
   const visibleAccountIds = accountIds.length ? accountIds : accountsLoaded ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
   const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
@@ -599,11 +838,11 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     "bravera-mobile-flags",
     {},
   );
-  const [cardPrefs, setCardPrefs] = useLocalStore<CardPrefs>(
-    "bravera-mobile-cards",
-    DEFAULT_CARD_SETTINGS,
-    normalizeCardSettings,
-  );
+  const displayCustomerCards = useMemo(() => customerCards.map((card) => ({
+    ...card,
+    bankActive: card.active !== false,
+    active: card.active !== false && (cardPrefs[card.id]?.on ?? true),
+  })), [customerCards, cardPrefs]);
   const [appSettings, setAppSettings] = useLocalStore<AppSettings>(
     "bravera-mobile-settings",
     DEFAULT_APP_SETTINGS,
@@ -727,38 +966,35 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
 
   const transactions = useMemo(
     () =>
-      ledger.transactions
-        .filter((transaction) => !isSimulatedHistoryTransaction(transaction))
-        .map(toCustomerFacingTransaction),
+      withoutSimulatedHistoryTransactions(ledger.transactions).map(toCustomerFacingTransaction),
     [ledger.transactions],
   );
   const selectedTransaction = transactions.find(
     (item) => item.id === params.get("transaction"),
   );
-  const balance = (id: string) =>
-    Math.max(
+  const balance = (id: string) => {
+    const currentAccount = accountMap[id];
+    if (!currentAccount) return 0;
+    return Math.max(
       0,
       Math.round(
-        (accountMap[id].balance + (ledger.adjustments[id] || 0)) * 100,
+        (currentAccount.balance + (ledger.adjustments[id] || 0)) * 100,
       ) / 100,
     );
+  };
   const totalCash = useMemo(
-    () =>
-      visibleAccountIds
-        .map((id) => accountMap[id])
-        .filter((a) => a && a.kind === "deposit")
-        .reduce((sum, a) => sum + balance(a.id), 0),
+    () => cashAccounts.reduce((sum, item) => sum + balance(item.id), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visibleAccountIds, accountMap, ledger.adjustments],
+    [cashAccounts, accountMap, ledger.adjustments],
   );
 
   const todayIso = new Date().toISOString().slice(0, 10);
   const depositedToday = useMemo(
     () =>
-      ledger.transactions
+      transactions
         .filter((t) => t.name === "MOBILE DEPOSIT" && t.date === todayIso)
         .reduce((sum, t) => sum + Math.max(0, t.amount), 0),
-    [ledger.transactions, todayIso],
+    [transactions, todayIso],
   );
 
   useEffect(() => {
@@ -768,7 +1004,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
       : ACCOUNT_GROUPS[type];
     const defaultId = accountIdsForType.includes(appSettings.defaultAccountId)
       ? appSettings.defaultAccountId
-      : accountIdsForType[0] || ACCOUNT_GROUPS[type][0];
+      : accountIdsForType[0] || remoteAccounts[0]?.id || ACCOUNT_GROUPS[type][0];
     setActiveAccount(defaultId);
     setStatementAcctId(defaultId);
   }, [type, remoteAccounts, appSettings.defaultAccountId]);
@@ -780,7 +1016,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     setSheet(
       requestedSheet &&
         [
-          "transfer", "deposit", "pay", "message", "zelle", "menu", "options", "account-info", "cards",
+          "transfer", "deposit", "pay", "message", "zelle", "menu", "options", "create-account", "account-info", "cards",
           "statements", "profile", "settings", "notifications", "scheduled", "reports", "locations",
           "overdraft", "give", "switchkit", "taxdocs", "rewards", "checkimages", "stop-payments",
           "linked", "idtheft", "billpay", "estatements", "wires",
@@ -890,6 +1126,20 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     setSheet(null);
     setBillPayInitialTab(undefined);
     setShowFullAcct(false);
+  };
+  const handleCustomerAccountCreated = (created: ApiAccount) => {
+    const accountToAdd = toDashboardAccount(created);
+    setRemoteAccounts((current) => [
+      ...current.filter((item) => item.id !== accountToAdd.id),
+      accountToAdd,
+    ]);
+    setAccountsLoaded(true);
+    setAccountsLoadFailed(false);
+    accountsHaveSucceeded.current = true;
+    setActiveAccount(accountToAdd.id);
+    setStatementAcctId(accountToAdd.id);
+    closeSheet();
+    setToast("Account opened. A Bravera admin can now fund it.");
   };
 
   const copyText = async (value: string, label: string) => {
@@ -1212,13 +1462,13 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     };
 
     if (appSettings.securityAlerts) {
-      for (const card of CARDS) {
-        const st = cardPrefs[card.id];
-        if (!st) continue;
+      for (const card of displayCustomerCards) {
+        const st = cardPrefs[card.id] ?? getDefaultCardSettings(card.id);
+        const active = card.active ?? st.on;
         if (st.reportedLost)
           push(`sec-lost-${card.id}`, "security", `${card.label} reported lost`,
             `Card ••${card.last4} was reported lost or stolen and locked. Order a replacement from Card Management.`, todayIso);
-        else if (!st.on)
+        else if (!active)
           push(`sec-lock-${card.id}`, "security", `${card.label} turned off`,
             `Card ••${card.last4} is currently off. New purchases and ATM withdrawals are blocked.`, todayIso);
         else if (st.travelNotices.length)
@@ -1262,7 +1512,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
           `${money(t.amount)} from ${t.name.replace(/^ZELLE FROM /i, "")} was deposited to your account.`, t.date);
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
-  }, [appSettings, cardPrefs, transactions, dismissedNotifs, clearedAt, todayIso]);
+  }, [appSettings, cardPrefs, displayCustomerCards, transactions, dismissedNotifs, clearedAt, todayIso]);
 
   const dismissNotification = (id: string) =>
     setDismissedNotifs((cur) => ({
@@ -1510,10 +1760,11 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
 
     let refreshed = true;
     if (!previewMode) {
-      const [accountData, ledgerData, scheduledData] = await Promise.all([
+      const [accountData, ledgerData, scheduledData, cardData] = await Promise.all([
         apiGetAccounts(),
         apiGetLedger(),
         apiGetScheduled(),
+        apiGetCustomerCards(),
       ]);
       if (accountData) {
         setRemoteAccounts(accountData.accounts.map((item) => ({ ...item, routingNumber: "084009519" })));
@@ -1529,6 +1780,24 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
       }));
       else refreshed = false;
       setScheduled(scheduledData ?? []);
+      if (cardData) {
+        setCustomerCards(cardData.cards);
+        setCustomerCardsPersistent(cardData.persistent);
+        setCustomerCardsLoaded(true);
+        setCustomerCardsLoadFailed(false);
+        customerCardsHaveSucceeded.current = true;
+        setCardPrefs(() => {
+          const next: CardPrefs = { ...DEFAULT_CARD_SETTINGS };
+          for (const card of cardData.cards) {
+            const defaults = getDefaultCardSettings(card.id);
+            next[card.id] = { ...defaults, ...card.settings, on: card.settings?.on ?? defaults.on };
+          }
+          return next;
+        });
+      } else {
+        setCustomerCardsLoadFailed(true);
+        refreshed = false;
+      }
     }
 
     closeSheet();
@@ -1713,17 +1982,21 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     setToast("Statement downloaded.");
   };
 
-  const toggleCardPref = (cardId: string) => {
-    setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId];
-      return { ...prev, [cardId]: { ...current, on: !current.on } };
-    });
-  };
   const updateCard = (cardId: string, patch: Partial<CardSettings>) => {
     setCardPrefs((prev) => {
-      const current = prev[cardId] || DEFAULT_CARD_SETTINGS[cardId];
+      const current = prev[cardId] || getDefaultCardSettings(cardId);
       return { ...prev, [cardId]: { ...current, ...patch } };
     });
+  };
+  const setCustomerCardOn = async (cardId: string, on: boolean, reportedLost = false) => {
+    const card = customerCards.find((item) => item.id === cardId);
+    if (customerCardsPersistent) {
+      if (on && card?.active === false) {
+        throw new Error("This card is locked by the bank. Contact support for assistance.");
+      }
+      await apiSetCustomerCardOn(cardId, on, reportedLost);
+    }
+    updateCard(cardId, { on, ...(reportedLost ? { reportedLost: true } : {}) });
   };
 
   /* ---- Rewards: 1.5 pts per $1 on credit card purchases (Signature) ---- */
@@ -1769,8 +2042,23 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const activeAccountObj = accountMap[activeAccount] || account;
   const infoAccount = view === "home" ? activeAccountObj : account;
   const primaryProfileAccount = displayAccounts[0];
-  const activeCardId =
-    view === "transactions" ? account.cardId : activeAccountObj.cardId;
+  const cardContextAccount = view === "transactions" ? account : activeAccountObj;
+  const activeCardId = cardForAccount(displayCustomerCards, cardContextAccount.id)?.id
+    ?? firstAvailableCard(displayCustomerCards)?.id;
+  const homeCard = cardForAccount(displayCustomerCards, activeAccountObj.id)
+    ?? firstAvailableCard(displayCustomerCards);
+  const manageCard = displayCustomerCards.find((card) => card.id === activeCardId)
+    ?? firstAvailableCard(displayCustomerCards);
+  const homeCardAccountName = homeCard
+    ? (accountMap[homeCard.accountId]?.name || homeCard.accountName || homeCard.label)
+    : "";
+  const manageCardSubtitle = manageCard
+    ? `${accountMap[manageCard.accountId]?.name || manageCard.accountName || manageCard.label} x${manageCard.last4}`
+    : customerCardsLoadFailed
+      ? "Card details unavailable"
+      : customerCardsLoaded
+        ? "No card assigned"
+        : "Loading cards…";
 
   const renderDetailsPanel = (tx: Transaction, embedded = false) => (
     <TransactionDetails
@@ -1833,7 +2121,63 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   if (!accountsLoaded) return <main className="customer-loading" role="status">Loading your accounts…</main>;
   if (accountsLoadFailed) return <main className="customer-loading"><p role="alert">We couldn’t load your accounts. Check your connection and try again.</p><button onClick={() => window.location.reload()}>Try again</button></main>;
   if (remoteAccounts.length === 0) {
-    return <main className="customer-loading"><h1>Welcome, {authSession.user?.first || "Customer"}</h1><p>Your customer profile is ready, but no accounts have been set up yet. Contact Bravera for assistance.</p></main>;
+    return (
+      <div className="bank-native bank-stage" data-online-banking>
+        <div className="bank-phone">
+          <div className="bank-phone-scroll">
+            <section className="bank-dashboard-hero">
+              <div className="bank-dashboard-topbar">
+                <span className="bank-brand-title">Bravera Bank</span>
+                <span className="bank-topbar-spacer" />
+              </div>
+              <div className="bank-greeting">
+                <h1>Hi, {firstName}</h1>
+                <span className="bank-avatar-initials" aria-label={customerName}>
+                  {customerInitials}
+                </span>
+              </div>
+              <div className="bank-section-heading bank-account-totals-heading">
+                <h2>Account totals</h2>
+              </div>
+              <AccountTotalsCarousel
+                accountCount={cashAccounts.length}
+                totalCash={totalCash}
+                hideBalances={hideBalances}
+                onCashClick={() => setSheet("create-account")}
+                onViewAll={() => setSheet("create-account")}
+                onAddAccount={() => setSheet("create-account")}
+              />
+            </section>
+            <div className="bank-overview-content">
+              <section className="bank-card bank-empty-accounts-card">
+                <div className="bank-card-heading"><h2>Start with your first account</h2></div>
+                <p className="bank-card-body">Open a checking, savings, or business checking account. It will appear in your account list and in Bravera admin tools so an administrator can fund it.</p>
+                <button type="button" className="bank-primary-button" onClick={() => setSheet("create-account")}>
+                  <Plus size={18} /> Add account
+                </button>
+              </section>
+            </div>
+          </div>
+          {sheet === "create-account" && (
+            <NativeSheet title="Add an account" onClose={closeSheet}>
+              <CustomerAccountOpeningForm
+                previewMode={previewMode}
+                onCreated={handleCustomerAccountCreated}
+              />
+            </NativeSheet>
+          )}
+          {toast && (
+            <div className="bank-toast" role="status">
+              <Check size={18} />
+              <span>{toast}</span>
+              <button type="button" aria-label="Dismiss notification" onClick={() => setToast("")}>
+                <X size={17} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -1879,8 +2223,9 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
           showFullAcct={showFullAcct}
           onToggleFullAcct={() => setShowFullAcct((v) => !v)}
           onCopyText={copyText}
+          cards={displayCustomerCards}
           cardPrefs={cardPrefs}
-          onToggleCardLock={(cardId) => toggleCardPref(cardId)}
+          onToggleCardLock={(cardId, active) => { void setCustomerCardOn(cardId, active).catch((error: unknown) => setToast(error instanceof Error ? error.message : "Card status could not be updated.")); }}
           zelleEnrollment={zelleEnrollment}
           onGo={go}
           onOpenAccount={openAccount}
@@ -1959,30 +2304,14 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                       <span /><span /><span />
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    className="bank-cash-card"
-                    onClick={() => go("accounts")}
-                  >
-                    <span className="bank-cash-left">
-                      <strong>Cash</strong>
-                      <small>{visibleAccountIds.length} Accounts</small>
-                    </span>
-                    <span className="bank-cash-right">
-                      <strong>{hideBalances ? "Hidden" : money(totalCash)}</strong>
-                      <small>Balance</small>
-                    </span>
-                  </button>
-                  <div className="bank-carousel-controls">
-                    <span className="bank-carousel-dot is-active" />
-                    <button
-                      type="button"
-                      className="bank-view-all"
-                      onClick={() => go("accounts")}
-                    >
-                      View all
-                    </button>
-                  </div>
+                  <AccountTotalsCarousel
+                    accountCount={cashAccounts.length}
+                    totalCash={totalCash}
+                    hideBalances={hideBalances}
+                    onCashClick={() => go("accounts")}
+                    onViewAll={() => go("accounts")}
+                    onAddAccount={() => setSheet("create-account")}
+                  />
                   <div className="bank-quick-actions">
                     {(
                       [
@@ -2220,12 +2549,20 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                         </button>
                       </div>
                     </div>
-                    <p className="bank-card-muted">Daily x5944</p>
+                    <p className="bank-card-muted">
+                      {homeCard
+                        ? `${homeCardAccountName} x${homeCard.last4}`
+                        : customerCardsLoadFailed
+                          ? "Card details unavailable"
+                          : customerCardsLoaded
+                            ? "No card assigned"
+                            : "Loading cards…"}
+                    </p>
                     <button type="button" className="bank-card-holder-row" onClick={() => go("manage-card", { from: view })}>
                       <img className="bank-card-management-card-icon" src={MOBILE_ASSETS.cardManagementIcons.cardholderCard} alt="" aria-hidden="true" />
                       <span>
-                        <strong>JUSTINE REGINA CARRIL</strong>
-                        <small>•••• •••• •••• 5944</small>
+                        <strong>{homeCard ? homeCard.holder.toUpperCase() : "Manage your cards"}</strong>
+                        <small>{homeCard ? `•••• •••• •••• ${homeCard.last4}` : "View cards linked to your accounts"}</small>
                       </span>
                     </button>
                   </section>
@@ -2413,6 +2750,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   notify={setToast}
                   previewMode={previewMode}
                   accounts={displayAccounts}
+                  cards={displayCustomerCards}
                   cardPrefs={cardPrefs}
                   onChangeCard={updateCard}
                   onOpenAccounts={() => go("accounts")}
@@ -2472,14 +2810,18 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   <button type="button" className="bank-circle-button" aria-label="Go back" onClick={() => goBack("home")}>
                     <ChevronLeft size={26} />
                   </button>
-                  <h1>Manage card<small>Daily x5944</small></h1>
+                  <h1>Manage card<small>{manageCardSubtitle}</small></h1>
                   <span className="bank-header-placeholder" />
                 </header>
                 <CardManagement
+                  cards={displayCustomerCards}
                   prefs={cardPrefs}
                   initialCardId={activeCardId || undefined}
                   onChange={updateCard}
+                  onToggleActive={setCustomerCardOn}
                   notify={setToast}
+                  loading={!customerCardsLoaded}
+                  loadError={customerCardsLoadFailed}
                 />
               </section>
             )}
@@ -2508,6 +2850,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                     <button type="button" onClick={() => { setQuery(""); setActivityFilter("all"); }}>Clear filters</button>
                   </div>
                 )}
+                <p className="bank-transactions-interaction-hint">Select a transaction to view details, add a note, or report an issue.</p>
                 <div className="bank-history-content bank-history-content-full">
                   {txLoading ? (
                     <TransactionSkeleton groups={2} />
@@ -2517,10 +2860,17 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                         <section className="bank-date-group bank-pending-group">
                           <h2>Pending</h2>
                           {pendingTransactions.map((item) => (
-                            <button key={item.id} type="button" className="bank-pending-transaction-row" onClick={() => openTransaction(item)}>
+                            <button
+                              key={item.id}
+                              type="button"
+                              className="bank-pending-transaction-row"
+                              onClick={() => openTransaction(item)}
+                              aria-label={`View details for pending ${item.name}. ${item.amount > 0 ? "Credit" : "Debit"} of ${money(Math.abs(item.amount))} on ${dateLabel(item.date, "full")}, ${accountMap[item.accountId]?.name ?? "Daily"}.`}
+                            >
                               <span className="bank-pending-transaction-name">{item.name}...</span>
                               <strong>{money(Math.abs(item.amount))}</strong>
                               <small>{accountMap[item.accountId]?.name ?? "Daily"}</small>
+                              <ChevronRight className="bank-pending-transaction-chevron" size={18} aria-hidden="true" />
                             </button>
                           ))}
                         </section>
@@ -2796,6 +3146,15 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                 )}
               </div>
             </div>
+          </NativeSheet>
+        )}
+
+        {sheet === "create-account" && (
+          <NativeSheet title="Add an account" onClose={closeSheet}>
+            <CustomerAccountOpeningForm
+              previewMode={previewMode}
+              onCreated={handleCustomerAccountCreated}
+            />
           </NativeSheet>
         )}
 
@@ -3105,10 +3464,14 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
         {sheet === "cards" && (
           <NativeSheet title="Card Management" onClose={closeSheet} wide>
             <CardManagement
+              cards={displayCustomerCards}
               prefs={cardPrefs}
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
+              onToggleActive={setCustomerCardOn}
               notify={setToast}
+              loading={!customerCardsLoaded}
+              loadError={customerCardsLoadFailed}
             />
           </NativeSheet>
         )}
@@ -3134,6 +3497,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               notify={setToast}
               previewMode={previewMode}
               accounts={displayAccounts}
+              cards={displayCustomerCards}
               cardPrefs={cardPrefs}
               onChangeCard={updateCard}
               onOpenAccounts={() => {

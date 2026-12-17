@@ -57,32 +57,33 @@ test("generation creates labeled, cents-accurate entries without overdrawing dep
   ];
   const result = generateSimulatedHistory(accounts, {
     startDate: "2020-01-01",
-    endDate: "2020-03-31",
+    endDate: "2020-04-30",
     cadence: "monthly",
     perPeriod: 5,
     randomize: false,
-    today: "2020-03-31",
+    today: "2020-04-30",
   });
 
-  assert.equal(result.periods, 3);
+  assert.equal(result.periods, 4);
   assert.ok(result.eventsGenerated > 0);
   assert.ok(result.entries.length >= result.eventsGenerated);
   const eventTypes = new Set(result.entries.map((entry) => entry.eventType));
   assert.ok(eventTypes.has("payroll"));
   assert.ok(eventTypes.has("card_purchase"));
-  assert.ok(eventTypes.has("internal_transfer"));
   assert.ok(eventTypes.has("card_payment"));
   const repeatedActivityWords: Record<string, RegExp> = {
+    card_purchase: /\bpurchase\b/i,
+    card_refund: /\brefund\b/i,
+    checking_purchase: /\bpurchase\b/i,
     payroll: /\bpayroll\b/i,
+    atm_withdrawal: /\bwithdrawal\b/i,
+    cash_deposit: /\bdeposit\b/i,
+    bill_payment: /\bpayment\b/i,
     internal_transfer: /\btransfer\b/i,
     card_payment: /\bpayment\b/i,
-    loan_payment: /\bpayment\b/i,
     savings_interest: /\binterest\b/i,
     savings_transfer_in: /\btransfer\b/i,
     savings_withdrawal: /\bwithdrawal\b/i,
-    card_refund: /\brefund\b/i,
-    loan_interest: /\binterest\b/i,
-    loan_principal_payment: /\bprincipal\s+payment\b/i,
   };
   for (const entry of result.entries) {
     assert.ok(entry.name.includes("simulated"));
@@ -93,7 +94,7 @@ test("generation creates labeled, cents-accurate entries without overdrawing dep
     assert.ok(!(activityWord?.test(title) && activityWord.test(details)), `${title} should not repeat its activity in ${details}`);
     assert.ok(Number.isSafeInteger(entry.amountCents));
     assert.ok(entry.date >= accounts.find((item) => item.id === entry.accountId)!.openedOn);
-    assert.ok(entry.date <= "2020-03-31");
+    assert.ok(entry.date <= "2020-04-30");
   }
 
   for (const item of accounts) {
@@ -150,11 +151,11 @@ test("internal transfers create paired entries and a single-account run stays in
   const savings = account({ id: "savings", accountKind: "deposit", dashboardType: "savings", balanceCents: 50_000 });
   const paired = generateSimulatedHistory([checking, savings], {
     startDate: "2020-01-01",
-    endDate: "2020-01-02",
+    endDate: "2020-01-03",
     cadence: "daily",
     perPeriod: 5,
     randomize: false,
-    today: "2020-01-02",
+    today: "2020-01-03",
   });
   const transfers = paired.entries.filter((entry) => entry.eventType === "internal_transfer");
   assert.equal(transfers.length, 2);
@@ -176,32 +177,41 @@ test("internal transfers create paired entries and a single-account run stays in
   assert.ok(singleAccountRun.entries.every((entry) => !entry.counterpartyAccountId));
 });
 
-test("loan payments are paired, while wealth and escrow get their own labeled activity", () => {
-  const checking = account({ id: "checking", accountKind: "deposit", dashboardType: "checking", balanceCents: 200_000 });
-  const loan = account({ id: "loan", accountKind: "loan", dashboardType: "loans", balanceCents: 500_000 });
-  const loanHistory = generateSimulatedHistory([checking, loan], {
+test("history generation uses everyday U.S. transactions and skips specialized account activity", () => {
+  const checking = account({ id: "checking", accountKind: "deposit", dashboardType: "checking", balanceCents: 1_000_000 });
+  const specializedAccounts = [
+    account({ id: "loan", accountKind: "loan", dashboardType: "loans", balanceCents: 500_000 }),
+    account({ id: "wealth", accountKind: "wealth", dashboardType: "private-banking", balanceCents: 300_000 }),
+    account({ id: "escrow", accountKind: "escrow", dashboardType: "mortgages", balanceCents: 150_000 }),
+  ];
+  const everydayHistory = generateSimulatedHistory([checking, ...specializedAccounts], {
     startDate: "2020-01-01",
-    endDate: "2020-04-01",
-    cadence: "monthly",
+    endDate: "2020-01-05",
+    cadence: "daily",
     perPeriod: 5,
     randomize: false,
-    today: "2020-04-01",
+    today: "2020-01-05",
   });
-  const payment = loanHistory.entries.filter((entry) => entry.eventType === "loan_payment");
-  assert.equal(payment.length, 4);
-  const paymentGroups = new Map<string, typeof payment>();
-  for (const entry of payment) paymentGroups.set(entry.eventId, [...(paymentGroups.get(entry.eventId) || []), entry]);
-  assert.equal(paymentGroups.size, 2);
-  for (const pair of paymentGroups.values()) {
-    assert.equal(pair.length, 2);
-    assert.equal(pair[0].amountCents, pair[1].amountCents);
-    assert.equal(pair[0].counterpartyAccountId, pair[1].accountId);
-    assert.equal(pair[1].counterpartyAccountId, pair[0].accountId);
-  }
 
-  const wealth = account({ id: "wealth", accountKind: "wealth", dashboardType: "private-banking", balanceCents: 300_000 });
-  const escrow = account({ id: "escrow", accountKind: "escrow", dashboardType: "mortgages", balanceCents: 150_000 });
-  const otherHistory = generateSimulatedHistory([wealth, escrow], {
+  const eventTypes = new Set(everydayHistory.entries.map((entry) => entry.eventType));
+  const everydayEventTypes = new Set([
+    "card_purchase", "card_refund", "checking_purchase", "payroll", "atm_withdrawal",
+    "cash_deposit", "bill_payment", "internal_transfer", "card_payment", "savings_interest",
+    "savings_transfer_in", "savings_withdrawal",
+  ]);
+  assert.ok([...eventTypes].every((eventType) => everydayEventTypes.has(eventType)));
+  assert.ok(everydayHistory.entries.every((entry) => entry.accountId === checking.id));
+  assert.ok(eventTypes.has("payroll"));
+  assert.ok(eventTypes.has("atm_withdrawal"));
+  assert.ok(eventTypes.has("checking_purchase"));
+  assert.ok(eventTypes.has("bill_payment"));
+  assert.ok(eventTypes.has("cash_deposit"));
+  assert.ok(everydayHistory.entries.some((entry) => entry.name.startsWith("DIRECT DEPOSIT")));
+  assert.ok(everydayHistory.entries.some((entry) => entry.name.startsWith("ATM WITHDRAWAL")));
+  assert.ok(everydayHistory.entries.some((entry) => /(?:Rent Payment|(?:Electric|Phone|Water|Internet) Bill Payment)/.test(entry.name)));
+  assert.ok(everydayHistory.entries.every((entry) => !/investment|escrow|principal payment|property tax/i.test(`${entry.name} ${entry.category} ${entry.description}`)));
+
+  const specializedHistory = generateSimulatedHistory(specializedAccounts, {
     startDate: "2020-01-01",
     endDate: "2020-01-01",
     cadence: "daily",
@@ -209,9 +219,8 @@ test("loan payments are paired, while wealth and escrow get their own labeled ac
     randomize: false,
     today: "2020-01-01",
   });
-  assert.ok(otherHistory.entries.some((entry) => entry.eventType === "investment_movement"));
-  assert.ok(otherHistory.entries.some((entry) => entry.eventType === "escrow_movement"));
-  assert.ok(otherHistory.entries.every((entry) => entry.name.includes("simulated")));
+  assert.deepEqual(specializedHistory.entries, []);
+  for (const item of specializedAccounts) assert.equal(specializedHistory.finalBalances.get(item.id), item.balanceCents);
 });
 
 test("entries respect account opening dates and never land after the current day", () => {

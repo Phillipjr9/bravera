@@ -4,6 +4,7 @@ import express, { type Request, type Response } from "express";
 import postgres from "postgres";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
+import { CARDS } from "../src/data/mobileBanking.js";
 import { decryptAccountNumber, encryptAccountNumber, generateAccountNumber } from "./accountNumbers.js";
 import { canAccessCustomerScope, isOperationalStaffRole } from "./staffAccess.js";
 import {
@@ -25,7 +26,8 @@ import {
   transactionCorrectionAuditDetail,
   wouldOverdrawDeposit,
 } from "./staffTransactionBalance.js";
-import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
+import { applyOperation, availableBalance, customerDailyDebitSpendCents, validateOperation, type BankingOperation } from "./ledger.js";
+import { withoutSimulatedHistoryTransactions } from "../src/utils/customerTransactionDisplay.js";
 import {
   SESSION_COOKIE,
   SESSION_MS,
@@ -53,6 +55,7 @@ import {
   verifyPassword,
   verifyPin,
   type BankUser,
+  type Ledger,
   type StaffRole,
 } from "./store.js";
 
@@ -60,6 +63,13 @@ const app = express();
 const staffSql = process.env.DATABASE_URL
   ? postgres(process.env.DATABASE_URL, { ssl: "require", max: 5, prepare: false })
   : null;
+
+function customerVisibleLedger(ledger: Ledger): Ledger {
+  return {
+    ...ledger,
+    transactions: withoutSimulatedHistoryTransactions(ledger.transactions),
+  };
+}
 
 app.disable("x-powered-by");
 app.use(
@@ -134,6 +144,19 @@ function setSessionCookie(res: Response, token: string) {
 }
 
 const STAFF_ROLES: StaffRole[] = ["super_admin", "limited_admin", "compliance", "teller"];
+type AccountProduct = { kind: string; dashboardType: string; canSpend: boolean };
+const ACCOUNT_PRODUCTS: Record<string, AccountProduct> = {
+  checking: { kind: "deposit", dashboardType: "checking", canSpend: true },
+  savings: { kind: "deposit", dashboardType: "savings", canSpend: true },
+  business: { kind: "deposit", dashboardType: "business", canSpend: true },
+  private_checking: { kind: "deposit", dashboardType: "private-banking", canSpend: true },
+  credit_card: { kind: "credit", dashboardType: "credit-cards", canSpend: false },
+  personal_loan: { kind: "loan", dashboardType: "loans", canSpend: false },
+  mortgage: { kind: "loan", dashboardType: "mortgages", canSpend: false },
+  escrow: { kind: "escrow", dashboardType: "mortgages", canSpend: false },
+  investment: { kind: "wealth", dashboardType: "private-banking", canSpend: false },
+};
+const CUSTOMER_ACCOUNT_PRODUCTS = new Set(["checking", "savings", "business"]);
 
 // Store only hashes of opaque staff tokens, allowing sessions across API instances.
 function staffTokenHash(token: string) {
@@ -490,7 +513,7 @@ app.get("/api/customer/disputes", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   if (!staffSql || !user.databaseBacked) return res.json({ disputes: [] });
-  const disputes = await staffSql`SELECT d.id, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt" FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND COALESCE(t.metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY d.created_at DESC LIMIT 200`;
+  const disputes = await staffSql`SELECT d.id, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt" FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY d.created_at DESC LIMIT 200`;
   return res.json({ disputes });
 });
 
@@ -504,7 +527,7 @@ app.post("/api/customer/disputes", async (req, res) => {
   if (!transactionId || !["Unauthorized transaction", "Incorrect amount", "Duplicate charge", "Goods/services not received", "Other"].includes(reason) || details.length < 10 || details.length > 2000) return res.status(400).json({ error: "Choose a reason and provide 10–2,000 characters of details." });
   const id = randomUUID();
   const result = await staffSql.begin(async (tx) => {
-    const transaction = await tx`SELECT id FROM transactions WHERE id = ${transactionId} AND user_id = ${user.userId} AND COALESCE(metadata->>'simulated', 'false') <> 'true' AND COALESCE(metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', name, description, category, method, reference) NOT ILIKE '%simulated%' AND COALESCE(reference, '') NOT ILIKE 'sim-%' LIMIT 1`;
+    const transaction = await tx`SELECT id FROM transactions WHERE id = ${transactionId} AND user_id = ${user.userId} AND COALESCE(metadata->>'simulated', 'false') <> 'true' AND CONCAT_WS(' ', name, description, category, method, reference) NOT ILIKE '%simulated%' AND COALESCE(reference, '') NOT ILIKE 'sim-%' LIMIT 1`;
     if (!transaction.length) return "missing" as const;
     const duplicate = await tx`SELECT id FROM transaction_disputes WHERE transaction_id = ${transactionId} AND status IN ('open', 'investigating') LIMIT 1`;
     if (duplicate.length) return "duplicate" as const;
@@ -984,18 +1007,7 @@ app.post("/api/staff/users/:userId/accounts", async (req, res) => {
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const productType = String(req.body?.productType || "checking");
-  const products: Record<string, { kind: string; dashboardType: string; canSpend: boolean }> = {
-    checking: { kind: "deposit", dashboardType: "checking", canSpend: true },
-    savings: { kind: "deposit", dashboardType: "savings", canSpend: true },
-    business: { kind: "deposit", dashboardType: "business", canSpend: true },
-    private_checking: { kind: "deposit", dashboardType: "private-banking", canSpend: true },
-    credit_card: { kind: "credit", dashboardType: "credit-cards", canSpend: false },
-    personal_loan: { kind: "loan", dashboardType: "loans", canSpend: false },
-    mortgage: { kind: "loan", dashboardType: "mortgages", canSpend: false },
-    escrow: { kind: "escrow", dashboardType: "mortgages", canSpend: false },
-    investment: { kind: "wealth", dashboardType: "private-banking", canSpend: false },
-  };
-  const product = products[productType];
+  const product = ACCOUNT_PRODUCTS[productType];
   if (!name || name.length > 80 || !product) return res.status(400).json({ error: "Enter an account name and valid account product." });
   const id = `acct-${randomUUID()}`;
   const fullNumber = generateAccountNumber();
@@ -1452,7 +1464,7 @@ app.post("/api/staff/users/:userId/generate-transactions", async (req, res) => {
   if ("error" in result) {
     if (result.error === "no_account") return res.status(404).json({ error: "Customer has no account." });
     if (result.error === "account_not_found") return res.status(404).json({ error: "Selected account was not found for this customer." });
-    return res.status(400).json({ error: "No simulated history could be generated. Choose dates on or after an account's opening date and check that the selected accounts can support activity." });
+    return res.status(400).json({ error: "No everyday transaction history could be generated. Choose dates on or after an account's opening date and select an eligible checking, savings, or credit-card account." });
   }
   return res.status(201).json({ ok: true, ...result });
 });
@@ -1648,6 +1660,143 @@ app.post("/api/staff/logout", async (req, res) => {
 });
 
 // Simulator only: account catalog and ledger operations do not move real money.
+app.post("/api/customer/accounts", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const productType = String(req.body?.productType || "checking");
+  const product = ACCOUNT_PRODUCTS[productType];
+  if (!name || name.length > 80 || !CUSTOMER_ACCOUNT_PRODUCTS.has(productType) || !product) {
+    return res.status(400).json({ error: "Enter an account name and choose a supported account type." });
+  }
+  if (!staffSql || !user.databaseBacked) {
+    return res.status(503).json({ error: "Online account opening is unavailable for this profile. Contact Bravera for assistance." });
+  }
+
+  const id = `acct-${randomUUID()}`;
+  const fullNumber = generateAccountNumber();
+  const maskedNumber = fullNumber.slice(-4);
+  const encryptedNumber = encryptAccountNumber(fullNumber);
+  await staffSql.begin(async (tx) => {
+    await tx`INSERT INTO accounts (id, user_id, name, account_kind, dashboard_type, masked_number, account_number_ciphertext, account_number_iv, account_number_auth_tag, balance_cents, can_spend) VALUES (${id}, ${user.userId}, ${name}, ${product.kind}, ${product.dashboardType}, ${maskedNumber}, ${encryptedNumber?.accountNumberCiphertext ?? null}, ${encryptedNumber?.accountNumberIv ?? null}, ${encryptedNumber?.accountNumberAuthTag ?? null}, 0, ${product.canSpend})`;
+    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${id}, 0)`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${user.email}, 'customer', 'Customer account opened', ${user.userId}, ${JSON.stringify({ accountId: id, name, productType })})`;
+  });
+
+  return res.status(201).json({ account: {
+    id,
+    name,
+    kind: product.kind,
+    type: product.dashboardType,
+    number: maskedNumber,
+    balance: 0,
+    balanceLabel: "Available",
+    description: name,
+    canSpend: product.canSpend,
+    isLocked: false,
+  } });
+});
+
+app.get("/api/customer/cards", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+
+  if (!staffSql || !user.databaseBacked) {
+    // The local demo customer has a demo-only card just like its seeded accounts.
+    // Never use this catalog as a fallback for another customer identity.
+    const cards = user.userId === DEFAULT_USER_ID
+      ? CARDS.map((card) => ({
+          ...card,
+          accountName: ACCOUNT_BY_ID[card.accountId]?.name || card.label,
+          active: true,
+          settings: {},
+        }))
+      : [];
+    return res.json({ cards, persistent: false });
+  }
+
+  const rows = await staffSql`
+    SELECT c.id, c.account_id AS "accountId", a.name AS "accountName", c.label,
+      c.product, c.last4, c.network, c.holder, c.expires, c.is_active AS active,
+      COALESCE(cs.settings, '{}'::jsonb) AS settings
+    FROM cards c
+    JOIN accounts a ON a.id = c.account_id AND a.user_id = c.user_id
+    LEFT JOIN card_settings cs ON cs.card_id = c.id
+    WHERE c.user_id = ${user.userId}
+    ORDER BY c.created_at DESC, c.id
+  `;
+  return res.json({
+    cards: rows.map((row) => ({
+      id: String(row.id),
+      accountId: String(row.accountId),
+      accountName: String(row.accountName),
+      label: String(row.label),
+      product: String(row.product),
+      last4: String(row.last4),
+      network: String(row.network),
+      holder: String(row.holder),
+      expires: String(row.expires),
+      active: Boolean(row.active),
+      settings: row.settings && typeof row.settings === "object" && !Array.isArray(row.settings)
+        ? row.settings
+        : {},
+    })),
+    persistent: true,
+  });
+});
+
+app.patch("/api/customer/cards/:id", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+
+  const on = req.body?.on;
+  const reportedLost = req.body?.reportedLost;
+  if (typeof on !== "boolean" || (reportedLost !== undefined && reportedLost !== true) || (reportedLost && on)) {
+    return res.status(400).json({ error: "Choose a valid card status or report the card lost." });
+  }
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Online card controls are unavailable for this profile." });
+
+  const cardId = String(req.params.id);
+  const result = await staffSql.begin(async (tx) => {
+    const cards = await tx`
+      SELECT id, last4, is_active AS active
+      FROM cards
+      WHERE id = ${cardId} AND user_id = ${user.userId}
+      FOR UPDATE
+    `;
+    if (!cards.length) return null;
+    const settingsRows = await tx`SELECT settings FROM card_settings WHERE card_id = ${cardId} FOR UPDATE`;
+    const rawSettings = settingsRows[0]?.settings;
+    const bankActive = Boolean(cards[0].active);
+    const currentSettings = rawSettings && typeof rawSettings === "object" && !Array.isArray(rawSettings)
+      ? rawSettings as Record<string, unknown>
+      : {};
+    if (on && currentSettings.reportedLost === true) return { error: "reported_lost" as const };
+    if (on && !bankActive) return { error: "bank_locked" as const };
+
+    const settingsPatch = { on, ...(reportedLost ? { reportedLost: true } : {}) };
+    await tx`INSERT INTO card_settings (card_id, settings, updated_at)
+      VALUES (${cardId}, ${JSON.stringify(settingsPatch)}::jsonb, now())
+      ON CONFLICT (card_id) DO UPDATE
+      SET settings = card_settings.settings || EXCLUDED.settings, updated_at = now()`;
+    const action = reportedLost
+      ? "Customer card reported lost"
+      : on ? "Customer card turned on" : "Customer card turned off";
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail)
+      VALUES (${randomUUID()}, ${user.email}, 'customer', ${action}, ${cardId}, ${JSON.stringify({ last4: String(cards[0].last4) })})`;
+    return { id: String(cards[0].id), on, active: bankActive && on };
+  });
+  if (!result) return res.status(404).json({ error: "Card not found." });
+  if ("error" in result) {
+    const error = result.error === "reported_lost"
+      ? "A replacement card must be activated before this card can be turned on."
+      : "This card is locked by the bank. Contact support for assistance.";
+    return res.status(409).json({ error });
+  }
+  return res.json({ ok: true, id: result.id, on: result.on, active: result.active });
+});
+
 app.get("/api/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
@@ -1676,7 +1825,7 @@ app.get("/api/ledger", async (req, res) => {
     const accounts = await staffSql`SELECT id, dashboard_type FROM accounts WHERE user_id = ${user.userId}`;
     if (accounts.length) {
       const adjustmentsRows = await staffSql`SELECT a.id, a.dashboard_type, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId}`;
-      const transactionRows = await staffSql`SELECT t.id, t.account_id, a.dashboard_type, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND COALESCE(t.metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`;
+      const transactionRows = await staffSql`SELECT t.id, t.account_id, a.dashboard_type, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`;
       const adjustments: Record<string, number> = {};
       for (const row of adjustmentsRows) {
         adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
@@ -1685,7 +1834,7 @@ app.get("/api/ledger", async (req, res) => {
       return res.json({ ledger: { adjustments, transactions } });
     }
   }
-  return res.json({ ledger: getLedger(user.userId) });
+  return res.json({ ledger: customerVisibleLedger(getLedger(user.userId)) });
 });
 
 app.get("/api/transactions", async (req, res) => {
@@ -1693,9 +1842,9 @@ app.get("/api/transactions", async (req, res) => {
   if (!user) return;
   const accountId = String(req.query.accountId || "");
   const ledger = getLedger(user.userId);
-  const transactions = accountId
-    ? ledger.transactions.filter((item) => item.accountId === accountId)
-    : ledger.transactions;
+  const transactions = customerVisibleLedger(ledger).transactions.filter(
+    (item) => !accountId || item.accountId === accountId,
+  );
   res.json({ transactions });
 });
 
@@ -1756,8 +1905,17 @@ app.post("/api/operations", async (req, res) => {
         if (balanceCents < debitCents) return { error: "insufficient_funds" as const };
         const dailyLimit = Number(controls?.daily_limit_cents || 0);
         if (dailyLimit > 0) {
-          const spentRows = await tx`SELECT COALESCE(sum(abs(amount_cents)), 0) AS spent FROM transactions WHERE account_id = ${sourceId} AND transaction_date = CURRENT_DATE AND amount_cents < 0`;
-          if (Number(spentRows[0].spent) + debitCents > dailyLimit) return { error: "daily_limit" as const };
+          const spendRows = await tx`SELECT amount_cents, name, description, category, method, reference, metadata FROM transactions WHERE account_id = ${sourceId} AND transaction_date = CURRENT_DATE AND amount_cents < 0`;
+          const spentCents = customerDailyDebitSpendCents(spendRows.map((row) => ({
+            amountCents: Number(row.amount_cents),
+            name: String(row.name || ""),
+            description: String(row.description || ""),
+            category: String(row.category || ""),
+            method: String(row.method || ""),
+            reference: String(row.reference || ""),
+            metadata: row.metadata as { simulated?: unknown; generator?: unknown } | null,
+          })));
+          if (spentCents + debitCents > dailyLimit) return { error: "daily_limit" as const };
         }
       }
       const now = new Date().toISOString().slice(0, 10);
@@ -1804,7 +1962,7 @@ app.post("/api/operations", async (req, res) => {
     }
     const [adjustmentRows, transactionRows] = await Promise.all([
       staffSql`SELECT a.id, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId}`,
-      staffSql`SELECT t.id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t WHERE t.user_id = ${user.userId} ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`,
+      staffSql`SELECT t.id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t WHERE t.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method, t.reference) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`,
     ]);
     const adjustments: Record<string, number> = {}; for (const row of adjustmentRows) adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
     const transactions = transactionRows.map((row) => ({ id: String(row.id), accountId: String(row.account_id), name: String(row.name), amount: Number(row.amount_cents) / 100, date: new Date(String(row.transaction_date)).toISOString().slice(0, 10), description: String(row.description || ""), category: String(row.category || "Other"), status: String(row.status) as "Posted" | "Pending" | "Cancelled", method: String(row.method || ""), reference: String(row.reference || "") }));
@@ -1824,13 +1982,13 @@ app.post("/api/operations", async (req, res) => {
     reference: String(operation.reference || `BRV-${Date.now()}`),
   });
   setLedger(user.userId, next);
-  res.json({ ok: true, ledger: next });
+  res.json({ ok: true, ledger: customerVisibleLedger(next) });
 });
 
 app.post("/api/ledger/reset", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
-  res.json({ ok: true, ledger: resetLedger(user.userId) });
+  res.json({ ok: true, ledger: customerVisibleLedger(resetLedger(user.userId)) });
 });
 
 app.post("/api/staff/login", async (req, res) => {

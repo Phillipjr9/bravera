@@ -52,6 +52,30 @@ const rawTransactions = [
     method: "Simulated Activity",
     reference: "BRV-simulated-test",
   },
+  {
+    id: "simulated-deposit-test",
+    accountId: "daily",
+    name: "MOBILE DEPOSIT",
+    amount: 3500,
+    date: today,
+    description: "Mobile check deposit",
+    category: "Deposit",
+    status: "Posted",
+    method: "Simulated Activity",
+    reference: "BRV-simulated-deposit-test",
+  },
+  {
+    id: "simulated-zelle-test",
+    accountId: "daily",
+    name: "ZELLE TO SAMPLE RECIPIENT",
+    amount: -42,
+    date: today,
+    description: "Zelle payment",
+    category: "Zelle®",
+    status: "Posted",
+    method: "Simulated Activity",
+    reference: "BRV-simulated-zelle-test",
+  },
 ];
 
 const internalLabels = /\bstaff\s+funding\b|\bstaff\s+entry\b|\bstaff\s+adjustment\b|\bsimulated(?:\s+activity)?\b/i;
@@ -91,6 +115,10 @@ async function mockCustomerLedger(
         isLocked: false,
       }],
     }),
+  }));
+  await page.route("**/api/customer/cards", (route) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ cards: [], persistent: true }),
   }));
   let releaseLedgerResponse: () => void = () => {};
   let resolveLedgerRequest: () => void = () => {};
@@ -182,4 +210,21 @@ test("customer history, details, and downloadable statements hide internal trans
   expect(csvContents).not.toContain("Northstar Payroll");
   expect(rawTransactions[0].name).toBe("STAFF FUNDING");
   expect(rawTransactions[2].name).toContain("simulated");
+});
+
+test("simulated deposit and Zelle rows do not affect customer activity tools", async ({ page }) => {
+  await mockCustomerLedger(page);
+  await page.setViewportSize({ width: 393, height: 853 });
+
+  await page.goto("/#/dashboards/checking?sheet=deposit");
+  const depositSheet = page.getByRole("dialog", { name: "Deposit" });
+  await expect(depositSheet).toBeVisible();
+  await expect(depositSheet).toContainText("Daily mobile deposit limit remaining: $5,000.00 of $5,000.00");
+
+  await page.goto("/#/dashboards/checking?sheet=zelle");
+  const zelleSheet = page.getByRole("dialog", { name: "Send money with Zelle®" });
+  await expect(zelleSheet).toBeVisible();
+  await zelleSheet.getByRole("tab", { name: "Activity" }).click();
+  await expect(zelleSheet.getByText("ZELLE TO SAMPLE RECIPIENT")).toHaveCount(0);
+  await expect(zelleSheet).toContainText("No Zelle® payments yet.");
 });

@@ -125,12 +125,16 @@ export const ZELLE_CONTACTS: ZelleContact[] = [
 export type BankCard = {
   id: string;
   accountId: string;
+  accountName?: string;
   label: string;
   product: string;
   last4: string;
-  network: "Visa Debit" | "Visa Credit";
+  network: string;
   holder: string;
   expires: string;
+  active?: boolean;
+  bankActive?: boolean;
+  settings?: Partial<CardSettings>;
 };
 
 export type TravelNotice = { id: string; destination: string; start: string; end: string };
@@ -151,16 +155,38 @@ export type CardSettings = {
   reportedLost: boolean;
 };
 
-export const DEFAULT_CARD_SETTINGS: Record<string, CardSettings> = {
-  "debit-daily": { on: true, contactless: true, alerts: true, international: false, online: true, atm: true, wallet: false, perTransactionLimit: 500, monthlyLimit: 3000, parentalControls: false, parentalWeeklyCap: 100, travelNotices: [], reportedLost: false },
+const DEFAULT_CARD_SETTING: CardSettings = {
+  on: true,
+  contactless: true,
+  alerts: true,
+  international: false,
+  online: true,
+  atm: true,
+  wallet: false,
+  perTransactionLimit: 500,
+  monthlyLimit: 3000,
+  parentalControls: false,
+  parentalWeeklyCap: 100,
+  travelNotices: [],
+  reportedLost: false,
 };
+
+export const DEFAULT_CARD_SETTINGS: Record<string, CardSettings> = {
+  "debit-daily": { ...DEFAULT_CARD_SETTING, travelNotices: [] },
+};
+
+export function getDefaultCardSettings(cardId: string): CardSettings {
+  const defaults = DEFAULT_CARD_SETTINGS[cardId] ?? DEFAULT_CARD_SETTING;
+  return { ...defaults, travelNotices: [...defaults.travelNotices] };
+}
 
 /** Migrate the earlier {frozen, travel, contactless, international} shape into CardSettings. */
 export function normalizeCardSettings(raw: unknown): Record<string, CardSettings> {
   const out: Record<string, CardSettings> = {};
   const src = (raw && typeof raw === "object" ? raw : {}) as Record<string, Partial<CardSettings> & { frozen?: boolean; travel?: boolean }>;
-  for (const id of Object.keys(DEFAULT_CARD_SETTINGS)) {
-    const d = DEFAULT_CARD_SETTINGS[id];
+  const cardIds = new Set([...Object.keys(DEFAULT_CARD_SETTINGS), ...Object.keys(src)]);
+  for (const id of cardIds) {
+    const d = getDefaultCardSettings(id);
     const r = src[id] || {};
     const legacy = "frozen" in r || "travel" in r;
     out[id] = {

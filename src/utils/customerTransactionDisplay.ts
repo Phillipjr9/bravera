@@ -51,13 +51,27 @@ function simplifyGeneratedTransactionDetails(name: string, description: string):
   return details;
 }
 
-/** True for transaction rows created by the staff simulated-history generator. */
-export function isSimulatedHistoryTransaction(
-  transaction: Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">>,
-): boolean {
+type SimulatedHistoryCandidate = Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">> & {
+  metadata?: { simulated?: unknown; generator?: unknown } | null;
+};
+
+/**
+ * True for transactions explicitly marked or labeled as simulated. A generator
+ * tag alone is not sufficient: real staff-posted history can carry generator
+ * metadata too.
+ */
+export function isSimulatedHistoryTransaction(transaction: SimulatedHistoryCandidate): boolean {
+  if (
+    transaction.metadata?.simulated === true
+    || transaction.metadata?.simulated === "true"
+  ) return true;
   return [transaction.name, transaction.description, transaction.category, transaction.method, transaction.reference]
     .some((value) => SIMULATED_HISTORY_MARKER.test(value || ""))
     || SIMULATED_HISTORY_REFERENCE.test(transaction.reference || "");
+}
+
+export function withoutSimulatedHistoryTransactions<T extends SimulatedHistoryCandidate>(transactions: readonly T[]): T[] {
+  return transactions.filter((transaction) => !isSimulatedHistoryTransaction(transaction));
 }
 
 /** Build a customer-safe display copy while preserving the underlying ledger row. */

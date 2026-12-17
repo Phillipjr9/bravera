@@ -162,7 +162,7 @@ async function openCustomerBalanceTools(
       const accountId = body.accountId === "all" ? "account-checking" : String(body.accountId);
       if (!balances.has(accountId)) return json({ error: "Selected account was not found." }, 404);
       balances.set(accountId, (balances.get(accountId) || 0) + 5000);
-      activity.unshift({ id: `simulated-${requests.length}`, name: "Direct deposit · Northstar Payroll · simulated", amountCents: 5000, date: body.endDate, description: "Simulated activity · Payroll credit", category: "Income", status: "Posted", method: "Simulated Activity", accountName: names.get(accountId) || "" });
+      activity.unshift({ id: `simulated-${requests.length}`, name: "DIRECT DEPOSIT · simulated", amountCents: 5000, date: body.endDate, description: "Simulated activity · Payroll funds credited", category: "Income", status: "Posted", method: "Simulated Activity", accountName: names.get(accountId) || "" });
       return json({ ok: true, eventsGenerated: 8, transactionsAdded: 10, periods: 4, accountsAffected: [accountId] }, 201);
     }
     if (pathname.startsWith("/api/staff/users/customer.one/accounts/") && method === "PATCH") {
@@ -215,6 +215,31 @@ test.describe("staff customer funding", () => {
       await expect(fundingRow).not.toContainText("STAFF FUNDING");
       await expect(fundingRow.getByRole("cell").nth(3)).toHaveText("+$10.25");
     }
+  });
+
+  test("Admin can select and fund an account opened by the customer", async ({ page }) => {
+    const customerOpenedAccount: MockAccount = {
+      id: "customer-opened-savings",
+      name: "Travel Savings",
+      kind: "deposit",
+      dashboardType: "savings",
+      maskedNumber: "8831",
+      balanceCents: 0,
+      isLocked: false,
+    };
+    const requests = await openCustomerBalanceTools(page, "limited_admin", [customerOpenedAccount]);
+    const accountSelector = page.getByLabel("Account to fund");
+    await expect(accountSelector.locator('option[value="customer-opened-savings"]')).toContainText("Travel Savings");
+    await accountSelector.selectOption(customerOpenedAccount.id);
+    await page.getByLabel("Add funds ($)").fill("25.00");
+    await page.getByRole("button", { name: "Fund account" }).click();
+
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toMatchObject({
+      kind: "funding",
+      body: { amount: 25, accountId: customerOpenedAccount.id },
+    });
+    await expect(page.locator(".ac-account-row").filter({ hasText: "Travel Savings" }).locator("small")).toContainText("$25.00");
   });
 
   test("retrying an ambiguous funding response reuses its key and posts only once", async ({ page }) => {
@@ -282,10 +307,16 @@ test.describe("staff customer funding", () => {
 });
 
 test.describe("staff simulated history generator", () => {
-  test("Admin can generate randomized history for every customer account", async ({ page }) => {
+  test("Admin can generate randomized everyday history for supported accounts only", async ({ page }) => {
     const requests = await openCustomerBalanceTools(page, "limited_admin", fundingAccounts);
     const generator = page.locator(".ac-history-generator");
-    await expect(generator.getByLabel("Accounts to include")).toHaveValue("all");
+    const accountSelector = generator.getByLabel("Accounts to include");
+    await expect(accountSelector).toHaveValue("all");
+    await expect(accountSelector.locator("option")).toHaveCount(6);
+    await expect(accountSelector.locator("option", { hasText: "Personal Loan" })).toHaveCount(0);
+    await expect(accountSelector.locator("option", { hasText: "Home Mortgage" })).toHaveCount(0);
+    await expect(accountSelector.locator("option", { hasText: "Escrow Account" })).toHaveCount(0);
+    await expect(accountSelector.locator("option", { hasText: "Investment Account" })).toHaveCount(0);
     await expect(generator.getByLabel("Randomize timing, merchants, amounts, and activity mix")).toBeChecked();
 
     page.once("dialog", (dialog) => dialog.accept());
@@ -304,7 +335,7 @@ test.describe("staff simulated history generator", () => {
       },
     });
     await expect(generator.getByRole("status")).toContainText("Generated 8 simulated events");
-    await expect(page.getByRole("row").filter({ hasText: "Direct deposit · Northstar Payroll · simulated" })).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "DIRECT DEPOSIT · simulated" })).toBeVisible();
   });
 
   test("Admin can generate a steady pattern for one selected account", async ({ page }) => {

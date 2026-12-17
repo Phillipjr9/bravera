@@ -1,58 +1,122 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import {
-  CARDS,
-  DEFAULT_CARD_SETTINGS,
+  getDefaultCardSettings,
   MOBILE_ASSETS,
+  type BankCard,
   type CardSettings,
 } from "../../data/mobileBanking";
 
 export function CardManagement({
+  cards,
   prefs,
   initialCardId,
   onChange,
+  onToggleActive,
   notify,
+  loading = false,
+  loadError = false,
 }: {
+  cards: BankCard[];
   prefs: Record<string, CardSettings>;
   initialCardId?: string;
   onChange: (cardId: string, patch: Partial<CardSettings>) => void;
+  onToggleActive: (cardId: string, active: boolean, reportedLost?: boolean) => Promise<void>;
   notify: (message: string) => void;
-  compact?: boolean;
+  loading?: boolean;
+  loadError?: boolean;
 }) {
-  const card = CARDS.find((item) => item.id === initialCardId) ?? CARDS[0];
-  const settings = prefs[card.id] ?? DEFAULT_CARD_SETTINGS[card.id];
+  const [selectedCardId, setSelectedCardId] = useState(initialCardId ?? cards[0]?.id ?? "");
   const [confirmLost, setConfirmLost] = useState(false);
+  const previousInitialCardId = useRef(initialCardId);
 
-  const toggleCard = () => {
-    if (settings.reportedLost && !settings.on) {
+  useEffect(() => {
+    const initialCardChanged = previousInitialCardId.current !== initialCardId;
+    previousInitialCardId.current = initialCardId;
+    if (initialCardChanged && initialCardId && cards.some((item) => item.id === initialCardId)) {
+      setSelectedCardId(initialCardId);
+      return;
+    }
+    setSelectedCardId((current) => cards.some((item) => item.id === current) ? current : (cards[0]?.id ?? ""));
+  }, [cards, initialCardId]);
+
+  const card = cards.find((item) => item.id === selectedCardId) ?? cards[0];
+  const settings = card ? (prefs[card.id] ?? getDefaultCardSettings(card.id)) : null;
+  const isActive = card ? (card.active ?? settings?.on ?? true) : false;
+  const cardName = card?.accountName || card?.label || "Card";
+
+  useEffect(() => setConfirmLost(false), [card?.id]);
+
+  if (!card || !settings) {
+    return (
+      <div className="bank-manage-card-content">
+        {loading ? (
+          <p className="bank-settings-empty" role="status">Loading your cards…</p>
+        ) : loadError ? (
+          <p className="bank-settings-error" role="alert">Your card details could not be loaded. Please try again.</p>
+        ) : (
+          <p className="bank-settings-empty">No cards are currently associated with your accounts.</p>
+        )}
+      </div>
+    );
+  }
+
+  const toggleCard = async () => {
+    if (settings.reportedLost && !isActive) {
       notify("A replacement must be activated before this card can be turned on.");
       return;
     }
-    const next = !settings.on;
-    onChange(card.id, { on: next });
-    notify(next ? "Daily card turned on." : "Daily card turned off.");
+    const next = !isActive;
+    try {
+      await onToggleActive(card.id, next);
+      notify(`${cardName} card turned ${next ? "on" : "off"}.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Card status could not be updated.");
+    }
   };
 
-  const reportLost = () => {
-    onChange(card.id, { reportedLost: true, on: false });
-    setConfirmLost(false);
-    notify("Card reported lost or stolen.");
+  const reportLost = async () => {
+    try {
+      await onToggleActive(card.id, false, true);
+      setConfirmLost(false);
+      notify(`${cardName} card reported lost or stolen.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "This card could not be reported lost.");
+    }
   };
 
   return (
     <div className="bank-manage-card-content">
+      {cards.length > 1 && (
+        <label className="bank-card-select-label">
+          Choose a card
+          <select
+            aria-label="Choose a card"
+            value={card.id}
+            onChange={(event) => setSelectedCardId(event.target.value)}
+          >
+            {cards.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.accountName || item.label} · {item.label} ending in {item.last4}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <div className="bank-managed-card-summary">
         <div className="bank-managed-card-copy">
           <strong>{card.holder.toUpperCase()}</strong>
-          <small>•••• •••• •••• {card.last4} <span aria-hidden="true">|</span> {settings.reportedLost ? "Reported lost" : settings.on ? "Active" : "Locked"}</small>
+          <small>{card.product} · {card.network} · Exp {card.expires}</small>
+          <small>•••• •••• •••• {card.last4} <span aria-hidden="true">|</span> {settings.reportedLost ? "Reported lost" : isActive ? "Active" : "Locked"}</small>
         </div>
         <button
           type="button"
           role="switch"
-          aria-checked={settings.on}
+          aria-checked={isActive}
           aria-label="Card active"
-          className={`bank-card-active-toggle ${settings.on ? "is-on" : ""}`}
-          onClick={toggleCard}
+          className={`bank-card-active-toggle ${isActive ? "is-on" : ""}`}
+          onClick={() => void toggleCard()}
         >
           <span />
         </button>
@@ -70,7 +134,7 @@ export function CardManagement({
           <span>Report card lost/stolen</span>
           <ChevronRight size={20} />
         </button>
-        <button type="button" className="bank-card-service-row" onClick={() => notify("A replacement Daily debit card has been requested.")}>
+        <button type="button" className="bank-card-service-row" onClick={() => notify(`A replacement ${card.label} has been requested.`)}>
           <img className="bank-card-service-icon" src={MOBILE_ASSETS.cardServiceIcons.reorderCard} alt="" aria-hidden="true" />
           <span>Reorder card</span>
           <ChevronRight size={20} />
@@ -84,9 +148,9 @@ export function CardManagement({
       {confirmLost && (
         <div className="bank-card-confirm-lost" role="alertdialog" aria-label="Confirm lost card">
           <strong>Report this card lost or stolen?</strong>
-          <p>The Daily card ending in {card.last4} will be locked immediately.</p>
+          <p>The {cardName} card ending in {card.last4} will be locked immediately.</p>
           <div>
-            <button type="button" onClick={reportLost}>Yes, report card</button>
+            <button type="button" onClick={() => void reportLost()}>Yes, report card</button>
             <button type="button" onClick={() => setConfirmLost(false)}>Cancel</button>
           </div>
         </div>
@@ -97,8 +161,8 @@ export function CardManagement({
         <button
           type="button"
           className="bank-card-service-row bank-card-wallet-row"
-          disabled={!settings.on || settings.wallet}
-          onClick={() => { onChange(card.id, { wallet: true }); notify("Daily added to Apple Wallet."); }}
+          disabled={!isActive || settings.wallet}
+          onClick={() => { onChange(card.id, { wallet: true }); notify(`${card.label} added to Apple Wallet.`); }}
         >
           <img className="bank-card-service-icon" src={MOBILE_ASSETS.cardServiceIcons.applePay} alt="" aria-hidden="true" />
           <span>{settings.wallet ? "Added to Apple Wallet" : "Add to Apple Wallet"}</span>
