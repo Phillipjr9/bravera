@@ -1,2 +1,3 @@
-// Namespace catch-all Vercel function; forwards the request to the shared Express API router.
-export { dispatchApi as default } from "../[...path].js";
+// Route all staff catch-all requests through a namespace-aware normalizer so
+// Vercel path-tail variants retain the /api/staff prefix.
+export { dispatchStaffApi as default } from "../[...path].js";
