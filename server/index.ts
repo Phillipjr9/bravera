@@ -1272,7 +1272,7 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
     const accountId = String(account.id);
     const accountKind = String(account.account_kind);
     const dashboardType = String(account.dashboard_type);
-    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'Account credit', ${cents}, CURRENT_DATE, 'Account credit posted to the account', 'Account credit', 'Posted', 'Account credit', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
+    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'Staff funding', ${cents}, CURRENT_DATE, 'Positive balance credit posted by authorized staff', 'Staff funding', 'Posted', 'Staff funding', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents, staffFunding: true })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
     if (!inserted.length) {
       const existing = await tx`SELECT user_id, account_id, amount_cents, metadata->>'staffId' AS staff_id FROM transactions WHERE id = ${transactionId}`;
       if (!existing.length || !matchesStaffFundingIdentity({

@@ -138,6 +138,7 @@ import {
 } from "../data/mobileBanking";
 import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiReorderCustomerCard, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
+import { accountBalanceWithAdjustment } from "../utils/accountBalance";
 import {
   toCustomerFacingTransaction,
   withoutSimulatedHistoryTransactions,
@@ -975,11 +976,10 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const balance = (id: string) => {
     const currentAccount = accountMap[id];
     if (!currentAccount) return 0;
-    return Math.max(
-      0,
-      Math.round(
-        (currentAccount.balance + (ledger.adjustments[id] || 0)) * 100,
-      ) / 100,
+    return accountBalanceWithAdjustment(
+      currentAccount.balance,
+      ledger.adjustments[id] || 0,
+      accountsLoaded && !previewMode,
     );
   };
   const totalCash = useMemo(

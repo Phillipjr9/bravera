@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect } from "@playwright/test";
 import customerApi from "../api/customer/[...path].js";
 import customerTransactionsApi from "../api/staff/users/[userId]/transactions.js";
@@ -6,7 +8,19 @@ import staffApi from "../api/staff/[...path].js";
 import staffAccountApi from "../api/staff/users/[userId]/accounts.js";
 import staffFundingApi from "../api/staff/users/[userId]/fund.js";
 import staffAccountItemApi from "../api/staff/users/[userId]/accounts/[accountId].js";
+import staffCustomerMessagesApi from "../api/staff/users/[userId]/messages.js";
 import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
+
+function countApiFunctions(directory: string): number {
+  return readdirSync(directory, { withFileTypes: true }).reduce((count, entry) => {
+    const path = join(directory, entry.name);
+    return count + (entry.isDirectory() ? countApiFunctions(path) : entry.isFile() && entry.name.endsWith(".ts") ? 1 : 0);
+  }, 0);
+}
+
+test("Vercel API functions stay within the Hobby plan's 12-function cap", () => {
+  expect(countApiFunctions(join(process.cwd(), "api"))).toBeLessThanOrEqual(12);
+});
 
 test("root Vercel catch-all retains complete API paths", () => {
   expect(normalizeApiUrl({ url: "/", query: { path: ["staff", "users", "customer.one"] } }))
@@ -89,6 +103,48 @@ test("the customer Vercel catch-all reaches the support API instead of returning
     const response = await fetch(`http://127.0.0.1:${address.port}/`);
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Sign in first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("the explicit Vercel messages function dispatches the selected customer conversation", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/users/customer.one/messages";
+    staffCustomerMessagesApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("the staff catch-all still routes customer PIN updates after consolidating functions", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/users/customer.one/pin";
+    staffApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: "1234" }),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
