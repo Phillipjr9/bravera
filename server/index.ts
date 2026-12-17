@@ -30,6 +30,7 @@ import {
 import { applyOperation, availableBalance, customerDailyDebitSpendCents, validateOperation, type BankingOperation } from "./ledger.js";
 import { operationFingerprint, operationTransactionId } from "./operationIdempotency.js";
 import { withoutSimulatedHistoryTransactions } from "../src/utils/customerTransactionDisplay.js";
+import { staffHistoryShortDescription } from "../src/data/staffTransactionDescriptions.js";
 import {
   SESSION_COOKIE,
   SESSION_MS,
@@ -1283,7 +1284,7 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
     const accountId = String(account.id);
     const accountKind = String(account.account_kind);
     const dashboardType = String(account.dashboard_type);
-    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, ${fundingDescription}, ${cents}, ${fundingDate}::date, ${fundingDescription}, 'Staff funding', 'Posted', 'Staff funding', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents, staffFunding: true, originalLogoId: 'bravera-funding' })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
+    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, ${fundingDescription}, ${cents}, ${fundingDate}::date, ${staffHistoryShortDescription(fundingDescription, "credit")}, 'Staff funding', 'Posted', 'Staff funding', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents, staffFunding: true, originalLogoId: 'bravera-funding' })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
     if (!inserted.length) {
       const existing = await tx`SELECT user_id, account_id, amount_cents, metadata->>'staffId' AS staff_id FROM transactions WHERE id = ${transactionId}`;
       if (!existing.length || !matchesStaffFundingIdentity({
@@ -1345,7 +1346,7 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
     }
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
     const id = `txn-${randomUUID()}`;
-    const transactionDescription = description || "Staff-injected historical demo transaction";
+    const transactionDescription = description || staffHistoryShortDescription(name, direction);
     await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${id}, ${userId}, ${accountId}, ${name}, ${cents}, ${date}, ${transactionDescription}, 'Staff adjustment', 'Posted', 'Staff Entry', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), direction, accountKind, dashboardType })}::jsonb)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer transaction added', ${userId}, ${JSON.stringify({ transactionId: id, accountId, accountKind, dashboardType, direction, name, amountCents: cents, date, description: transactionDescription })})`;
     return { id };
