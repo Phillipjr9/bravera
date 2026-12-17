@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   correctionBalanceDelta,
+  isDisputeRefundEligible,
   removalBalanceReversal,
   transactionCorrectionAuditDetail,
   wouldOverdrawDeposit,
@@ -37,6 +38,14 @@ test("removing history reverses only a posted transaction amount", () => {
   assert.equal(removalBalanceReversal("Posted", -1250), 1250);
   assert.equal(removalBalanceReversal("Pending", 2500), 0);
   assert.equal(removalBalanceReversal("Cancelled", -1250), 0);
+});
+
+test("only open or investigating disputes without a prior refund are refundable", () => {
+  assert.equal(isDisputeRefundEligible("open", null), true);
+  assert.equal(isDisputeRefundEligible("investigating", null), true);
+  assert.equal(isDisputeRefundEligible("resolved", null), false);
+  assert.equal(isDisputeRefundEligible("rejected", null), false);
+  assert.equal(isDisputeRefundEligible("open", "refund-1"), false);
 });
 
 test("deposit overdraft protection applies only to non-super-admin negative adjustments", () => {

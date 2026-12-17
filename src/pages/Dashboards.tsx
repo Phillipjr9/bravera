@@ -76,7 +76,6 @@ import {
   MOBILE_ASSETS,
   STOP_PAYMENT_FEE,
   addDays,
-  nextOccurrence,
   type BankNotification,
   type ScheduledItem,
   dateLabel,
@@ -1157,7 +1156,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   // - credit -> deposit (Draw from LOC/HELOC): +source (increases credit balance!), +destination (adds cash), posts on BOTH accounts
   // - deposit -> external payee: -source
   // - deposit mobile check: +source
-  const recordOperation = (operation: BankingOperation) => {
+  const recordOperation = async (operation: BankingOperation): Promise<void> => {
     const previousLedger = ledger;
     const previousScheduled = scheduled;
     const previousRecentTxIds = recentTxIds;
@@ -1315,16 +1314,25 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     setRecentTxIds((prev) => [id, `${id}-credit`, ...prev].slice(0, 10));
     setTxGen((g) => g + 1);
     if (!previewMode) {
-      void apiPostOperation(operation).then((remote) => {
+      try {
+        const remote = await apiPostOperation(operation);
         setLedger(withDesignTransactions(remote.ledger));
         if (remote.scheduleId) setScheduled((current) => current.map((item) => item.reference === operation.reference ? { ...item, id: remote.scheduleId! } : item));
-      }).catch((error: unknown) => {
+        // The accounts endpoint returns the authoritative total, including adjustments.
+        const refreshedAccounts = await apiGetAccounts();
+        if (refreshedAccounts) {
+          setRemoteAccounts(refreshedAccounts.accounts.map(toDashboardAccount));
+          setAccountsLoaded(true);
+          setAccountsLoadFailed(false);
+        }
+      } catch (error) {
         setLedger(previousLedger);
         setScheduled(previousScheduled);
         setRecentTxIds(previousRecentTxIds);
         setTxGen((value) => value + 1);
         setToast(error instanceof Error ? error.message : "The operation could not be completed.");
-      });
+        throw error;
+      }
     }
   };
 
@@ -1560,23 +1568,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     ]);
   };
 
-  /* ---- Scheduler: recurring series recorded from transfers/payments ---- */
-  const runScheduledNow = (item: ScheduledItem) => {
-    recordOperation({
-      kind: item.kind,
-      sourceId: item.sourceId,
-      destinationId: item.destinationId,
-      amount: item.amount,
-      payee: item.payee,
-      memo: item.memo ? `${item.memo} (scheduled)` : "Scheduled",
-      reference: item.reference,
-      frequency: item.frequency,
-    });
-    setScheduled((cur) =>
-      cur.map((s) => (s.reference === item.reference ? { ...s, startDate: nextOccurrence(item.frequency, item.startDate) } : s)),
-    );
-    setToast(`${money(item.amount)} ${item.kind} completed. Next: ${nextOccurrence(item.frequency, item.startDate)}.`);
-  };
   const cancelScheduled = async (id: string) => {
     try {
       if (!previewMode) await apiCancelScheduled(id);
@@ -3764,12 +3755,11 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
 
         {sheet === "scheduled" && (
           <NativeSheet title="Scheduled & recurring" onClose={closeSheet}>
+            <p className="bank-field-help">Recurring execution is paused in this demo; listed items will not run automatically.</p>
             <ScheduledSheet
               items={scheduled}
               balance={balance}
               onCancel={cancelScheduled}
-              onRunNow={runScheduledNow}
-              onOpenTransfer={() => setSheet("transfer")}
             />
           </NativeSheet>
         )}

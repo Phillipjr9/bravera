@@ -163,7 +163,7 @@ export function ActionSheet({
   accounts?: Account[];
   balance: (id: string) => number;
   depositedToday?: number;
-  onRecord: (operation: BankingOperation) => void;
+  onRecord: (operation: BankingOperation) => void | Promise<void>;
   onOpenZelle?: () => void;
   onClose: () => void;
 }) {
@@ -220,7 +220,7 @@ export function ActionSheet({
   const [customPayee, setCustomPayee] = useState("");
   const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
-  const [frequency, setFrequency] = useState<"One-time" | "Weekly" | "Monthly">("One-time");
+  const frequency = "One-time" as const;
   const [transferDate, setTransferDate] = useState("");
   const [front, setFront] = useState("");
   const [back, setBack] = useState("");
@@ -228,6 +228,8 @@ export function ActionSheet({
   const [submitting, setSubmitting] = useState(false);
   const [recorded, setRecorded] = useState<BankingOperation | null>(null);
   const submitTimer = useRef<number | undefined>(undefined);
+  const requestReference = useRef<string | null>(null);
+  const requestFingerprint = useRef<string | null>(null);
   const Icon = ACTION_ICONS[kind];
   const today = localDateIso();
   const transferDateLabel = transferDate
@@ -352,7 +354,16 @@ export function ActionSheet({
     if (kind === "message") return;
 
     if (submitting) return;
-    const reference = `BRV-${String(Math.floor(100000 + Math.random() * 900000))}`;
+    const operationFingerprint = JSON.stringify({
+      kind, source, destination: resolvedDestinationId || "", cents: Math.round(value * 100),
+      payee: resolvedPayee || "", memo: memo.trim(), frequency: kind === "transfer" ? frequency : "One-time",
+    });
+    if (requestFingerprint.current !== operationFingerprint) {
+      requestFingerprint.current = operationFingerprint;
+      requestReference.current = `BRV-${crypto.randomUUID()}`;
+    }
+    const reference = requestReference.current || `BRV-${crypto.randomUUID()}`;
+    requestReference.current = reference;
     const op: BankingOperation = {
       kind,
       sourceId: source,
@@ -367,17 +378,25 @@ export function ActionSheet({
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const record = async () => {
+      try {
+        await onRecord(op);
+        requestReference.current = null;
+        requestFingerprint.current = null;
+        setRecorded(op);
+      } catch (recordError) {
+        setError(recordError instanceof Error ? recordError.message : "The operation could not be confirmed. Retry without changing its details.");
+      } finally {
+        setSubmitting(false);
+      }
+    };
     if (reduced) {
-      onRecord(op);
-      setRecorded(op);
+      setSubmitting(true);
+      void record();
       return;
     }
     setSubmitting(true);
-    submitTimer.current = window.setTimeout(() => {
-      onRecord(op);
-      setSubmitting(false);
-      setRecorded(op);
-    }, 380);
+    submitTimer.current = window.setTimeout(() => void record(), 380);
   };
 
   const parsedAmount = Number(amount);
@@ -418,13 +437,13 @@ export function ActionSheet({
             {recorded.kind === "transfer"
               ? "Transfer complete"
               : recorded.kind === "deposit"
-                ? "Deposit complete"
+                ? "Demo deposit recorded"
                 : "Payment complete"}
           </h3>
           <p className="bank-success-amount">{money(recorded.amount)}</p>
           <p>
             {recorded.kind === "deposit"
-              ? `Added to ${accountMap[recorded.sourceId].name}.`
+              ? `Demo only: the displayed sample balance was updated for ${accountMap[recorded.sourceId].name}. No check image was uploaded and no real funds were moved.`
               : recorded.kind === "transfer" && recorded.destinationId
                 ? `From ${accountMap[recorded.sourceId].name} to ${accountMap[recorded.destinationId].name}.`
                 : `From ${accountMap[recorded.sourceId].name} to ${recorded.payee}.`}
@@ -521,21 +540,11 @@ export function ActionSheet({
           </section>
 
           <section className="bank-transfer-options-card" aria-label="Transfer timing and memo">
-            <label className="bank-transfer-option-row" htmlFor="bank-frequency">
+            <div className="bank-transfer-option-row" aria-label="Transfer frequency">
               <span>Frequency</span>
-              <span className="bank-transfer-option-value">
-                <select
-                  id="bank-frequency"
-                  value={frequency}
-                  onChange={(event) => setFrequency(event.target.value as "One-time" | "Weekly" | "Monthly")}
-                >
-                  <option value="One-time">Once</option>
-                  <option value="Weekly">Weekly</option>
-                  <option value="Monthly">Monthly</option>
-                </select>
-                <ChevronRight size={17} />
-              </span>
-            </label>
+              <span className="bank-transfer-option-value">Once</span>
+            </div>
+            <p className="bank-field-help">Recurring transfers are temporarily unavailable.</p>
             <label className="bank-transfer-option-row bank-transfer-date-row">
               <span>Date</span>
               <span className="bank-transfer-option-value">{transferDateLabel} <ChevronRight size={17} /></span>
@@ -750,7 +759,7 @@ export function ActionSheet({
 
           {kind === "deposit" && (
             <div className="bank-check-upload">
-              <p>Sample check images</p>
+              <p>Demo check placeholders — images are not uploaded</p>
               <div>
                 {[
                   ["front", front],

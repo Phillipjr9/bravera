@@ -20,7 +20,7 @@ export function CustomerDashboard({ type }: { type: DashboardType }) {
       if (cancelled) return;
       if (!result) { setError("We couldn't verify your session. Check your connection and try again."); setLoading(false); return; }
       if (!result.signedIn || !result.user) { navigate("/login", { replace: true }); return; }
-      // The legacy simulator reads this local UI state. Always derive it from
+      // The legacy demo reads this local UI state. Always derive it from
       // the server session before mounting rather than trusting a cached value.
       try {
         localStorage.setItem("bravera-session", JSON.stringify({ ...result, hasPin: Boolean(result.user.hasPin) }));

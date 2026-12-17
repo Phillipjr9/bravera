@@ -137,6 +137,15 @@ try {
       )
     `;
     await tx`CREATE INDEX IF NOT EXISTS scheduled_operations_due_idx ON scheduled_operations (next_run_date, user_id)`;
+    await tx`
+      CREATE TABLE IF NOT EXISTS operation_requests (
+        user_id text NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+        request_reference text NOT NULL,
+        fingerprint text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (user_id, request_reference)
+      )
+    `;
 
     await tx`
       CREATE TABLE IF NOT EXISTS transaction_disputes (
@@ -300,7 +309,10 @@ try {
       )
     `;
 
-    await tx`
+    // Demo customer/staff records contain published sample credentials. Never seed
+    // them as a side effect of a production migration; opt in only for local demos.
+    if (process.env.BRAVERA_SEED_DEMO_DATA === "true" && process.env.NODE_ENV === "development") {
+      await tx`
       INSERT INTO users (
         id, user_id, email, password_hash, password_salt,
         pin_hash, pin_salt, first_name, last_name, member_since
@@ -376,6 +388,8 @@ try {
       ON CONFLICT (id) DO NOTHING
     `;
 
+    }
+
     await tx`
       INSERT INTO migration_runs (name)
       VALUES ('001_initial_banking_schema')
@@ -383,7 +397,7 @@ try {
     `;
   });
 
-  console.log("Neon banking schema created and seeded.");
+  console.log("Banking schema and baseline product controls are ready.");
 } finally {
   await sql.end({ timeout: 5 });
 }

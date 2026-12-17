@@ -11,7 +11,7 @@ export function BankingPreviewPage() {
   useEffect(() => {
     if (!import.meta.env.DEV) return;
 
-    // Keep demo simulator data scoped to Justine without replacing a real
+    // Keep demo data scoped to Justine without replacing a real
     // customer's local session after they leave the preview.
     let previousSession: string | null = null;
     try {

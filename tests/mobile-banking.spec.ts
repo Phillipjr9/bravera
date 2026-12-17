@@ -40,7 +40,7 @@ async function signInAsJustine(page: Page) {
   });
   await page.goto(open);
   await expect(page.getByRole("heading", { name: "Hi, Justine" })).toBeVisible();
-  await expect(page.locator(".simulator-banner")).toHaveCount(0);
+  await expect(page.locator(".demo-banner")).toHaveCount(0);
 }
 
 test.describe("Justine's mobile banking preview", () => {

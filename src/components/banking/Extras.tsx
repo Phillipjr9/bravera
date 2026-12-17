@@ -1187,41 +1187,36 @@ export function NotificationCenter({
 /* ================================================================== */
 
 export function ScheduledSheet({
-  items, balance, onCancel, onRunNow, onOpenTransfer,
+  items, balance, onCancel,
 }: {
   items: ScheduledItem[];
   balance: (id: string) => number;
   onCancel: (id: string) => void;
-  onRunNow: (item: ScheduledItem) => void;
-  onOpenTransfer: () => void;
 }) {
   const upcoming = [...items].sort((a, b) => nextOccurrence(a.frequency, a.startDate).localeCompare(nextOccurrence(b.frequency, b.startDate)));
   return (
     <div className="bank-scheduled">
-      <p className="bank-form-intro">Recurring transfers and payments are saved as scheduled instructions. Run an occurrence now or cancel the series; automatic date-based execution is not connected.</p>
+      <p className="bank-form-intro">Automatic recurring execution is paused. Existing instructions will not run; cancel any instruction you no longer want.</p>
       {!upcoming.length && (
         <div className="bank-empty-state">
           <CalendarClock size={30} />
           <h2>Nothing scheduled</h2>
-          <p>Create a transfer or payment and choose a recurring frequency to see it here.</p>
-          <button type="button" className="bank-secondary-button" onClick={onOpenTransfer}><Repeat2 size={15} /> Set up a transfer</button>
+          <p>Recurring transfers are temporarily unavailable.</p>
         </div>
       )}
       {upcoming.map((s) => {
         const src = ACCOUNT_BY_ID[s.sourceId];
         const dest = s.destinationId ? ACCOUNT_BY_ID[s.destinationId] : undefined;
-        const next = nextOccurrence(s.frequency, s.startDate);
         return (
           <article className="bank-sched-item" key={s.id}>
             <div className="bank-sched-top">
               <strong>{money(s.amount)} <span>{s.kind === "transfer" && dest ? `to ${dest.name} x${dest.number}` : `to ${s.payee}`}</span></strong>
-              <span className="bank-pending-pill">{s.frequency}</span>
+              <span className="bank-pending-pill">Paused · {s.frequency}</span>
             </div>
-            <p className="bank-sched-meta">From {src?.name} x{src?.number} • Next: {dateLabel(next, "full")}</p>
+            <p className="bank-sched-meta">From {src?.name} x{src?.number} • Execution paused</p>
             <p className="bank-sched-available">{money(balance(s.sourceId))} available in {src?.name}</p>
             {s.memo && <p className="bank-sched-memo">Memo: {s.memo}</p>}
             <div className="bank-chip-row">
-              <button type="button" className="bank-chip" onClick={() => onRunNow(s)}><Repeat2 size={13} /> Run now</button>
               <button type="button" className="bank-zelle-cancel-btn" onClick={() => onCancel(s.id)}><Trash2 size={13} /> Cancel series</button>
             </div>
             <small className="bank-ref-code">Ref #{s.reference}</small>

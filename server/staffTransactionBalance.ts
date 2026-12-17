@@ -6,6 +6,11 @@ export function removalBalanceReversal(status: string, amountCents: number) {
   return status === "Posted" ? -amountCents : 0;
 }
 
+export function isDisputeRefundEligible(status: string, refundTransactionId: string | null | undefined) {
+  return ["open", "investigating"].includes(status)
+    && !refundTransactionId;
+}
+
 export function wouldOverdrawDeposit(
   role: string,
   accountKind: string,

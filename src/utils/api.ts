@@ -335,7 +335,7 @@ export async function apiGetScheduled() {
 }
 export async function apiCancelScheduled(id: string) { return request<{ ok: true }>(`/api/scheduled/${encodeURIComponent(id)}`, { method: "DELETE" }); }
 export async function apiPostOperation(operation: ApiOperation) {
-  const result = await request<{ ledger: ApiLedger; scheduleId?: string }>("/api/operations", { method: "POST", body: JSON.stringify(operation) });
+  const result = await request<{ ledger: ApiLedger; scheduleId?: string; alreadyApplied?: boolean }>("/api/operations", { method: "POST", body: JSON.stringify(operation) });
   return { ...result, ledger: customerFacingLedger(result.ledger) };
 }
 

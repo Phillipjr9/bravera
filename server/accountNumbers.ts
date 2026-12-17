@@ -14,7 +14,7 @@ function getEncryptionKey() {
   return Buffer.from(value, "hex");
 }
 
-/** Creates a simulator account number. The full value is only persisted encrypted. */
+/** Creates a demo account number. The full value is only persisted encrypted. */
 export function generateAccountNumber() {
   return randomInt(100_000_000_000, 1_000_000_000_000).toString();
 }

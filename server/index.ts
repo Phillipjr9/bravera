@@ -22,11 +22,13 @@ import {
 } from "./staffFundingIdempotency.js";
 import {
   correctionBalanceDelta,
+  isDisputeRefundEligible,
   removalBalanceReversal,
   transactionCorrectionAuditDetail,
   wouldOverdrawDeposit,
 } from "./staffTransactionBalance.js";
 import { applyOperation, availableBalance, customerDailyDebitSpendCents, validateOperation, type BankingOperation } from "./ledger.js";
+import { operationFingerprint } from "./operationIdempotency.js";
 import { withoutSimulatedHistoryTransactions } from "../src/utils/customerTransactionDisplay.js";
 import {
   SESSION_COOKIE,
@@ -258,7 +260,11 @@ app.post("/api/auth/login", async (req, res) => {
     if (record) {
       const actual = Buffer.from(scryptSync(password, String(record.password_salt), 64).toString("hex"), "hex");
       const expected = Buffer.from(String(record.password_hash), "hex");
-      if (record.is_restricted || actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.status(401).json({ error: "Those credentials do not match." });
+      const publishedDemoCredential = process.env.NODE_ENV === "production"
+        && String(record.user_id) === "justine.carrillo"
+        && String(record.email).toLowerCase() === "zjxiera10@example.com"
+        && password === "bravera2024";
+      if (record.is_restricted || publishedDemoCredential || actual.length !== expected.length || !timingSafeEqual(actual, expected)) return res.status(401).json({ error: "Those credentials do not match." });
       const dbUser: BankUser = { id: String(record.id), userId: String(record.user_id), email: String(record.email), passwordHash: String(record.password_hash), salt: String(record.password_salt), first: String(record.first_name), last: String(record.last_name), memberSince: String(record.member_since), phone: String(record.phone_number || ""), address: String(record.mailing_address || ""), pinHash: record.pin_hash ? String(record.pin_hash) : undefined, pinSalt: record.pin_salt ? String(record.pin_salt) : undefined };
       const token = randomBytes(32).toString("hex");
       await staffSql`DELETE FROM sessions WHERE user_id = ${dbUser.userId} AND expires_at <= now()`;
@@ -490,11 +496,12 @@ app.post("/api/staff/disputes/:id/refund", async (req, res) => {
   const id = String(req.params.id || "");
   const result = await staffSql!.begin(async (tx) => {
     const rows = staff.role === "super_admin"
-      ? await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.id = ${id} FOR UPDATE OF d, t`
-      : await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id JOIN users u ON u.user_id = d.user_id WHERE d.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF d, t, u`;
+      ? await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, d.status AS dispute_status, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.id = ${id} FOR UPDATE OF d, t`
+      : await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, d.status AS dispute_status, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id JOIN users u ON u.user_id = d.user_id WHERE d.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF d, t, u`;
     if (!rows.length) return { error: "missing" as const };
     const item = rows[0];
     if (item.refund_transaction_id) return { error: "already_refunded" as const };
+    if (!isDisputeRefundEligible(String(item.dispute_status), null)) return { error: "invalid_dispute_status" as const };
     const originalCents = Number(item.amount_cents);
     if (originalCents >= 0) return { error: "not_debit" as const };
     const refundCents = -originalCents;
@@ -506,7 +513,7 @@ app.post("/api/staff/disputes/:id/refund", async (req, res) => {
     return { refundId, amountCents: refundCents };
   });
   if ("error" in result) {
-    const messages: Record<string, string> = { missing: "Dispute not found.", already_refunded: "This dispute has already been refunded.", not_debit: "Only a debit transaction can be refunded through this workflow." };
+    const messages: Record<string, string> = { missing: "Dispute not found.", already_refunded: "This dispute has already been refunded.", invalid_dispute_status: "Only open or investigating disputes can be refunded.", not_debit: "Only a debit transaction can be refunded through this workflow." };
     const errorKey = String(result.error || "unknown");
     return res.status(errorKey === "missing" ? 404 : 409).json({ error: messages[errorKey] || "Refund could not be issued." });
   }
@@ -1667,7 +1674,7 @@ app.post("/api/staff/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
-// Simulator only: account catalog and ledger operations do not move real money.
+// Demo environment only: account catalog and ledger operations do not move real money.
 app.post("/api/customer/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
@@ -1902,6 +1909,8 @@ app.post("/api/operations", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   const operation = req.body as BankingOperation;
+  const requestedFrequency = operation?.frequency ?? "One-time";
+  if (requestedFrequency === "Weekly" || requestedFrequency === "Monthly") return res.status(501).json({ error: "Recurring transfers are temporarily unavailable; choose a one-time transfer." });
   if (user.databaseBacked && staffSql) {
     const kind = operation?.kind;
     const sourceId = typeof operation?.sourceId === "string" ? operation.sourceId : "";
@@ -1909,16 +1918,25 @@ app.post("/api/operations", async (req, res) => {
     const amount = Number(operation?.amount);
     const payee = typeof operation?.payee === "string" ? operation.payee.trim().slice(0, 120) : "";
     const memo = typeof operation?.memo === "string" ? operation.memo.trim().slice(0, 200) : "";
-    const frequency = ["One-time", "Weekly", "Monthly"].includes(String(operation?.frequency)) ? String(operation.frequency) : "One-time";
+    const frequency = "One-time";
     if (!["transfer", "deposit", "pay"].includes(String(kind)) || !sourceId || !Number.isFinite(amount) || amount <= 0 || amount > 50000 || (kind === "transfer" && (!destinationId || sourceId === destinationId)) || (kind === "pay" && !payee)) return res.status(400).json({ error: "Enter a valid amount and choose valid source and destination accounts." });
     const cents = Math.round(amount * 100);
-    const reference = typeof operation?.reference === "string" && operation.reference.length <= 120 ? operation.reference : `BRV-${randomUUID()}`;
+    const reference = typeof operation?.reference === "string" && /^[A-Za-z0-9._:-]{16,120}$/.test(operation.reference)
+      ? operation.reference
+      : `BRV-${randomUUID()}`;
+    const fingerprint = operationFingerprint({ kind, sourceId, destinationId, cents, payee, memo, frequency: frequency as "One-time" | "Weekly" | "Monthly" });
     const result = await staffSql.begin(async (tx) => {
       const ids = [...new Set([sourceId, destinationId].filter(Boolean))];
       const records = await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} AND a.id = ANY(${ids}::text[]) FOR UPDATE OF a`;
       const source = records.find((item) => String(item.id) === sourceId);
       const destination = destinationId ? records.find((item) => String(item.id) === destinationId) : null;
       if (!source || (destinationId && !destination)) return { error: "account_not_found" as const };
+      const priorRequest = await tx`SELECT fingerprint FROM operation_requests WHERE user_id = ${user.userId} AND request_reference = ${reference} FOR UPDATE`;
+      if (priorRequest.length) {
+        if (String(priorRequest[0].fingerprint) !== fingerprint) return { error: "idempotency_conflict" as const };
+        const existingSchedule = await tx`SELECT id FROM scheduled_operations WHERE user_id = ${user.userId} AND reference = ${reference} LIMIT 1`;
+        return { ok: true as const, scheduleId: existingSchedule.length ? String(existingSchedule[0].id) : undefined, alreadyApplied: true as const };
+      }
       if (Boolean(source.is_locked) || (destination && Boolean(destination.is_locked))) return { error: "account_locked" as const };
       const isCreditAdvance = kind === "transfer" && String(source.account_kind) === "credit" && destination !== null;
       if (kind !== "deposit" && !Boolean(source.can_spend) && !isCreditAdvance) return { error: "source_not_spendable" as const };
@@ -1946,6 +1964,13 @@ app.post("/api/operations", async (req, res) => {
           })));
           if (spentCents + debitCents > dailyLimit) return { error: "daily_limit" as const };
         }
+      }
+      const claimedRequest = await tx`INSERT INTO operation_requests (user_id, request_reference, fingerprint) VALUES (${user.userId}, ${reference}, ${fingerprint}) ON CONFLICT (user_id, request_reference) DO NOTHING RETURNING request_reference`;
+      if (!claimedRequest.length) {
+        const previousRequest = await tx`SELECT fingerprint FROM operation_requests WHERE user_id = ${user.userId} AND request_reference = ${reference} FOR UPDATE`;
+        if (!previousRequest.length || String(previousRequest[0].fingerprint) !== fingerprint) return { error: "idempotency_conflict" as const };
+        const existingSchedule = await tx`SELECT id FROM scheduled_operations WHERE user_id = ${user.userId} AND reference = ${reference} LIMIT 1`;
+        return { ok: true as const, scheduleId: existingSchedule.length ? String(existingSchedule[0].id) : undefined, alreadyApplied: true as const };
       }
       const now = new Date().toISOString().slice(0, 10);
       const suffix = frequency === "Monthly" ? " (MONTHLY)" : frequency === "Weekly" ? " (WEEKLY)" : "";
@@ -1985,7 +2010,7 @@ app.post("/api/operations", async (req, res) => {
       return { ok: true as const, scheduleId };
     });
     if ("error" in result) {
-      const messages: Record<string, string> = { account_not_found: "Choose accounts belonging to your profile.", account_locked: "A selected account is locked. Contact your account team.", source_not_spendable: "The source account cannot be used for this operation.", deposit_account_required: "Mobile deposits require a deposit account.", destination_required: "Choose a destination account.", destination_invalid: "Choose a valid destination account.", insufficient_funds: "Insufficient funds in the source account.", daily_limit: "This operation exceeds the product daily limit." };
+      const messages: Record<string, string> = { account_not_found: "Choose accounts belonging to your profile.", account_locked: "A selected account is locked. Contact your account team.", source_not_spendable: "The source account cannot be used for this operation.", deposit_account_required: "Mobile deposits require a deposit account.", destination_required: "Choose a destination account.", destination_invalid: "Choose a valid destination account.", insufficient_funds: "Insufficient funds in the source account.", daily_limit: "This operation exceeds the product daily limit.", idempotency_conflict: "This transaction reference was already used for different operation details. Start a new operation." };
       const errorKey = String(result.error || "unknown");
       return res.status(errorKey === "account_locked" ? 403 : 400).json({ error: messages[errorKey] || "This operation could not be completed." });
     }
@@ -1995,7 +2020,7 @@ app.post("/api/operations", async (req, res) => {
     ]);
     const adjustments: Record<string, number> = {}; for (const row of adjustmentRows) adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
     const transactions = transactionRows.map((row) => ({ id: String(row.id), accountId: String(row.account_id), name: String(row.name), amount: Number(row.amount_cents) / 100, date: new Date(String(row.transaction_date)).toISOString().slice(0, 10), description: String(row.description || ""), category: String(row.category || "Other"), status: String(row.status) as "Posted" | "Pending" | "Cancelled", method: String(row.method || ""), reference: String(row.reference || ""), metadata: row.metadata as { simulated?: unknown; generator?: unknown; eventType?: unknown } | null }));
-    return res.json({ ok: true, ledger: { adjustments, transactions }, scheduleId: result.scheduleId });
+    return res.json({ ok: true, ledger: { adjustments, transactions }, scheduleId: result.scheduleId, alreadyApplied: "alreadyApplied" in result ? result.alreadyApplied : false });
   }
   const error = validateOperation(operation);
   if (error) return res.status(400).json({ error });
@@ -2017,6 +2042,9 @@ app.post("/api/operations", async (req, res) => {
 app.post("/api/ledger/reset", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
+  // This development-only fixture reset must never be callable against production
+  // sessions or database-backed customer accounts.
+  if (process.env.NODE_ENV === "production" || user.databaseBacked) return res.status(404).json({ error: "Not found." });
   res.json({ ok: true, ledger: customerVisibleLedger(resetLedger(user.userId)) });
 });
 
