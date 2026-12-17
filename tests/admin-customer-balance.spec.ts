@@ -98,10 +98,10 @@ async function openCustomerBalanceTools(
     if (pathname === "/api/staff/users/customer.one/transactions" && method === "GET") {
       return json({ transactions: activity });
     }
-    if (pathname.startsWith("/api/staff/users/customer.one/transactions/") && method === "PATCH") {
-      const transactionId = pathname.split("/").at(-1) || "";
+    if (pathname === "/api/staff/users/customer.one/transactions" && method === "PATCH") {
       const body = request.postDataJSON() as Record<string, unknown>;
-      requests.push({ kind: "transaction-edit", body: { ...body, transactionId } });
+      const transactionId = String(body.transactionId || "");
+      requests.push({ kind: "transaction-edit", body });
       const item = activity.find((transaction) => transaction.id === transactionId);
       if (!item) return json({ error: "Transaction not found." }, 404);
       const accountId = String(item.accountId || "account-checking");
@@ -111,9 +111,9 @@ async function openCustomerBalanceTools(
       Object.assign(item, { name: body.name, amountCents, date: body.date, description: body.description });
       return json({ ok: true });
     }
-    if (pathname.startsWith("/api/staff/users/customer.one/transactions/") && method === "DELETE") {
-      const transactionId = pathname.split("/").at(-1) || "";
+    if (pathname === "/api/staff/users/customer.one/transactions" && method === "DELETE") {
       const body = request.postDataJSON() as Record<string, unknown>;
+      const transactionId = String(body.transactionId || "");
       requests.push({ kind: "transaction-remove", transactionId, confirmed: body.confirm === true });
       if (body.confirm !== true) return json({ error: "Confirm transaction removal." }, 400);
       const index = activity.findIndex((transaction) => transaction.id === transactionId);

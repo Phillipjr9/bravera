@@ -1195,12 +1195,12 @@ async function correctCustomerHistoryTransaction(req: Request, res: Response) {
 app.patch("/api/staff/users/:userId/transactions", correctCustomerHistoryTransaction);
 app.patch("/api/staff/users/:userId/transactions/:transactionId", correctCustomerHistoryTransaction);
 
-app.delete("/api/staff/users/:userId/transactions/:transactionId", async (req, res) => {
+async function removeCustomerHistoryTransaction(req: Request, res: Response) {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
-  const id = String(req.params.transactionId || "").trim();
+  const id = String(req.params.transactionId || req.body?.transactionId || "").trim();
   if (!id) return res.status(400).json({ error: "Choose a transaction to remove." });
   if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm transaction removal." });
   const result = await staffSql!.begin(async (tx) => {
@@ -1229,7 +1229,10 @@ app.delete("/api/staff/users/:userId/transactions/:transactionId", async (req, r
     if (result.error === "insufficient_funds") return res.status(400).json({ error: "Removing this credit would make the deposit account balance negative." });
   }
   return res.json({ ok: true, ...result });
-});
+}
+
+app.delete("/api/staff/users/:userId/transactions", removeCustomerHistoryTransaction);
+app.delete("/api/staff/users/:userId/transactions/:transactionId", removeCustomerHistoryTransaction);
 
 app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);

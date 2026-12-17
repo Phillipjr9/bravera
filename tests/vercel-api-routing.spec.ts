@@ -72,9 +72,9 @@ test("the customer Vercel catch-all reaches the support API instead of returning
   }
 });
 
-test("the staff catch-all reaches the customer-scoped transaction-correction route instead of returning 404", async () => {
+test("the staff collection route reaches customer-scoped transaction correction instead of returning 404", async () => {
   const server = createServer((req, res) => {
-    req.url = "/users/customer.one/transactions/txn-123";
+    req.url = "/users/customer.one/transactions";
     staffApi(req as never, res as never);
   });
 
@@ -86,7 +86,30 @@ test("the staff catch-all reaches the customer-scoped transaction-correction rou
     const response = await fetch(`http://127.0.0.1:${address.port}/`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Corrected imported row", amountCents: 74000, date: "2026-11-29", description: "Corrected details" }),
+      body: JSON.stringify({ transactionId: "txn-123", name: "Corrected imported row", amountCents: 74000, date: "2026-11-29", description: "Corrected details" }),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("the staff collection route reaches customer-scoped transaction removal instead of returning 404", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/users/customer.one/transactions";
+    staffApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transactionId: "txn-123", confirm: true }),
     });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
