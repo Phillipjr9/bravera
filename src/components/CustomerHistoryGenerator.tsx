@@ -46,7 +46,7 @@ export function CustomerHistoryGenerator({ userId, accounts, busy, setBusy, onRe
   const [startDate, setStartDate] = useState(() => dateDaysAgo(90));
   const [endDate, setEndDate] = useState(todayIso);
   const [cadence, setCadence] = useState<HistoryCadence>("weekly");
-  const [perPeriod, setPerPeriod] = useState("2");
+  const [perPeriod, setPerPeriod] = useState("3");
   const [randomize, setRandomize] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");

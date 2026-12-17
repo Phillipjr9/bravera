@@ -113,6 +113,21 @@ test("generation creates labeled, cents-accurate entries without overdrawing dep
   }
 });
 
+test("three weekly events produce more than one hundred entries over eleven months", () => {
+  const checking = account({ id: "checking", accountKind: "deposit", dashboardType: "checking", balanceCents: 500_000 });
+  const result = generateSimulatedHistory([checking], {
+    startDate: "2025-01-01",
+    endDate: "2025-12-01",
+    cadence: "weekly",
+    perPeriod: 3,
+    randomize: false,
+    today: "2025-12-01",
+  });
+
+  assert.ok(result.eventsGenerated > 100, `Expected over 100 events, got ${result.eventsGenerated}`);
+  assert.ok(result.entries.length >= result.eventsGenerated);
+});
+
 test("randomized runs vary the activity, dates, amounts, and merchants without immediate repeats", () => {
   const checking = account({ id: "checking", name: "Everyday Checking", accountKind: "deposit", dashboardType: "checking", balanceCents: 500_000 });
   let seed = 17;

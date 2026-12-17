@@ -2322,6 +2322,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                     <div className="bank-card-heading">
                       <h2>Transactions</h2>
                       <div className="bank-card-heading-actions">
+                        <button type="button" className="bank-history-view-all" onClick={() => go("transactions", { account: activeAccount })}>View all</button>
                         <button type="button" className="bank-icon-button" aria-label="Search transactions" onClick={() => go("transactions", { account: activeAccount, search: "true" })}>
                           <Search size={20} />
                         </button>
