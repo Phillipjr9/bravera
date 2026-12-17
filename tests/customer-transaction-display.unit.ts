@@ -129,11 +129,15 @@ test("everyday generated history is customer-visible while unrelated simulated r
     ...transaction({ id: "generated-everyday", name: "Grocery Store Purchase · simulated", amount: -35, method: "Simulated Activity", reference: "sim-event-everyday" }),
     metadata: { generator: "staff-history-v1", simulated: true, eventType: "checking_purchase" },
   };
+  const generatedSavingsIncoming = {
+    ...transaction({ id: "generated-savings-incoming", name: "Transfer received · simulated", amount: 40, method: "Simulated Activity", reference: "sim-event-savings-incoming" }),
+    metadata: { generator: "staff-history-v1", simulated: true, eventType: "savings_incoming" },
+  };
   const explicitlySimulated = {
     ...transaction({ id: "explicitly-simulated", name: "Portfolio purchase · simulated", amount: -150, method: "Simulated Activity", reference: "sim-event-specialized" }),
     metadata: { generator: "staff-history-v1", simulated: true, eventType: "investment_purchase" },
   };
-  const saved = [ordinary, marker, reference, staffInjected, generatedEveryday, explicitlySimulated];
+  const saved = [ordinary, marker, reference, staffInjected, generatedEveryday, generatedSavingsIncoming, explicitlySimulated];
   const snapshot = structuredClone(saved);
 
   assert.equal(isSimulatedHistoryTransaction(ordinary), false);
@@ -141,7 +145,7 @@ test("everyday generated history is customer-visible while unrelated simulated r
   assert.equal(isSimulatedHistoryTransaction(reference), true);
   assert.equal(isSimulatedHistoryTransaction(staffInjected), false);
   assert.equal(isSimulatedHistoryTransaction(explicitlySimulated), true);
-  assert.deepEqual(withoutSimulatedHistoryTransactions(saved), [ordinary, staffInjected, generatedEveryday]);
+  assert.deepEqual(withoutSimulatedHistoryTransactions(saved), [ordinary, staffInjected, generatedEveryday, generatedSavingsIncoming]);
   assert.deepEqual(saved, snapshot);
 });
 
