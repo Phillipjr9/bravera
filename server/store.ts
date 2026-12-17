@@ -244,11 +244,13 @@ export function createUser(input: {
   return { user };
 }
 
-export function setUserContactDetails(userId: string, input: { phone: string; address: string }) {
+export function setUserContactDetails(userId: string, input: { phone: string; address: string; email: string }) {
   const user = findUserByLogin(userId);
   if (!user) return { error: "Customer not found." as const };
+  if (cache.users.some((candidate) => candidate.userId !== user.userId && candidate.email.toLowerCase() === input.email.toLowerCase())) return { error: "That email address is already in use." as const };
   user.phone = input.phone;
   user.address = input.address;
+  user.email = input.email;
   persist();
   return { user };
 }

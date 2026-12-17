@@ -160,7 +160,7 @@ export async function apiVerifyPin(pin: string) {
   });
 }
 
-export async function apiUpdateCustomerContact(input: { phone: string; address: string }) {
+export async function apiUpdateCustomerContact(input: { phone: string; address: string; email: string }) {
   return request<{ ok: true; user: ApiUser }>("/api/customer/profile", {
     method: "PATCH",
     body: JSON.stringify(input),

@@ -383,21 +383,25 @@ app.patch("/api/customer/profile", async (req, res) => {
   if (!user) return;
   const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
   const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const digits = phone.replace(/\D/g, "").length;
   if (phone && (phone.length > 32 || !/^\+?[0-9().\-\s]{7,32}$/.test(phone) || digits < 10 || digits > 15))
     return res.status(400).json({ error: "Enter a valid mobile number." });
   if (address.length > 500) return res.status(400).json({ error: "Mailing address must be 500 characters or fewer." });
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
 
   if (user.databaseBacked && staffSql) {
+    const duplicate = await staffSql`SELECT 1 FROM users WHERE lower(email) = ${email} AND user_id <> ${user.userId} LIMIT 1`;
+    if (duplicate.length) return res.status(409).json({ error: "That email address is already in use." });
     await staffSql.begin(async (tx) => {
-      await tx`UPDATE users SET phone_number = ${phone}, mailing_address = ${address}, updated_at = now() WHERE user_id = ${user.userId}`;
-      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${user.email}, 'customer', 'Customer contact details updated', ${user.userId}, ${JSON.stringify({ phoneUpdated: true, addressUpdated: true })})`;
+      await tx`UPDATE users SET email = ${email}, phone_number = ${phone}, mailing_address = ${address}, updated_at = now() WHERE user_id = ${user.userId}`;
+      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${email}, 'customer', 'Customer contact details updated', ${user.userId}, ${JSON.stringify({ emailUpdated: true, phoneUpdated: true, addressUpdated: true })})`;
     });
   } else {
-    const updated = setUserContactDetails(user.userId, { phone, address });
-    if ("error" in updated) return res.status(404).json({ error: updated.error });
+    const updated = setUserContactDetails(user.userId, { phone, address, email });
+    if ("error" in updated) return res.status(409).json({ error: updated.error });
   }
-  return res.json({ ok: true, user: publicUser({ ...user, phone, address }) });
+  return res.json({ ok: true, user: publicUser({ ...user, email, phone, address }) });
 });
 
 app.post("/api/auth/pin/change", async (req, res) => {

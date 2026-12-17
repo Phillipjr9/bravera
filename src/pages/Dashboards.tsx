@@ -923,7 +923,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   const [billPayInitialTab, setBillPayInitialTab] = useState<"pay" | "payees" | "scheduled" | undefined>();
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingContact, setEditingContact] = useState(false);
-  const [contactDraft, setContactDraft] = useState({ phone: "", address: "" });
+  const [contactDraft, setContactDraft] = useState({ phone: "", address: "", email: "" });
   const [contactSaving, setContactSaving] = useState(false);
   const [contactError, setContactError] = useState("");
   const [toast, setToast] = useState("");
@@ -1685,6 +1685,11 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     event.preventDefault();
     const phone = contactDraft.phone.trim();
     const address = contactDraft.address.trim();
+    const email = contactDraft.email.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setContactError("Enter a valid email address.");
+      return;
+    }
     const phoneDigits = phone.replace(/\D/g, "").length;
     if (phone && (phone.length > 32 || !/^\+?[0-9().\-\s]{7,32}$/.test(phone) || phoneDigits < 10 || phoneDigits > 15)) {
       setContactError("Enter a valid mobile number.");
@@ -1697,14 +1702,15 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     setContactSaving(true);
     setContactError("");
     try {
-      const result = await apiUpdateCustomerContact({ phone, address });
+      const result = await apiUpdateCustomerContact({ phone, address, email });
       const savedPhone = result.user.phone || "";
       const savedAddress = result.user.address || "";
+      const savedEmail = result.user.email || email;
       setAuthSession((current) => ({
         ...current,
-        user: current.user ? { ...current.user, phone: savedPhone, address: savedAddress } : null,
+        user: current.user ? { ...current.user, email: savedEmail, phone: savedPhone, address: savedAddress } : null,
       }));
-      setContactDraft({ phone: savedPhone, address: savedAddress });
+      setContactDraft({ phone: savedPhone, address: savedAddress, email: savedEmail });
       setEditingContact(false);
       setToast("Contact information updated.");
     } catch (error) {
@@ -2694,10 +2700,13 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   <div className="bank-profile-row">
                     <span>Preferred name</span><span className="bank-profile-row-value">{firstName || "Not provided"} <ChevronRight size={18} /></span>
                   </div>
+                  <h3 className="bank-profile-section-label">Account details</h3>
+                  <div className="bank-profile-row"><span>Primary account</span><span className="bank-profile-row-value">{primaryProfileAccount ? `${primaryProfileAccount.name} · ${primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number)}` : "Not available"}</span></div>
+                  <p className="bank-profile-note">{primaryProfileAccount?.fullNumber ? "Full account number for your primary account. Contact Bravera to change account details." : "Only the masked account number is available for this account. Account numbers are managed by Bravera."}</p>
                   <h3 className="bank-profile-section-label">
                     <span>Contact</span>
                     {!previewMode && <button type="button" className="bank-profile-section-action" aria-expanded={editingContact} onClick={() => {
-                      if (!editingContact) setContactDraft({ phone: authSession.user?.phone || "", address: authSession.user?.address || "" });
+                      if (!editingContact) setContactDraft({ phone: authSession.user?.phone || "", address: authSession.user?.address || "", email: authSession.user?.email || "" });
                       setContactError("");
                       setEditingContact((open) => !open);
                     }}>{editingContact ? "Cancel" : "Edit"}</button>}
@@ -2710,6 +2719,8 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   <p className="bank-profile-note">Add or update the mailing address and mobile number on file. These details help Bravera reach you about your accounts.</p>
                   {editingContact && !previewMode && (
                     <form className="bank-profile-contact-form" onSubmit={saveContactProfile}>
+                      <label htmlFor="profile-email">Email address</label>
+                      <input id="profile-email" type="email" autoComplete="email" maxLength={254} value={contactDraft.email} onChange={(event) => setContactDraft((current) => ({ ...current, email: event.target.value }))} required />
                       <label htmlFor="profile-mailing-address">Mailing address</label>
                       <textarea id="profile-mailing-address" autoComplete="street-address" maxLength={500} rows={3} value={contactDraft.address} onChange={(event) => setContactDraft((current) => ({ ...current, address: event.target.value }))} placeholder="Street, city, state, ZIP" />
                       <label htmlFor="profile-mobile-number">Mobile number</label>
@@ -2721,9 +2732,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                       </div>
                     </form>
                   )}
-                  <h3 className="bank-profile-section-label">Account details</h3>
-                  <div className="bank-profile-row"><span>Account number</span><span className="bank-profile-row-value">{primaryProfileAccount ? primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number) : "Not available"}</span></div>
-                  <p className="bank-profile-note">{primaryProfileAccount?.fullNumber ? "Full account number for your primary account." : "Only the masked account number is available for this account."}</p>
                 </div>
               </section>
             )}
