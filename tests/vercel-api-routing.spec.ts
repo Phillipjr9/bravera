@@ -1,7 +1,6 @@
 import { createServer } from "node:http";
 import { test, expect } from "@playwright/test";
 import customerApi from "../api/customer/[...path].js";
-import historyGenerationApi from "../api/staff/users/[userId]/generate-transactions.js";
 import customerTransactionsApi from "../api/staff/users/[userId]/transactions.js";
 import staffApi from "../api/staff/[...path].js";
 import staffAccountApi from "../api/staff/users/[userId]/accounts.js";
@@ -254,10 +253,10 @@ test("staff catch-all dispatches account edits and deletes rather than returning
   }
 });
 
-test("the explicit Vercel history-generation route reaches the staff API instead of returning 404", async () => {
+test("the staff catch-all routes history generation without a dedicated function", async () => {
   const server = createServer((req, res) => {
     req.url = "/users/customer.one/generate-transactions";
-    historyGenerationApi(req as never, res as never);
+    staffApi(req as never, res as never);
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
