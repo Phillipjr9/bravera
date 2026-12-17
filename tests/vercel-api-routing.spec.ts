@@ -7,6 +7,7 @@ import customerTransactionsApi from "../api/staff/users/[userId]/transactions.js
 import staffApi from "../api/staff/[...path].js";
 import staffAccountApi from "../api/staff/users/[userId]/accounts.js";
 import staffFundingApi from "../api/staff/users/[userId]/fund.js";
+import staffCustomerActionApi from "../api/staff/users/[userId]/[...action].js";
 import staffAccountItemApi from "../api/staff/users/[userId]/accounts/[accountId].js";
 import staffCustomerMessagesApi from "../api/staff/users/[userId]/messages.js";
 import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
@@ -323,6 +324,29 @@ test("staff catch-all dispatches account edits and deletes rather than returning
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
     }
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("the customer-scoped staff catch-all dispatches generated-history actions", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/users/marleyxiera16/generate-transactions";
+    staffCustomerActionApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
