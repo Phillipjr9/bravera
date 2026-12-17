@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -133,7 +134,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount } from "../utils/api";
+import { apiChangePassword, apiGetAccounts, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiPostOperation, apiResetLedger, apiVerifyPin, type ApiAccount, type ApiLedger } from "../utils/api";
 import { EMPTY_SESSION, type AuthSession } from "../utils/session";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
@@ -154,6 +155,20 @@ const EMPTY_LEDGER = {
   adjustments: {} as Record<string, number>,
   transactions: [] as Transaction[],
 };
+
+function clearLegacyLedgerCache() {
+  try {
+    window.localStorage.removeItem("bravera-mobile-ledger");
+    window.localStorage.removeItem("bravera-mobile-ledger:anonymous");
+    const session = JSON.parse(window.localStorage.getItem("bravera-session") || "null") as { user?: { userId?: string } } | null;
+    if (session?.user?.userId) {
+      window.localStorage.removeItem(`bravera-mobile-ledger:user:${encodeURIComponent(session.user.userId)}`);
+    }
+  } catch {
+    // The in-memory ledger is still authoritative when browser storage is unavailable.
+  }
+}
+
 const INITIAL_NOTES: Record<string, string> = {
   utilities: "Need to call to dispute overage.",
 };
@@ -598,19 +613,6 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const accountIds = accountsLoaded ? remoteAccounts.filter((a) => a.type === type).map((a) => a.id) : ACCOUNT_GROUPS[type];
   const visibleAccountIds = accountIds.length ? accountIds : accountsLoaded ? remoteAccounts.map((a) => a.id) : ACCOUNT_GROUPS[type];
   const account = accountMap[params.get("account") || ""] || accountMap[visibleAccountIds[0]] || accountMap[ACCOUNT_GROUPS[type][0]];
-  const [ledger, setLedger] = useLocalStore(
-    "bravera-mobile-ledger",
-    EMPTY_LEDGER,
-  );
-  useEffect(() => {
-    let cancelled = false;
-    void apiGetLedger().then((remote) => {
-      if (!cancelled && remote) setLedger(remote);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [setLedger]);
   const [notes, setNotes] = useLocalStore<Record<string, string>>(
     "bravera-mobile-notes",
     INITIAL_NOTES,
@@ -710,6 +712,38 @@ export function DashboardPage({ type }: { type: DashboardType }) {
   const loadTimer = useRef<number | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<string | null>(null);
+  const ledgerRequest = useRef(0);
+  const [ledger, setLedger] = useState<ApiLedger>(EMPTY_LEDGER);
+  const [ledgerLoaded, setLedgerLoaded] = useState(false);
+  const [ledgerLoadFailed, setLedgerLoadFailed] = useState(false);
+
+  const loadLedger = useCallback(() => {
+    const requestId = ++ledgerRequest.current;
+    setLedgerLoaded(false);
+    setLedgerLoadFailed(false);
+    void apiGetLedger().then((remote) => {
+      // A slower, older response must not overwrite a newer authoritative read.
+      if (requestId !== ledgerRequest.current) return;
+      if (remote) {
+        setLedger(remote);
+        setLedgerLoadFailed(false);
+      } else {
+        // Fail closed: never fall back to cached or hardcoded activity.
+        setLedger(EMPTY_LEDGER);
+        setLedgerLoadFailed(true);
+      }
+      clearLegacyLedgerCache();
+      setLedgerLoaded(true);
+      setTxLoading(false);
+    });
+  }, []);
+
+  useEffect(() => {
+    loadLedger();
+    return () => {
+      ledgerRequest.current += 1;
+    };
+  }, [loadLedger]);
 
   const triggerTxLoad = (durationMs = 380) => {
     window.clearTimeout(loadTimer.current);
@@ -728,6 +762,11 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     }, durationMs);
   };
 
+  const refreshTransactions = (durationMs = 380) => {
+    triggerTxLoad(durationMs);
+    loadLedger();
+  };
+
   useEffect(() => () => window.clearTimeout(loadTimer.current), []);
 
   useEffect(() => {
@@ -742,6 +781,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     () => ledger.transactions,
     [ledger.transactions],
   );
+  const historyLoading = txLoading || !ledgerLoaded;
   const selectedTransaction = transactions.find(
     (item) => item.id === params.get("transaction"),
   );
@@ -1308,6 +1348,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
     lastActivity.current = Date.now();
     setSessionLocked(false);
     setAuthSession((cur) => ({ ...cur, pinVerified: true }));
+    loadLedger();
     go("home");
     setToast("Welcome back, " + firstName + ".");
   };
@@ -1589,6 +1630,11 @@ export function DashboardPage({ type }: { type: DashboardType }) {
       }`}
       data-online-banking
     >
+      {ledgerLoadFailed && (
+        <p className="simulator-error" role="alert">
+          Transaction history could not be loaded. No cached activity is shown; check your connection and try again.
+        </p>
+      )}
       {isDesktop ? (
         <DesktopDashboard
           type={type}
@@ -1601,8 +1647,8 @@ export function DashboardPage({ type }: { type: DashboardType }) {
           hideBalances={hideBalances}
           onToggleHideBalances={() => setHideBalances((v) => !v)}
           balance={balance}
-          txLoading={txLoading}
-          onRefreshTx={triggerTxLoad}
+          txLoading={historyLoading}
+          onRefreshTx={refreshTransactions}
           overview={overview}
           grouped={grouped}
           history={history}
@@ -1730,7 +1776,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                 <div className="bank-overview-content">
                   <section
                     className="bank-transactions-panel"
-                    aria-busy={txLoading}
+                    aria-busy={historyLoading}
                   >
                     <SectionHeading
                       title="Transactions"
@@ -1748,9 +1794,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                           )}
                           <button
                             type="button"
-                            className={`bank-icon-button ${txLoading ? "is-spinning" : ""}`}
+                            className={`bank-icon-button ${historyLoading ? "is-spinning" : ""}`}
                             aria-label="Refresh transactions"
-                            onClick={() => triggerTxLoad(520)}
+                            onClick={() => refreshTransactions(520)}
                           >
                             <RefreshCw size={18} strokeWidth={2} />
                           </button>
@@ -1764,7 +1810,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                       }}
                       label="Transaction options"
                     />
-                    {txLoading ? (
+                    {historyLoading ? (
                       <TransactionSkeleton rows={6} overview />
                     ) : (
                       <div className="bank-transaction-list">
@@ -1794,9 +1840,9 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                     <div className="bank-header-actions">
                       <button
                         type="button"
-                        className={`bank-icon-button ${txLoading ? "is-spinning" : ""}`}
+                        className={`bank-icon-button ${historyLoading ? "is-spinning" : ""}`}
                         aria-label="Refresh transactions"
-                        onClick={() => triggerTxLoad(520)}
+                        onClick={() => refreshTransactions(520)}
                       >
                         <RefreshCw size={19} strokeWidth={1.9} />
                       </button>
@@ -1810,7 +1856,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                     </div>
                   }
                 />
-                <div className="bank-history-content" aria-busy={txLoading}>
+                <div className="bank-history-content" aria-busy={historyLoading}>
                   <AccountSummary
                     account={account}
                     balance={balance(account.id)}
@@ -1854,7 +1900,7 @@ export function DashboardPage({ type }: { type: DashboardType }) {
                       </label>
                     </div>
                   )}
-                  {txLoading ? (
+                  {historyLoading ? (
                     <TransactionSkeleton groups={2} />
                   ) : (
                     <>

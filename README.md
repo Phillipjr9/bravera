@@ -45,6 +45,8 @@ Staff session token hashes, customer sessions for database-backed accounts, staf
 
 The customer dashboard is a simulation. Its account catalog and starting balances are sample data; no real funds move and no payments or card requests are sent to banking providers. The dashboard verifies the API session before mounting and scopes browser-local simulator data to the signed-in user. Previously saved unscoped browser data is not imported and remains in the browser until cleared.
 
+Customer account and transaction API responses always come from the active API data store, and the dashboard does not use browser-cached ledgers as a history fallback. For database-backed customers, an empty Postgres result is authoritative and never falls back to file/demo fixtures. Legacy browser-cached ledgers are not rehydrated; they are removed after an authoritative request, and Refresh or PIN unlock fetches the current ledger again. The initial demo seed runs only when its migration record is absent, so redeploying does not recreate customer, account, card, or staff records that staff deleted.
+
 The API maintains a file-backed simulated ledger per user, and the customer UI also includes browser-local simulations such as Zelle and card controls. If a ledger operation cannot be saved by the API, the dashboard warns that the change is browser-local. These are prototype systems, not an authoritative or production banking ledger. File-backed auth, development credentials, browser-local simulations, and the seeded Postgres data are not suitable for real banking use.
 
 ### Monitoring case queue

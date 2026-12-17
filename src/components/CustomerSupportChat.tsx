@@ -7,6 +7,7 @@ export function CustomerSupportChat() {
   const [open, setOpen] = useState(false); const [support, setSupport] = useState<SupportContact | null>(null); const [disputes, setDisputes] = useState<CustomerDispute[]>([]); const [transactions, setTransactions] = useState<Array<{ id: string; name: string; amount: number; date: string }>>([]); const [disputeTransaction, setDisputeTransaction] = useState(""); const [disputeReason, setDisputeReason] = useState("Unauthorized transaction"); const [disputeDetails, setDisputeDetails] = useState(""); const [messages, setMessages] = useState<Message[]>([]); const [body, setBody] = useState(""); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   async function load() { const r = await fetch("/api/customer/messages", { credentials: "include" }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "Chat is unavailable."); setMessages(d.messages || []); }
   async function loadDisputeData() {
+    setTransactions([]);
     const [ledger, disputeResult] = await Promise.all([apiGetLedger(), apiCustomerDisputes().catch(() => null)]);
     if (ledger) setTransactions(ledger.transactions.slice(0, 100).map((item) => ({ id: item.id, name: item.name, amount: item.amount, date: item.date })));
     if (disputeResult) setDisputes(disputeResult.disputes);

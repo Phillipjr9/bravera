@@ -13,6 +13,7 @@ import {
   STAFF_EMAIL_COOKIE,
   createSession,
   createUser,
+  deleteUser,
   destroySession,
   findUserByLogin,
   getLedger,
@@ -28,6 +29,7 @@ import {
   verifyPassword,
   verifyPin,
   type BankUser,
+  type Ledger,
   type StaffRole,
 } from "./store.js";
 
@@ -758,6 +760,9 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
     return "updated" as const;
   });
   if (result === "scope") return res.status(403).json({ error: "One or more customers are unavailable to your account." });
+  // Remove the legacy file-store mirror after the database commit so the
+  // deleted customer cannot recover local sessions or a file-backed ledger.
+  if (result === "deleted") for (const userId of ids) deleteUser(userId);
   return res.json({ ok: true, count: ids.length, isRestricted: restricted, deleted: result === "deleted" });
 });
 
@@ -1252,36 +1257,59 @@ app.post("/api/staff/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
+function databaseDate(value: unknown) {
+  return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+}
+
+async function getDatabaseLedger(userId: string, accountId = ""): Promise<Ledger> {
+  const sql = staffSql;
+  if (!sql) throw new Error("The database is unavailable.");
+  const requestedAccountId = accountId || null;
+  const [adjustmentRows, transactionRows] = await Promise.all([
+    sql`SELECT a.id, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId}`,
+    sql`SELECT t.id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id AND a.user_id = t.user_id WHERE t.user_id = ${userId} AND (${requestedAccountId}::text IS NULL OR t.account_id = ${requestedAccountId}) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`,
+  ]);
+  const adjustments: Record<string, number> = {};
+  for (const row of adjustmentRows) adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
+  const transactions = transactionRows.map((row) => ({
+    id: String(row.id),
+    accountId: String(row.account_id),
+    name: String(row.name),
+    amount: Number(row.amount_cents) / 100,
+    date: databaseDate(row.transaction_date),
+    description: String(row.description || ""),
+    category: String(row.category || "Other"),
+    status: String(row.status || "Posted") as Ledger["transactions"][number]["status"],
+    method: String(row.method || ""),
+    reference: String(row.reference || ""),
+  }));
+  return { adjustments, transactions };
+}
+
 // Simulator only: account catalog and ledger operations do not move real money.
 app.get("/api/accounts", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
-  if (staffSql) {
+  if (user.databaseBacked && staffSql) {
     const rows = await staffSql`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS type, a.masked_number AS number, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} ORDER BY a.created_at, a.name`;
-    if (rows.length) return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
+    // An empty result is authoritative. Never replace it with the seeded demo
+    // catalog, including for the legacy demo user whose accounts were deleted.
+    return res.json({ accounts: rows.map((row) => ({ id: String(row.id), name: String(row.name), kind: String(row.kind), type: String(row.type), number: String(row.number), fullNumber: String(row.number), balance: (Number(row.balance_cents) + Number(row.adjustment_cents)) / 100, balanceLabel: String(row.kind) === "credit" ? "Current balance" : "Available", description: String(row.name), canSpend: Boolean(row.can_spend) && !Boolean(row.is_locked), isLocked: Boolean(row.is_locked) })) });
   }
-  // The in-memory demo catalog belongs only to its legacy demo customer. Never
-  // expose those seeded accounts to newly registered or otherwise unprovisioned users.
+  // The file-backed demo catalog belongs only to its legacy demo customer.
   if (user.userId !== DEFAULT_USER_ID) return res.json({ accounts: [] });
   const ledger = getLedger(user.userId);
-  res.json({ accounts: SEED_ACCOUNTS.map((account) => ({ ...account, available: availableBalance(account.id, ledger) })) });
+  return res.json({ accounts: SEED_ACCOUNTS.map((account) => ({ ...account, available: availableBalance(account.id, ledger) })) });
 });
 
 app.get("/api/ledger", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
-  if (staffSql) {
-    const accounts = await staffSql`SELECT id, dashboard_type FROM accounts WHERE user_id = ${user.userId}`;
-    if (accounts.length) {
-      const adjustmentsRows = await staffSql`SELECT a.id, a.dashboard_type, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId}`;
-      const transactionRows = await staffSql`SELECT t.id, t.account_id, a.dashboard_type, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${user.userId} ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`;
-      const adjustments: Record<string, number> = {};
-      for (const row of adjustmentsRows) {
-        adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
-      }
-      const transactions = transactionRows.map((row) => ({ id: String(row.id), accountId: String(row.account_id), name: String(row.name), amount: Number(row.amount_cents) / 100, date: new Date(String(row.transaction_date)).toISOString().slice(0, 10), description: String(row.description || ""), category: String(row.category || "Other"), status: String(row.status) as "Posted" | "Pending" | "Cancelled", method: String(row.method || ""), reference: String(row.reference || "") }));
-      return res.json({ ledger: { adjustments, transactions } });
-    }
+  if (user.databaseBacked && staffSql) {
+    // Do not fall through to getLedger when no accounts/transactions remain:
+    // that file-backed ledger is a different data source and can resurrect
+    // activity which staff already deleted from Postgres.
+    return res.json({ ledger: await getDatabaseLedger(user.userId) });
   }
   return res.json({ ledger: getLedger(user.userId) });
 });
@@ -1290,11 +1318,15 @@ app.get("/api/transactions", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;
   const accountId = String(req.query.accountId || "");
+  if (user.databaseBacked && staffSql) {
+    const ledger = await getDatabaseLedger(user.userId, accountId);
+    return res.json({ transactions: ledger.transactions });
+  }
   const ledger = getLedger(user.userId);
   const transactions = accountId
     ? ledger.transactions.filter((item) => item.accountId === accountId)
     : ledger.transactions;
-  res.json({ transactions });
+  return res.json({ transactions });
 });
 
 app.get("/api/scheduled", async (req, res) => {
@@ -1400,13 +1432,7 @@ app.post("/api/operations", async (req, res) => {
       const errorKey = String(result.error || "unknown");
       return res.status(errorKey === "account_locked" ? 403 : 400).json({ error: messages[errorKey] || "This operation could not be completed." });
     }
-    const [adjustmentRows, transactionRows] = await Promise.all([
-      staffSql`SELECT a.id, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId}`,
-      staffSql`SELECT t.id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t WHERE t.user_id = ${user.userId} ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`,
-    ]);
-    const adjustments: Record<string, number> = {}; for (const row of adjustmentRows) adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;
-    const transactions = transactionRows.map((row) => ({ id: String(row.id), accountId: String(row.account_id), name: String(row.name), amount: Number(row.amount_cents) / 100, date: new Date(String(row.transaction_date)).toISOString().slice(0, 10), description: String(row.description || ""), category: String(row.category || "Other"), status: String(row.status) as "Posted" | "Pending" | "Cancelled", method: String(row.method || ""), reference: String(row.reference || "") }));
-    return res.json({ ok: true, ledger: { adjustments, transactions }, scheduleId: result.scheduleId });
+    return res.json({ ok: true, ledger: await getDatabaseLedger(user.userId), scheduleId: result.scheduleId });
   }
   const error = validateOperation(operation);
   if (error) return res.status(400).json({ error });

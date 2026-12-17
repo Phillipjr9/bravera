@@ -281,101 +281,107 @@ try {
       )
     `;
 
-    await tx`
-      INSERT INTO users (
-        id, user_id, email, password_hash, password_salt,
-        pin_hash, pin_salt, first_name, last_name, member_since
-      ) VALUES (
-        'user-michael', 'michael.anderson', 'michael.anderson@example.com',
-        ${hashSecret("bravera2024", passwordSalt)}, ${passwordSalt},
-        ${hashSecret("1234", pinSalt)}, ${pinSalt},
-        'Michael', 'Anderson', '2019'
-      )
-      ON CONFLICT (user_id) DO NOTHING
-    `;
-
-    const accounts = [
-      ["checking", "Checking", "deposit", "checking", "1234", 117501, true],
-      ["savings", "Savings", "deposit", "savings", "5678", 463025, true],
-      ["rewards-card", "Rewards Visa", "credit", "credit-cards", "5567", 128432, false],
-      ["business", "Business Checking", "deposit", "business", "6620", 4821590, true],
-      ["business-savings", "Business Savings", "deposit", "business", "1187", 8634022, true],
-      ["business-credit", "Line of Credit", "credit", "business", "3305", 5500000, false],
-      ["high-yield", "High-Yield Savings", "deposit", "savings", "7742", 2411802, true],
-      ["vacation", "Vacation Savings", "deposit", "savings", "3310", 348075, true],
-      ["auto-loan", "Auto Loan", "loan", "loans", "2210", 1422044, false],
-      ["personal-loan", "Personal Loan", "loan", "loans", "8834", 612000, false],
-      ["heloc", "Home Equity Line", "credit", "loans", "7018", 2150000, false],
-      ["mortgage", "Home Mortgage", "loan", "mortgages", "0912", 21450832, false],
-      ["escrow", "Escrow", "escrow", "mortgages", "0913", 183207, false],
-      ["business-card", "Business Visa", "credit", "credit-cards", "8842", 231018, false],
-      ["private-checking", "Private Checking", "deposit", "private-banking", "0001", 8421544, true],
-      ["portfolio", "Core Portfolio", "wealth", "private-banking", "4402", 194288018, false],
-      ["trust", "Family Legacy Trust", "wealth", "private-banking", "7781", 39120438, false],
-    ] as const;
-
-    for (const [id, name, kind, dashboardType, maskedNumber, balanceCents, canSpend] of accounts) {
+    // Seed demo fixtures only when the initial migration is first applied.
+    // Re-running a deployment migration must never recreate records that staff
+    // deliberately deleted after the initial seed.
+    const initialMigration = await tx`SELECT name FROM migration_runs WHERE name = '001_initial_banking_schema'`;
+    if (!initialMigration.length) {
       await tx`
-        INSERT INTO accounts (
-          id, user_id, name, account_kind, dashboard_type,
-          masked_number, balance_cents, can_spend
+        INSERT INTO users (
+          id, user_id, email, password_hash, password_salt,
+          pin_hash, pin_salt, first_name, last_name, member_since
         ) VALUES (
-          ${id}, 'michael.anderson', ${name}, ${kind}, ${dashboardType},
-          ${maskedNumber}, ${balanceCents}, ${canSpend}
+          'user-michael', 'michael.anderson', 'michael.anderson@example.com',
+          ${hashSecret("bravera2024", passwordSalt)}, ${passwordSalt},
+          ${hashSecret("1234", pinSalt)}, ${pinSalt},
+          'Michael', 'Anderson', '2019'
         )
+        ON CONFLICT (user_id) DO NOTHING
+      `;
+
+      const accounts = [
+        ["checking", "Checking", "deposit", "checking", "1234", 117501, true],
+        ["savings", "Savings", "deposit", "savings", "5678", 463025, true],
+        ["rewards-card", "Rewards Visa", "credit", "credit-cards", "5567", 128432, false],
+        ["business", "Business Checking", "deposit", "business", "6620", 4821590, true],
+        ["business-savings", "Business Savings", "deposit", "business", "1187", 8634022, true],
+        ["business-credit", "Line of Credit", "credit", "business", "3305", 5500000, false],
+        ["high-yield", "High-Yield Savings", "deposit", "savings", "7742", 2411802, true],
+        ["vacation", "Vacation Savings", "deposit", "savings", "3310", 348075, true],
+        ["auto-loan", "Auto Loan", "loan", "loans", "2210", 1422044, false],
+        ["personal-loan", "Personal Loan", "loan", "loans", "8834", 612000, false],
+        ["heloc", "Home Equity Line", "credit", "loans", "7018", 2150000, false],
+        ["mortgage", "Home Mortgage", "loan", "mortgages", "0912", 21450832, false],
+        ["escrow", "Escrow", "escrow", "mortgages", "0913", 183207, false],
+        ["business-card", "Business Visa", "credit", "credit-cards", "8842", 231018, false],
+        ["private-checking", "Private Checking", "deposit", "private-banking", "0001", 8421544, true],
+        ["portfolio", "Core Portfolio", "wealth", "private-banking", "4402", 194288018, false],
+        ["trust", "Family Legacy Trust", "wealth", "private-banking", "7781", 39120438, false],
+      ] as const;
+
+      for (const [id, name, kind, dashboardType, maskedNumber, balanceCents, canSpend] of accounts) {
+        await tx`
+          INSERT INTO accounts (
+            id, user_id, name, account_kind, dashboard_type,
+            masked_number, balance_cents, can_spend
+          ) VALUES (
+            ${id}, 'michael.anderson', ${name}, ${kind}, ${dashboardType},
+            ${maskedNumber}, ${balanceCents}, ${canSpend}
+          )
+          ON CONFLICT (id) DO NOTHING
+        `;
+        await tx`
+          INSERT INTO ledger_adjustments (account_id, adjustment_cents)
+          VALUES (${id}, 0)
+          ON CONFLICT (account_id) DO NOTHING
+        `;
+      }
+
+      const cards = [
+        ["debit-checking", "checking", "Personal Debit Card", "Bravera Visa® Debit", "1234", "Visa Debit", "Michael Anderson", "09/28"],
+        ["debit-business", "business", "Business Debit Card", "Bravera Business Visa® Debit", "6620", "Visa Debit", "Dakota Ag & Home", "11/27"],
+        ["credit-rewards", "rewards-card", "Bravera Rewards Visa", "BRAVE Visa Signature®", "5567", "Visa Credit", "Michael Anderson", "04/28"],
+        ["credit-business", "business-card", "Bravera Business Visa", "BRAVE Visa Platinum® Business", "8842", "Visa Credit", "Dakota Ag & Home", "08/27"],
+        ["debit-private", "private-checking", "Private Banking Debit", "Bravera Private Visa® Debit", "0001", "Visa Debit", "Michael Anderson", "01/29"],
+      ] as const;
+
+      for (const [id, accountId, label, product, last4, network, holder, expires] of cards) {
+        await tx`
+          INSERT INTO cards (
+            id, user_id, account_id, label, product, last4, network, holder, expires
+          ) VALUES (
+            ${id}, 'michael.anderson', ${accountId}, ${label}, ${product},
+            ${last4}, ${network}, ${holder}, ${expires}
+          )
+          ON CONFLICT (id) DO NOTHING
+        `;
+        await tx`
+          INSERT INTO card_settings (card_id, settings)
+          VALUES (${id}, '{}'::jsonb)
+          ON CONFLICT (card_id) DO NOTHING
+        `;
+      }
+
+      await tx`
+        INSERT INTO staff_members (id, name, email, role, active)
+        VALUES ('staff-diana-super-admin', 'Diana Smith', 'dianasmith6525@gmail.com', 'super_admin', true)
         ON CONFLICT (id) DO NOTHING
       `;
       await tx`
-        INSERT INTO ledger_adjustments (account_id, adjustment_cents)
-        VALUES (${id}, 0)
-        ON CONFLICT (account_id) DO NOTHING
-      `;
-    }
-
-    const cards = [
-      ["debit-checking", "checking", "Personal Debit Card", "Bravera Visa® Debit", "1234", "Visa Debit", "Michael Anderson", "09/28"],
-      ["debit-business", "business", "Business Debit Card", "Bravera Business Visa® Debit", "6620", "Visa Debit", "Dakota Ag & Home", "11/27"],
-      ["credit-rewards", "rewards-card", "Bravera Rewards Visa", "BRAVE Visa Signature®", "5567", "Visa Credit", "Michael Anderson", "04/28"],
-      ["credit-business", "business-card", "Bravera Business Visa", "BRAVE Visa Platinum® Business", "8842", "Visa Credit", "Dakota Ag & Home", "08/27"],
-      ["debit-private", "private-checking", "Private Banking Debit", "Bravera Private Visa® Debit", "0001", "Visa Debit", "Michael Anderson", "01/29"],
-    ] as const;
-
-    for (const [id, accountId, label, product, last4, network, holder, expires] of cards) {
-      await tx`
-        INSERT INTO cards (
-          id, user_id, account_id, label, product, last4, network, holder, expires
-        ) VALUES (
-          ${id}, 'michael.anderson', ${accountId}, ${label}, ${product},
-          ${last4}, ${network}, ${holder}, ${expires}
-        )
+        INSERT INTO staff_members (id, name, email, role, active)
+        VALUES ('staff-justin-limited-admin', 'Administrator', 'j.ustinerc889@outlook.com', 'limited_admin', true)
         ON CONFLICT (id) DO NOTHING
       `;
+
       await tx`
-        INSERT INTO card_settings (card_id, settings)
-        VALUES (${id}, '{}'::jsonb)
-        ON CONFLICT (card_id) DO NOTHING
+        INSERT INTO migration_runs (name)
+        VALUES ('001_initial_banking_schema')
+        ON CONFLICT (name) DO NOTHING
       `;
     }
-
-    await tx`
-      INSERT INTO staff_members (id, name, email, role, active)
-      VALUES ('staff-diana-super-admin', 'Diana Smith', 'dianasmith6525@gmail.com', 'super_admin', true)
-      ON CONFLICT (id) DO NOTHING
-    `;
-    await tx`
-      INSERT INTO staff_members (id, name, email, role, active)
-      VALUES ('staff-justin-limited-admin', 'Administrator', 'j.ustinerc889@outlook.com', 'limited_admin', true)
-      ON CONFLICT (id) DO NOTHING
-    `;
-
-    await tx`
-      INSERT INTO migration_runs (name)
-      VALUES ('001_initial_banking_schema')
-      ON CONFLICT (name) DO NOTHING
-    `;
   });
 
-  console.log("Neon banking schema created and seeded.");
+  console.log("Neon banking schema is ready.");
 } finally {
   await sql.end({ timeout: 5 });
 }

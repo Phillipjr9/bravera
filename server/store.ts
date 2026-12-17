@@ -224,6 +224,16 @@ export function createUser(input: {
   return { user };
 }
 
+export function deleteUser(userId: string) {
+  const user = cache.users.find((item) => item.userId === userId);
+  if (!user) return false;
+  cache.users = cache.users.filter((item) => item.userId !== userId);
+  cache.sessions = cache.sessions.filter((session) => session.userId !== userId);
+  delete cache.ledgers[userId];
+  persist();
+  return true;
+}
+
 export function createSession(userId: string) {
   const token = randomBytes(32).toString("hex");
   const record: SessionRecord = {
