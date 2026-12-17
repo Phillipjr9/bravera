@@ -199,7 +199,7 @@ export async function apiStaffCorrectTransaction(id: string, input: { name: stri
   return request<{ ok: true }>(`/api/staff/transactions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(input) });
 }
 export async function apiStaffRemoveTransaction(id: string) {
-  return request<{ ok: true }>(`/api/staff/transactions/${encodeURIComponent(id)}`, { method: "DELETE" });
+  return request<{ ok: true; balanceCents: number }>(`/api/staff/transactions/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ confirm: true }) });
 }
 
 export type StaffAuditEntry = { id: string; actor: string; role: string; action: string; target: string | null; detail: string | null; occurred_at: string };
@@ -242,7 +242,7 @@ export async function apiStaffAccountStatement(userId: string, accountId: string
   return request<StaffAccountStatement>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}/statement?${params.toString()}`);
 }
 export async function apiCreateCustomerAccount(userId: string, name: string, productType: string) { return request<StaffAccount>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`, { method: "POST", body: JSON.stringify({ name, productType }) }); }
-export async function apiFundCustomer(userId: string, amount: number, accountId?: string) { return request<{ ok: true; accountId: string; transactionId: string }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, ...(accountId ? { accountId } : {}) }) }); }
+export async function apiFundCustomer(userId: string, amount: number, accountId: string, idempotencyKey: string) { return request<{ ok: true; accountId: string; transactionId: string; alreadyApplied?: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, accountId, idempotencyKey }) }); }
 export async function apiAddCustomerTransaction(userId: string, input: { amount: number; direction: "credit" | "debit"; name: string; description?: string; date?: string; accountId?: string }) { return request<{ ok: true; id: string }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`, { method: "POST", body: JSON.stringify(input) }); }
 export type HistoryCadence = "daily" | "weekly" | "monthly" | "yearly";
 export type CustomerHistoryGenerationInput = { startDate: string; endDate: string; cadence: HistoryCadence; perPeriod: number; accountId: string; randomize: boolean };
@@ -252,6 +252,8 @@ export async function apiGenerateCustomerHistory(userId: string, input: Customer
 }
 export type StaffTransaction = { id: string; name: string; amountCents: string | number; date: string; description: string | null; category: string | null; status: string; method: string | null; accountName: string };
 export async function apiStaffTransactions(userId: string) { return request<{ transactions: StaffTransaction[] }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`); }
+export async function apiStaffCorrectCustomerTransaction(userId: string, transactionId: string, input: { name: string; amountCents: number; date: string; description: string }) { return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions/${encodeURIComponent(transactionId)}`, { method: "PATCH", body: JSON.stringify(input) }); }
+export async function apiStaffRemoveCustomerTransaction(userId: string, transactionId: string) { return request<{ ok: true }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions/${encodeURIComponent(transactionId)}`, { method: "DELETE", body: JSON.stringify({ confirm: true }) }); }
 export type StaffChatMessage = { id: string; staffId: string | null; staffName: string; sender: "staff" | "customer"; body: string; createdAt: string };
 export async function apiStaffMessages(userId: string) { return request<{ messages: StaffChatMessage[] }>(`/api/staff/users/${encodeURIComponent(userId)}/messages`); }
 export async function apiSendStaffMessage(userId: string, body: string) { return request<{ id: string }>(`/api/staff/users/${encodeURIComponent(userId)}/messages`, { method: "POST", body: JSON.stringify({ body }) }); }

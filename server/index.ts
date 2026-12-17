@@ -14,6 +14,17 @@ import {
   type HistoryCadence,
   type HistoryAccount,
 } from "./transactionHistoryGenerator.js";
+import {
+  isValidStaffFundingIdempotencyKey,
+  matchesStaffFundingIdentity,
+  staffFundingTransactionId,
+} from "./staffFundingIdempotency.js";
+import {
+  correctionBalanceDelta,
+  removalBalanceReversal,
+  transactionCorrectionAuditDetail,
+  wouldOverdrawDeposit,
+} from "./staffTransactionBalance.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
   SESSION_COOKIE,
@@ -556,7 +567,7 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
   const id = String(req.params.id || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
-  const amountCents = Number(req.body?.amountCents);
+  const amountCents = typeof req.body?.amountCents === "number" ? req.body.amountCents : Number.NaN;
   const date = String(req.body?.date || "");
   const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
   const today = new Date().toISOString().slice(0, 10);
@@ -564,38 +575,70 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
     return res.status(400).json({ error: "Provide a valid name, signed amount, description, and non-future date." });
   const result = await staffSql!.begin(async (tx) => {
     const rows = staff.role === "super_admin"
-      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description FROM transactions t WHERE t.id = ${id} FOR UPDATE`
-      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t`;
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t WHERE t.id = ${id} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
     const previous = rows[0];
-    const delta = amountCents - Number(previous.amount_cents);
-    await tx`UPDATE transactions SET name = ${name}, amount_cents = ${amountCents}, transaction_date = ${date}, description = ${description} WHERE id = ${id}`;
+    const accounts = await tx`SELECT a.account_kind, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${String(previous.account_id)} AND a.user_id = ${String(previous.user_id)} FOR UPDATE OF a`;
+    if (!accounts.length) return { error: "account_not_found" as const };
+    const account = accounts[0];
+    const delta = correctionBalanceDelta(String(previous.status), Number(previous.amount_cents), amountCents);
+    const currentBalance = Number(account.balance_cents) + Number(account.adjustment_cents);
+    if (wouldOverdrawDeposit(String(staff.role), String(account.account_kind), currentBalance, delta)) {
+      return { error: "insufficient_funds" as const };
+    }
+    await tx`UPDATE transactions SET name = ${name}, amount_cents = ${amountCents}, transaction_date = ${date}, description = ${description} WHERE id = ${id} AND user_id = ${String(previous.user_id)}`;
     if (delta !== 0) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(previous.account_id)}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Ledger transaction corrected', ${String(previous.user_id)}, ${JSON.stringify({ transactionId: id, oldAmountCents: Number(previous.amount_cents), newAmountCents: amountCents, before: String(previous.name), after: name })})`;
-    return true;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Ledger transaction corrected', ${String(previous.user_id)}, ${JSON.stringify(transactionCorrectionAuditDetail(
+      id,
+      String(previous.account_id),
+      String(previous.status),
+      { name: String(previous.name), amountCents: Number(previous.amount_cents), date: String(previous.transaction_date).slice(0, 10), description: String(previous.description || "") },
+      { name, amountCents, date, description },
+      delta,
+    ))})`;
+    return { balanceCents: currentBalance + delta };
   });
   if (!result) return res.status(404).json({ error: "Transaction not found." });
-  return res.json({ ok: true });
+  if ("error" in result) {
+    if (result.error === "account_not_found") return res.status(404).json({ error: "Account not found for this transaction." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "This correction would make the deposit account balance negative." });
+  }
+  return res.json({ ok: true, ...result });
 });
 
 app.delete("/api/staff/transactions/:id", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const id = String(req.params.id || "").trim();
+  if (!id) return res.status(400).json({ error: "Choose a transaction to remove." });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm transaction removal." });
   const result = await staffSql!.begin(async (tx) => {
     const rows = staff.role === "super_admin"
-      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents FROM transactions t WHERE t.id = ${id} FOR UPDATE`
-      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t`;
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t WHERE t.id = ${id} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
-    const item = rows[0];
-    const reversal = -Number(item.amount_cents);
-    await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(item.account_id)}, ${reversal}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${reversal}, updated_at = now()`;
-    await tx`DELETE FROM transactions WHERE id = ${id}`;
-    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Ledger transaction removed', ${String(item.user_id)}, ${JSON.stringify({ transactionId: id, name: String(item.name), reversedAmountCents: Number(item.amount_cents) })})`;
-    return true;
+    const transaction = rows[0];
+    const accounts = await tx`SELECT a.account_kind, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${String(transaction.account_id)} AND a.user_id = ${String(transaction.user_id)} FOR UPDATE OF a`;
+    if (!accounts.length) return { error: "account_not_found" as const };
+    const account = accounts[0];
+    const amountCents = Number(transaction.amount_cents);
+    const reversalCents = removalBalanceReversal(String(transaction.status), amountCents);
+    const currentBalance = Number(account.balance_cents) + Number(account.adjustment_cents);
+    if (wouldOverdrawDeposit(String(staff.role), String(account.account_kind), currentBalance, reversalCents)) {
+      return { error: "insufficient_funds" as const };
+    }
+    if (reversalCents !== 0) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(transaction.account_id)}, ${reversalCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${reversalCents}, updated_at = now()`;
+    await tx`DELETE FROM transactions WHERE id = ${id} AND user_id = ${String(transaction.user_id)}`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Ledger transaction removed', ${String(transaction.user_id)}, ${JSON.stringify({ transactionId: id, accountId: String(transaction.account_id), name: String(transaction.name), amountCents, status: String(transaction.status), date: String(transaction.transaction_date).slice(0, 10), reversedAmountCents: reversalCents })})`;
+    return { balanceCents: currentBalance + reversalCents };
   });
   if (!result) return res.status(404).json({ error: "Transaction not found." });
-  return res.json({ ok: true });
+  if ("error" in result) {
+    if (result.error === "account_not_found") return res.status(404).json({ error: "Account not found for this transaction." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "Removing this credit would make the deposit account balance negative." });
+  }
+  return res.json({ ok: true, ...result });
 });
 
 app.get("/api/staff/audit", async (req, res) => {
@@ -1100,6 +1143,94 @@ app.get("/api/staff/users/:userId/transactions", async (req, res) => {
   return res.json({ transactions: rows });
 });
 
+async function correctCustomerHistoryTransaction(req: Request, res: Response) {
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
+  const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  const id = String(req.params.transactionId || req.body?.transactionId || "").trim();
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
+  const amountCents = typeof req.body?.amountCents === "number" ? req.body.amountCents : Number.NaN;
+  const date = String(req.body?.date || "");
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00.000Z`) : null;
+  const today = new Date().toISOString().slice(0, 10);
+  if (!id || !name || name.length > 120 || description.length > 500 || !Number.isSafeInteger(amountCents) || Math.abs(amountCents) > 100000000 || !parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || date > today) {
+    return res.status(400).json({ error: "Provide a valid description, signed amount, and non-future date." });
+  }
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = staff.role === "super_admin"
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t WHERE t.id = ${id} AND t.user_id = ${userId} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND t.user_id = ${userId} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
+    if (!rows.length) return null;
+    const previous = rows[0];
+    const accounts = await tx`SELECT a.account_kind, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${String(previous.account_id)} AND a.user_id = ${userId} FOR UPDATE OF a`;
+    if (!accounts.length) return { error: "account_not_found" as const };
+    const account = accounts[0];
+    const delta = correctionBalanceDelta(String(previous.status), Number(previous.amount_cents), amountCents);
+    const currentBalance = Number(account.balance_cents) + Number(account.adjustment_cents);
+    if (wouldOverdrawDeposit(String(staff.role), String(account.account_kind), currentBalance, delta)) {
+      return { error: "insufficient_funds" as const };
+    }
+    await tx`UPDATE transactions SET name = ${name}, amount_cents = ${amountCents}, transaction_date = ${date}, description = ${description} WHERE id = ${id} AND user_id = ${userId}`;
+    if (delta !== 0) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(previous.account_id)}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer history transaction corrected', ${userId}, ${JSON.stringify(transactionCorrectionAuditDetail(
+      id,
+      String(previous.account_id),
+      String(previous.status),
+      { name: String(previous.name), amountCents: Number(previous.amount_cents), date: String(previous.transaction_date).slice(0, 10), description: String(previous.description || "") },
+      { name, amountCents, date, description },
+      delta,
+    ))})`;
+    return { balanceCents: currentBalance + delta };
+  });
+  if (!result) return res.status(404).json({ error: "Transaction not found." });
+  if ("error" in result) {
+    if (result.error === "account_not_found") return res.status(404).json({ error: "Account not found for this transaction." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "This correction would make the deposit account balance negative." });
+  }
+  return res.json({ ok: true, ...result });
+}
+
+app.patch("/api/staff/users/:userId/transactions", correctCustomerHistoryTransaction);
+app.patch("/api/staff/users/:userId/transactions/:transactionId", correctCustomerHistoryTransaction);
+
+app.delete("/api/staff/users/:userId/transactions/:transactionId", async (req, res) => {
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
+  const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  const id = String(req.params.transactionId || "").trim();
+  if (!id) return res.status(400).json({ error: "Choose a transaction to remove." });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm transaction removal." });
+  const result = await staffSql!.begin(async (tx) => {
+    const rows = staff.role === "super_admin"
+      ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t WHERE t.id = ${id} AND t.user_id = ${userId} FOR UPDATE`
+      : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND t.user_id = ${userId} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
+    if (!rows.length) return null;
+    const transaction = rows[0];
+    const accounts = await tx`SELECT a.account_kind, a.balance_cents, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ${String(transaction.account_id)} AND a.user_id = ${userId} FOR UPDATE OF a`;
+    if (!accounts.length) return { error: "account_not_found" as const };
+    const account = accounts[0];
+    const amountCents = Number(transaction.amount_cents);
+    const reversalCents = removalBalanceReversal(String(transaction.status), amountCents);
+    const currentBalance = Number(account.balance_cents) + Number(account.adjustment_cents);
+    if (wouldOverdrawDeposit(String(staff.role), String(account.account_kind), currentBalance, reversalCents)) {
+      return { error: "insufficient_funds" as const };
+    }
+    if (reversalCents !== 0) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${String(transaction.account_id)}, ${reversalCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${reversalCents}, updated_at = now()`;
+    await tx`DELETE FROM transactions WHERE id = ${id} AND user_id = ${userId}`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer history transaction removed', ${userId}, ${JSON.stringify({ transactionId: id, accountId: String(transaction.account_id), name: String(transaction.name), amountCents, status: String(transaction.status), date: String(transaction.transaction_date).slice(0, 10), reversedAmountCents: reversalCents })})`;
+    return { balanceCents: currentBalance + reversalCents };
+  });
+  if (!result) return res.status(404).json({ error: "Transaction not found." });
+  if ("error" in result) {
+    if (result.error === "account_not_found") return res.status(404).json({ error: "Account not found for this transaction." });
+    if (result.error === "insufficient_funds") return res.status(400).json({ error: "Removing this credit would make the deposit account balance negative." });
+  }
+  return res.json({ ok: true, ...result });
+});
+
 app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
@@ -1108,7 +1239,11 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const amount = Number(req.body?.amount);
   const cents = Math.round(amount * 100);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || cents < 1) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
+  const idempotencyKey = typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : "";
+  if (!isValidStaffFundingIdempotencyKey(idempotencyKey)) return res.status(400).json({ error: "Refresh the form and submit a valid funding request." });
   const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
+  // Each earlier POST created a fresh row and incremented the ledger again; a deterministic primary key makes retries of this request a no-op.
+  const transactionId = staffFundingTransactionId(String(staff.id), userId, idempotencyKey);
   const result = await staffSql!.begin(async (tx) => {
     const accounts = requestedAccountId
       ? await tx`SELECT id, account_kind, dashboard_type FROM accounts WHERE id = ${requestedAccountId} AND user_id = ${userId} FOR UPDATE`
@@ -1118,14 +1253,31 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
     const accountId = String(account.id);
     const accountKind = String(account.account_kind);
     const dashboardType = String(account.dashboard_type);
+    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'Account credit', ${cents}, CURRENT_DATE, 'Account credit posted to the account', 'Account credit', 'Posted', 'Account credit', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
+    if (!inserted.length) {
+      const existing = await tx`SELECT user_id, account_id, amount_cents, metadata->>'staffId' AS staff_id FROM transactions WHERE id = ${transactionId}`;
+      if (!existing.length || !matchesStaffFundingIdentity({
+        staffId: String(existing[0].staff_id || ""),
+        userId: String(existing[0].user_id),
+        accountId: String(existing[0].account_id),
+        amountCents: Number(existing[0].amount_cents),
+      }, {
+        staffId: String(staff.id),
+        userId,
+        accountId,
+        amountCents: cents,
+      })) {
+        return { error: "idempotency_conflict" as const };
+      }
+      return { accountId, transactionId, alreadyApplied: true };
+    }
     await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${cents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${cents}, updated_at = now()`;
-    const transactionId = `txn-${randomUUID()}`;
-    await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'STAFF FUNDING', ${cents}, CURRENT_DATE, 'Positive balance credit posted by authorized staff', 'Staff Funding', 'Posted', 'Staff Funding', ${randomUUID()}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents })}::jsonb)`;
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer funded', ${userId}, ${JSON.stringify({ accountId, accountKind, dashboardType, amountCents: cents, transactionId })})`;
-    return { accountId, transactionId };
+    return { accountId, transactionId, alreadyApplied: false };
   });
   if (!result) return res.status(404).json({ error: "Customer has no account." });
-  return res.status(201).json({ ok: true, ...result });
+  if ("error" in result) return res.status(409).json({ error: "This funding request key was already used for a different customer, account, or amount. Start a new request." });
+  return res.status(result.alreadyApplied ? 200 : 201).json({ ok: true, ...result });
 });
 
 app.post("/api/staff/users/:userId/transactions", async (req, res) => {

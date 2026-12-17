@@ -10,6 +10,7 @@ import {
   normalizeCustomerTransactionText,
   toCustomerFacingTransaction,
 } from "../src/utils/customerTransactionDisplay.js";
+import { staffTransactionDisplay } from "../src/utils/staffTransactionDisplay.js";
 
 const account: Account = {
   id: "checking-test",
@@ -142,4 +143,24 @@ test("old dispute names and ordinary transactions are handled safely", () => {
 
   const ordinary = transaction();
   assert.deepEqual(toCustomerFacingTransaction(ordinary), ordinary);
+});
+
+test("staff history displays and exports neutralize internal funding labels", () => {
+  const displayed = staffTransactionDisplay({
+    name: "STAFF FUNDING",
+    description: "Positive balance credit posted by authorized staff",
+    category: "Staff Funding",
+    method: "Staff Funding",
+  });
+  assert.deepEqual(displayed, {
+    name: "Account credit",
+    description: "Account credit",
+    category: "Account credit",
+    method: "Account credit",
+    isStaffFunding: true,
+  });
+  assert.deepEqual(
+    staffTransactionDisplay({ name: "Salary", description: "Monthly pay", category: "Income", method: "ACH" }),
+    { name: "Salary", description: "Monthly pay", category: "Income", method: "ACH", isStaffFunding: false },
+  );
 });

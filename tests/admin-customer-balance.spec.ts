@@ -3,6 +3,8 @@ import { test, expect, type Page } from "@playwright/test";
 type AdjustmentRequest =
   | { kind: "funding"; body: Record<string, unknown> }
   | { kind: "transaction"; body: Record<string, unknown> }
+  | { kind: "transaction-edit"; body: Record<string, unknown> }
+  | { kind: "transaction-remove"; transactionId: string; confirmed: boolean }
   | { kind: "generation"; body: Record<string, unknown> }
   | { kind: "target"; body: Record<string, unknown> }
   | { kind: "account-delete"; accountId: string };
@@ -44,11 +46,26 @@ async function openCustomerBalanceTools(
   page: Page,
   role: "super_admin" | "limited_admin",
   catalog: MockAccount[] = [fundingAccounts[0]],
+  options: { failFirstFundingResponseAfterCommit?: boolean; seedImportedTransaction?: boolean } = {},
 ) {
   const requests: AdjustmentRequest[] = [];
   const balances = new Map(catalog.map((account) => [account.id, account.balanceCents]));
   const names = new Map(catalog.map((account) => [account.id, account.name]));
-  const activity: Array<Record<string, unknown>> = [];
+  const importedAccountId = catalog[0]?.id || "account-checking";
+  const activity: Array<Record<string, unknown>> = options.seedImportedTransaction ? [{
+    id: "imported-transaction-1",
+    accountId: importedAccountId,
+    name: "Imported payroll credit",
+    amountCents: -2500,
+    date: "2026-11-30",
+    description: "Imported from uploaded bank statement",
+    category: "Imported",
+    status: "Posted",
+    method: "CSV Upload",
+    accountName: names.get(importedAccountId) || "",
+  }] : [];
+  const processedFundingKeys = new Map<string, { accountId: string; amountCents: number; transactionId: string }>();
+  let failFirstFundingResponseAfterCommit = Boolean(options.failFirstFundingResponseAfterCommit);
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -81,6 +98,31 @@ async function openCustomerBalanceTools(
     if (pathname === "/api/staff/users/customer.one/transactions" && method === "GET") {
       return json({ transactions: activity });
     }
+    if (pathname.startsWith("/api/staff/users/customer.one/transactions/") && method === "PATCH") {
+      const transactionId = pathname.split("/").at(-1) || "";
+      const body = request.postDataJSON() as Record<string, unknown>;
+      requests.push({ kind: "transaction-edit", body: { ...body, transactionId } });
+      const item = activity.find((transaction) => transaction.id === transactionId);
+      if (!item) return json({ error: "Transaction not found." }, 404);
+      const accountId = String(item.accountId || "account-checking");
+      const previousAmount = Number(item.amountCents);
+      const amountCents = Number(body.amountCents);
+      balances.set(accountId, (balances.get(accountId) || 0) + amountCents - previousAmount);
+      Object.assign(item, { name: body.name, amountCents, date: body.date, description: body.description });
+      return json({ ok: true });
+    }
+    if (pathname.startsWith("/api/staff/users/customer.one/transactions/") && method === "DELETE") {
+      const transactionId = pathname.split("/").at(-1) || "";
+      const body = request.postDataJSON() as Record<string, unknown>;
+      requests.push({ kind: "transaction-remove", transactionId, confirmed: body.confirm === true });
+      if (body.confirm !== true) return json({ error: "Confirm transaction removal." }, 400);
+      const index = activity.findIndex((transaction) => transaction.id === transactionId);
+      if (index < 0) return json({ error: "Transaction not found." }, 404);
+      const [item] = activity.splice(index, 1);
+      const accountId = String(item.accountId || "account-checking");
+      balances.set(accountId, (balances.get(accountId) || 0) - Number(item.amountCents));
+      return json({ ok: true });
+    }
     if (pathname === "/api/staff/users/customer.one/messages") return json({ messages: [] });
     if (pathname === "/api/staff/users/customer.one/fund" && method === "POST") {
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -88,9 +130,20 @@ async function openCustomerBalanceTools(
       const accountId = String(body.accountId || catalog.find((account) => account.dashboardType === "checking" && account.kind === "deposit")?.id || "");
       if (!balances.has(accountId)) return json({ error: "Customer has no account." }, 404);
       const amountCents = Math.round(Number(body.amount) * 100);
+      const idempotencyKey = String(body.idempotencyKey || "");
+      const processed = processedFundingKeys.get(idempotencyKey);
+      if (processed) {
+        if (processed.accountId !== accountId || processed.amountCents !== amountCents) return json({ error: "Funding request key conflict." }, 409);
+        return json({ ok: true, accountId, transactionId: processed.transactionId, alreadyApplied: true }, 200);
+      }
       balances.set(accountId, (balances.get(accountId) || 0) + amountCents);
-      const transactionId = `funding-${requests.length}`;
-      activity.unshift({ id: transactionId, name: "STAFF FUNDING", amountCents, date: new Date().toISOString().slice(0, 10), description: "Positive balance credit posted by authorized staff", category: "Staff Funding", status: "Posted", method: "Staff Funding", accountName: names.get(accountId) || "" });
+      const transactionId = `funding-${idempotencyKey}`;
+      activity.unshift({ id: transactionId, accountId, name: "STAFF FUNDING", amountCents, date: new Date().toISOString().slice(0, 10), description: "Positive balance credit posted by authorized staff", category: "Staff Funding", status: "Posted", method: "Staff Funding", accountName: names.get(accountId) || "" });
+      processedFundingKeys.set(idempotencyKey, { accountId, amountCents, transactionId });
+      if (failFirstFundingResponseAfterCommit) {
+        failFirstFundingResponseAfterCommit = false;
+        return json({ error: "Funding response interrupted after commit." }, 503);
+      }
       return json({ ok: true, accountId, transactionId }, 201);
     }
     if (pathname === "/api/staff/users/customer.one/transactions" && method === "POST") {
@@ -100,7 +153,7 @@ async function openCustomerBalanceTools(
       const amountCents = Math.round(Number(body.amount) * 100) * (body.direction === "debit" ? -1 : 1);
       balances.set(accountId, (balances.get(accountId) || 0) + amountCents);
       const transactionId = `transaction-${requests.length}`;
-      activity.unshift({ id: transactionId, name: body.name, amountCents, date: body.date, description: body.description, category: "Staff adjustment", status: "Posted", method: "Staff Entry", accountName: names.get(accountId) || "" });
+      activity.unshift({ id: transactionId, accountId, name: body.name, amountCents, date: body.date, description: body.description, category: "Staff adjustment", status: "Posted", method: "Staff Entry", accountName: names.get(accountId) || "" });
       return json({ ok: true, id: transactionId }, 201);
     }
     if (pathname === "/api/staff/users/customer.one/generate-transactions" && method === "POST") {
@@ -156,11 +209,35 @@ test.describe("staff customer funding", () => {
       await page.getByLabel("Add funds ($)").fill("10.25");
       await page.getByRole("button", { name: "Fund account" }).click();
       await expect.poll(() => requests.length).toBe(index + 1);
-      expect(requests[index]).toEqual({ kind: "funding", body: { amount: 10.25, accountId: account.id } });
+      expect(requests[index]).toEqual({ kind: "funding", body: { amount: 10.25, accountId: account.id, idempotencyKey: expect.any(String) } });
       await expect(page.locator(".ac-account-row").filter({ hasText: account.name }).locator("small")).toContainText(`$${((account.balanceCents + 1025) / 100).toFixed(2)}`);
-      const fundingRow = page.getByRole("row").filter({ hasText: "STAFF FUNDING" }).first();
+      const fundingRow = page.getByRole("row").filter({ hasText: "Account credit" }).first();
+      await expect(fundingRow).not.toContainText("STAFF FUNDING");
       await expect(fundingRow.getByRole("cell").nth(3)).toHaveText("+$10.25");
     }
+  });
+
+  test("retrying an ambiguous funding response reuses its key and posts only once", async ({ page }) => {
+    const account = fundingAccounts[0];
+    const requests = await openCustomerBalanceTools(page, "limited_admin", [account], { failFirstFundingResponseAfterCommit: true });
+    await page.getByLabel("Add funds ($)").fill("10.25");
+
+    await page.getByRole("button", { name: "Fund account" }).click();
+    await expect(page.getByRole("alert")).toContainText("duplicate submissions are protected");
+    expect(requests).toHaveLength(1);
+    const firstKey = (requests[0] as Extract<AdjustmentRequest, { kind: "funding" }>).body.idempotencyKey;
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Welcome back, Test" })).toBeVisible();
+    await page.getByRole("button", { name: "Customers", exact: true }).click();
+    await page.getByRole("combobox", { name: "Customer", exact: true }).last().selectOption(customer.userId);
+    await page.getByLabel("Add funds ($)").fill("10.25");
+    await page.getByRole("button", { name: "Fund account" }).click();
+    await expect.poll(() => requests.length).toBe(2);
+    const secondKey = (requests[1] as Extract<AdjustmentRequest, { kind: "funding" }>).body.idempotencyKey;
+    expect(secondKey).toBe(firstKey);
+    await expect(page.locator(".ac-account-row").filter({ hasText: account.name }).locator("small")).toContainText("$1260.25");
+    await expect(page.getByRole("row").filter({ hasText: "Account credit" })).toHaveCount(1);
   });
 
   test("Limited Admins can fund a customer whose only account is non-deposit", async ({ page }) => {
@@ -172,7 +249,7 @@ test.describe("staff customer funding", () => {
     await page.getByLabel("Add funds ($)").fill("1.00");
     await page.getByRole("button", { name: "Fund account" }).click();
     await expect.poll(() => requests.length).toBe(1);
-    expect(requests[0]).toEqual({ kind: "funding", body: { amount: 1, accountId: account.id } });
+    expect(requests[0]).toEqual({ kind: "funding", body: { amount: 1, accountId: account.id, idempotencyKey: expect.any(String) } });
     await expect(page.locator(".ac-account-row").filter({ hasText: account.name }).locator("small")).toContainText("$251.00");
   });
 
@@ -341,6 +418,95 @@ test.describe("staff quick balance adjustments", () => {
       },
     });
     await expect(page.locator(".ac-account-row small")).toContainText("$1325.25");
+  });
+
+  test("Admin can edit a customer history entry and reconcile its balance", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin");
+    const historyDate = new Date();
+    historyDate.setUTCDate(historyDate.getUTCDate() - 1);
+    const savedDate = historyDate.toISOString().slice(0, 10);
+
+    await page.getByLabel("Amount ($)").fill("25.00");
+    await page.getByLabel("Description").fill("Original history item");
+    await page.getByLabel("Details").fill("Before correction");
+    await page.getByLabel("Date", { exact: true }).fill(savedDate);
+    await page.getByRole("button", { name: "Add history transaction" }).click();
+    await expect(page.getByRole("row").filter({ hasText: "Original history item" })).toBeVisible();
+
+    const activityRow = page.getByRole("row").filter({ hasText: "Original history item" });
+    await activityRow.getByRole("button", { name: "Edit Original history item" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit history transaction" });
+    await dialog.getByLabel("Description").fill("Corrected history item");
+    await dialog.getByLabel("Signed amount ($)").fill("30.50");
+    await dialog.getByLabel("Additional details").fill("Corrected details");
+    await dialog.getByRole("button", { name: "Save correction" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("row").filter({ hasText: "Corrected history item" })).toBeVisible();
+    await expect(page.locator(".ac-account-row").filter({ hasText: "Everyday Checking" }).locator("small")).toContainText("$1280.50");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual({
+      kind: "transaction-edit",
+      body: {
+        transactionId: "transaction-1",
+        name: "Corrected history item",
+        amountCents: 3050,
+        date: savedDate,
+        description: "Corrected details",
+      },
+    });
+  });
+
+  test("Admin can edit a previously uploaded customer transaction and reconcile its balance", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin", [fundingAccounts[0]], { seedImportedTransaction: true });
+    await expect(page.getByRole("columnheader", { name: "ACTIONS" })).toBeVisible();
+    const importedRow = page.getByRole("row").filter({ hasText: "Imported payroll credit" });
+    await expect(importedRow).toBeVisible();
+    await importedRow.getByRole("button", { name: "Edit Imported payroll credit" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "Edit history transaction" });
+    await dialog.getByLabel("Description").fill("Corrected imported payroll entry");
+    await dialog.getByLabel("Signed amount ($)").fill("-35.00");
+    await dialog.getByLabel("Additional details").fill("Updated bank statement details");
+    await dialog.getByRole("button", { name: "Save correction" }).click();
+
+    const correctedRow = page.getByRole("row").filter({ hasText: "Corrected imported payroll entry" });
+    await expect(dialog).toHaveCount(0);
+    await expect(correctedRow).toBeVisible();
+    await expect(correctedRow).toContainText("−$35.00");
+    await expect(page.locator(".ac-account-row").filter({ hasText: "Everyday Checking" }).locator("small")).toContainText("$1240.00");
+    expect(requests).toEqual([{
+      kind: "transaction-edit",
+      body: {
+        transactionId: "imported-transaction-1",
+        name: "Corrected imported payroll entry",
+        amountCents: -3500,
+        date: "2026-11-30",
+        description: "Updated bank statement details",
+      },
+    }]);
+  });
+
+  test("Admin can remove a customer history entry and reverse its posted amount", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin");
+    const historyDate = new Date();
+    historyDate.setUTCDate(historyDate.getUTCDate() - 1);
+    const savedDate = historyDate.toISOString().slice(0, 10);
+
+    await page.getByLabel("Amount ($)").fill("25.00");
+    await page.getByLabel("Description").fill("History item to remove");
+    await page.getByLabel("Date", { exact: true }).fill(savedDate);
+    await page.getByRole("button", { name: "Add history transaction" }).click();
+    const activityRow = page.getByRole("row").filter({ hasText: "History item to remove" });
+    await expect(activityRow).toBeVisible();
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await activityRow.getByRole("button", { name: "Remove History item to remove" }).click();
+    await expect(page.getByRole("status")).toContainText("History entry removed and its posted amount reversed.");
+    await expect(activityRow).toHaveCount(0);
+    await expect(page.locator(".ac-account-row").filter({ hasText: "Everyday Checking" }).locator("small")).toContainText("$1250.00");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual({ kind: "transaction-remove", transactionId: "transaction-1", confirmed: true });
   });
 
   test("Admin can edit and delete an account for an assigned customer", async ({ page }) => {
