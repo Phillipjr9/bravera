@@ -10,6 +10,7 @@ import {
   normalizeCustomerTransactionText,
   toCustomerFacingTransaction,
 } from "../src/utils/customerTransactionDisplay.js";
+import { apiGetLedger } from "../src/utils/api.js";
 import { staffTransactionDisplay } from "../src/utils/staffTransactionDisplay.js";
 
 const account: Account = {
@@ -82,7 +83,7 @@ test("manual history uses neutral customer labels and hides staff-only methods",
   expectNoInternalLabels([displayed.name, displayed.description, displayed.category, displayed.method, displayed.reference]);
 });
 
-test("simulated markers disappear from history and customer statement exports", () => {
+test("simulated marker text is normalized in customer transaction display copies", () => {
   const displayed = toCustomerFacingTransaction(transaction({
     name: "Direct deposit · Northstar Payroll · simulated",
     description: "Simulated activity · Payroll credit",
@@ -96,25 +97,54 @@ test("simulated markers disappear from history and customer statement exports", 
   assert.equal(displayed.category, "Income");
   assert.equal(displayed.method, undefined);
 
-  const statement = buildStatementLines(account.id, "2026-12", [displayed], 100);
-  const exportedStatement = statementText({
-    account,
-    period: "2026-12",
-    holder: "Customer",
-    openingBalance: 100,
-    closingBalance: statement.closingBalance,
-    lines: statement.lines,
-  });
-  assert.match(exportedStatement, /Northstar Pay/);
   expectNoInternalLabels([
     displayed.name,
     displayed.description,
     displayed.category,
     displayed.method,
     displayed.reference,
-    ...statement.lines.map((line) => line.description),
-    exportedStatement,
   ]);
+});
+
+test("customer history and statements omit simulated rows from the customer ledger", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    ledger: {
+      adjustments: { [account.id]: 0 },
+      transactions: [
+        transaction({ id: "customer-visible", accountId: account.id }),
+        transaction({
+          id: "simulated-test",
+          accountId: account.id,
+          name: "Direct deposit · Northstar Payroll · simulated",
+          amount: 1500,
+          description: "Simulated activity · Payroll credit",
+          category: "Income",
+          method: "Simulated Activity",
+          reference: "sim-event-1",
+        }),
+      ],
+    },
+  }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+
+  try {
+    const ledger = await apiGetLedger();
+    assert.ok(ledger);
+    assert.deepEqual(ledger.transactions.map((entry) => entry.id), ["customer-visible"]);
+
+    const statement = buildStatementLines(account.id, "2026-12", ledger.transactions, 100);
+    const exportedStatement = statementText({
+      account,
+      period: "2026-12",
+      holder: "Customer",
+      openingBalance: 100,
+      closingBalance: statement.closingBalance,
+      lines: statement.lines,
+    });
+    assert.doesNotMatch(exportedStatement, /Northstar Payroll|simulated/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("legacy generated details no longer repeat the activity named in the title", () => {

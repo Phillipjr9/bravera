@@ -1,4 +1,4 @@
-import { normalizeCustomerTransactionText, toCustomerFacingTransaction } from "./customerTransactionDisplay.js";
+import { isSimulatedHistoryTransaction, normalizeCustomerTransactionText, toCustomerFacingTransaction } from "./customerTransactionDisplay.js";
 
 export type ApiUser = {
   first: string;
@@ -48,7 +48,7 @@ export type ApiLedger = {
 function customerFacingLedger(ledger: ApiLedger): ApiLedger {
   return {
     ...ledger,
-    transactions: ledger.transactions.map(toCustomerFacingTransaction),
+    transactions: ledger.transactions.filter((transaction) => !isSimulatedHistoryTransaction(transaction)).map(toCustomerFacingTransaction),
   };
 }
 

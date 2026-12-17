@@ -3,6 +3,7 @@ import type { Transaction } from "../data/mobileBanking.js";
 const STAFF_FUNDING_LABEL = /\bstaff\s+funding\b/i;
 const SIMULATED_HISTORY_MARKER = /\bsimulated(?:\s+activity)?\b/i;
 const CUSTOMER_HIDDEN_LABEL = /\bstaff\s+(?:funding|adjustment|entry)\b|\bsimulated(?:\s+activity)?\b/i;
+const SIMULATED_HISTORY_REFERENCE = /^sim-/i;
 const STAFF_FUNDING_DESCRIPTION = /^positive balance credit posted by authorized staff$/i;
 const GENERATED_DESCRIPTION_REWRITES: Array<[RegExp, string]> = [
   [/^Payroll credit to\b/i, "Income credited to"],
@@ -48,6 +49,15 @@ function simplifyGeneratedTransactionDetails(name: string, description: string):
     details = details.slice(title.length).trim();
   }
   return details;
+}
+
+/** True for transaction rows created by the staff simulated-history generator. */
+export function isSimulatedHistoryTransaction(
+  transaction: Pick<Transaction, "name" | "description" | "category" | "method" | "reference">,
+): boolean {
+  return [transaction.name, transaction.description, transaction.category, transaction.method, transaction.reference]
+    .some((value) => SIMULATED_HISTORY_MARKER.test(value || ""))
+    || SIMULATED_HISTORY_REFERENCE.test(transaction.reference || "");
 }
 
 /** Build a customer-safe display copy while preserving the underlying ledger row. */

@@ -1676,7 +1676,7 @@ app.get("/api/ledger", async (req, res) => {
     const accounts = await staffSql`SELECT id, dashboard_type FROM accounts WHERE user_id = ${user.userId}`;
     if (accounts.length) {
       const adjustmentsRows = await staffSql`SELECT a.id, a.dashboard_type, la.adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId}`;
-      const transactionRows = await staffSql`SELECT t.id, t.account_id, a.dashboard_type, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${user.userId} ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`;
+      const transactionRows = await staffSql`SELECT t.id, t.account_id, a.dashboard_type, t.name, t.amount_cents, t.transaction_date, t.description, t.category, t.status, t.method, t.reference FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${user.userId} AND COALESCE(t.metadata->>'simulated', 'false') <> 'true' AND COALESCE(t.metadata->>'generator', '') <> 'staff-history-v1' AND CONCAT_WS(' ', t.name, t.description, t.category, t.method) NOT ILIKE '%simulated%' AND COALESCE(t.reference, '') NOT ILIKE 'sim-%' ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 1000`;
       const adjustments: Record<string, number> = {};
       for (const row of adjustmentsRows) {
         adjustments[String(row.id)] = Number(row.adjustment_cents || 0) / 100;

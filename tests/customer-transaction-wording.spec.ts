@@ -98,17 +98,13 @@ test("customer history, details, and downloadable statements hide internal trans
 
   await expect(page.getByRole("heading", { name: "Transactions", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Account credit/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Direct deposit · Northstar Payroll/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Direct deposit · Northstar Payroll/ })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(internalLabels);
+  await expect(page.locator("body")).not.toContainText("Northstar Payroll");
 
   await page.getByRole("button", { name: /Account credit/ }).click();
   await expect(page.getByRole("heading", { name: "Account credit", exact: true })).toBeVisible();
   await expect(page.locator(".bank-detail-description")).toContainText("Account credit");
-  await expect(page.locator("body")).not.toContainText(internalLabels);
-
-  await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page.getByRole("button", { name: /Direct deposit · Northstar Payroll/ }).click();
-  await expect(page.locator(".bank-detail-description")).toContainText("Payroll credit");
   await expect(page.locator("body")).not.toContainText(internalLabels);
 
   await page.goto("/#/dashboards/checking?sheet=estatements");
@@ -129,6 +125,7 @@ test("customer history, details, and downloadable statements hide internal trans
   expect(statementPath).not.toBeNull();
   const statementContents = readFileSync(statementPath!, "utf8");
   expect(statementContents).not.toMatch(internalLabels);
+  expect(statementContents).not.toContain("Northstar Payroll");
 
   await page.goto("/#/dashboards/checking?sheet=reports");
   const reports = page.getByRole("dialog", { name: "Reports & export" });
@@ -141,6 +138,7 @@ test("customer history, details, and downloadable statements hide internal trans
   expect(csvPath).not.toBeNull();
   const csvContents = readFileSync(csvPath!, "utf8");
   expect(csvContents).not.toMatch(internalLabels);
+  expect(csvContents).not.toContain("Northstar Payroll");
   expect(rawTransactions[0].name).toBe("STAFF FUNDING");
   expect(rawTransactions[2].name).toContain("simulated");
 });
