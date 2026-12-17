@@ -1750,6 +1750,27 @@ app.get("/api/customer/cards", async (req, res) => {
   });
 });
 
+app.post("/api/customer/cards/:id/reissue", async (req, res) => {
+  const user = await requireUnlockedUser(req, res);
+  if (!user) return;
+  if (!staffSql || !user.databaseBacked) return res.status(503).json({ error: "Card ordering is unavailable for this demo profile. Please contact Bravera." });
+  const cardId = String(req.params.id);
+  const issued = await staffSql.begin(async (tx) => {
+    const cards = await tx`SELECT id, user_id, account_id, label, product, network, holder, last4 FROM cards WHERE id = ${cardId} AND user_id = ${user.userId} FOR UPDATE`;
+    if (!cards.length) return null;
+    const oldCard = cards[0];
+    await tx`UPDATE cards SET is_active = false WHERE id = ${cardId}`;
+    const id = randomUUID();
+    const last4 = String(Math.floor(1000 + Math.random() * 9000));
+    const expires = `12/${String(new Date().getFullYear() + 4).slice(-2)}`;
+    await tx`INSERT INTO cards (id, user_id, account_id, label, product, last4, network, holder, expires, is_active) VALUES (${id}, ${oldCard.user_id}, ${oldCard.account_id}, ${oldCard.label}, ${oldCard.product}, ${last4}, ${oldCard.network}, ${oldCard.holder}, ${expires}, true)`;
+    await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${user.email}, 'customer', 'Card replacement ordered', ${id}, ${'Replacement for card ending ' + String(oldCard.last4)})`;
+    return { id, last4 };
+  });
+  if (!issued) return res.status(404).json({ error: "Card not found on your profile." });
+  return res.status(201).json({ ok: true, ...issued });
+});
+
 app.patch("/api/customer/cards/:id", async (req, res) => {
   const user = await requireUnlockedUser(req, res);
   if (!user) return;

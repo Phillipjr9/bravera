@@ -56,6 +56,25 @@ test("customer namespace catch-all preserves the customer support message route"
   }, "customer")).toBe("/api/customer/messages?limit=25");
 });
 
+test("the customer Vercel catch-all reaches the card-reissue API instead of returning 404", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/cards/card-123/reissue";
+    customerApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, { method: "POST" });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test("the customer Vercel catch-all reaches the support API instead of returning 404", async () => {
   const server = createServer((req, res) => {
     req.url = "/messages";

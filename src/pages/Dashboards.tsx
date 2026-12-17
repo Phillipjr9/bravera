@@ -136,7 +136,7 @@ import {
   type EstatementEnrollment, type Payee, type ScheduledPayment, type WireBeneficiary,
   type WireTransfer,
 } from "../data/mobileBanking";
-import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
+import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiReorderCustomerCard, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
 import {
   toCustomerFacingTransaction,
@@ -2004,6 +2004,15 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
     }
     updateCard(cardId, { on, ...(reportedLost ? { reportedLost: true } : {}) });
   };
+  const reorderCustomerCard = async (cardId: string) => {
+    if (!customerCardsPersistent) throw new Error("Card ordering is unavailable for this demo profile. Please contact Bravera.");
+    const replacement = await apiReorderCustomerCard(cardId);
+    const refreshed = await apiGetCustomerCards();
+    if (!refreshed) throw new Error("Your replacement was ordered, but the card list could not refresh. Please reload.");
+    setCustomerCards(refreshed.cards);
+    setCustomerCardsPersistent(refreshed.persistent);
+    return replacement;
+  };
 
   /* ---- Rewards: 1.5 pts per $1 on credit card purchases (Signature) ---- */
   const creditCardAccounts = displayAccounts.filter((a) => a.kind === "credit");
@@ -2827,6 +2836,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   initialCardId={activeCardId || undefined}
                   onChange={updateCard}
                   onToggleActive={setCustomerCardOn}
+                  onReorder={reorderCustomerCard}
                   notify={setToast}
                   loading={!customerCardsLoaded}
                   loadError={customerCardsLoadFailed}
@@ -3477,6 +3487,7 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
               initialCardId={activeCardId || undefined}
               onChange={updateCard}
               onToggleActive={setCustomerCardOn}
+              onReorder={reorderCustomerCard}
               notify={setToast}
               loading={!customerCardsLoaded}
               loadError={customerCardsLoadFailed}

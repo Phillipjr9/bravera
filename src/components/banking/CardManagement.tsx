@@ -13,6 +13,7 @@ export function CardManagement({
   initialCardId,
   onChange,
   onToggleActive,
+  onReorder,
   notify,
   loading = false,
   loadError = false,
@@ -22,12 +23,14 @@ export function CardManagement({
   initialCardId?: string;
   onChange: (cardId: string, patch: Partial<CardSettings>) => void;
   onToggleActive: (cardId: string, active: boolean, reportedLost?: boolean) => Promise<void>;
+  onReorder: (cardId: string) => Promise<{ id: string; last4: string }>;
   notify: (message: string) => void;
   loading?: boolean;
   loadError?: boolean;
 }) {
   const [selectedCardId, setSelectedCardId] = useState(initialCardId ?? cards[0]?.id ?? "");
   const [confirmLost, setConfirmLost] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const previousInitialCardId = useRef(initialCardId);
 
   useEffect(() => {
@@ -85,6 +88,20 @@ export function CardManagement({
     }
   };
 
+  const reorderCard = async () => {
+    if (!window.confirm(`Order a replacement for your ${cardName} ending in ${card.last4}? Your current card will be turned off.`)) return;
+    setReordering(true);
+    try {
+      const replacement = await onReorder(card.id);
+      setSelectedCardId(replacement.id);
+      notify(`Replacement card ending in ${replacement.last4} ordered. Your previous card is now turned off.`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Your replacement card could not be ordered.");
+    } finally {
+      setReordering(false);
+    }
+  };
+
   return (
     <div className="bank-manage-card-content">
       {cards.length > 1 && (
@@ -134,7 +151,7 @@ export function CardManagement({
           <span>Report card lost/stolen</span>
           <ChevronRight size={20} />
         </button>
-        <button type="button" className="bank-card-service-row" onClick={() => notify(`A replacement ${card.label} has been requested.`)}>
+        <button type="button" className="bank-card-service-row" disabled={reordering} onClick={() => void reorderCard()}>
           <img className="bank-card-service-icon" src={MOBILE_ASSETS.cardServiceIcons.reorderCard} alt="" aria-hidden="true" />
           <span>Reorder card</span>
           <ChevronRight size={20} />

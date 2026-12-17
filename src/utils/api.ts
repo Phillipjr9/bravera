@@ -58,6 +58,9 @@ export async function apiSetCustomerCardOn(id: string, on: boolean, reportedLost
     body: JSON.stringify({ on, ...(reportedLost ? { reportedLost: true } : {}) }),
   });
 }
+export async function apiReorderCustomerCard(id: string) {
+  return request<{ ok: true; id: string; last4: string }>(`/api/customer/cards/${encodeURIComponent(id)}/reissue`, { method: "POST" });
+}
 
 export type ApiLedger = {
   adjustments: Record<string, number>;
