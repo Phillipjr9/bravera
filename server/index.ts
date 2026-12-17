@@ -28,7 +28,7 @@ import {
   wouldOverdrawDeposit,
 } from "./staffTransactionBalance.js";
 import { applyOperation, availableBalance, customerDailyDebitSpendCents, validateOperation, type BankingOperation } from "./ledger.js";
-import { operationFingerprint } from "./operationIdempotency.js";
+import { operationFingerprint, operationTransactionId } from "./operationIdempotency.js";
 import { withoutSimulatedHistoryTransactions } from "../src/utils/customerTransactionDisplay.js";
 import {
   SESSION_COOKIE,
@@ -1925,15 +1925,17 @@ app.post("/api/operations", async (req, res) => {
       ? operation.reference
       : `BRV-${randomUUID()}`;
     const fingerprint = operationFingerprint({ kind, sourceId, destinationId, cents, payee, memo, frequency: frequency as "One-time" | "Weekly" | "Monthly" });
+    const requestTransactionId = operationTransactionId(user.userId, reference);
     const result = await staffSql.begin(async (tx) => {
       const ids = [...new Set([sourceId, destinationId].filter(Boolean))];
       const records = await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, a.balance_cents, a.can_spend, a.is_locked, COALESCE(la.adjustment_cents, 0) AS adjustment_cents FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${user.userId} AND a.id = ANY(${ids}::text[]) FOR UPDATE OF a`;
       const source = records.find((item) => String(item.id) === sourceId);
       const destination = destinationId ? records.find((item) => String(item.id) === destinationId) : null;
       if (!source || (destinationId && !destination)) return { error: "account_not_found" as const };
-      const priorRequest = await tx`SELECT fingerprint FROM operation_requests WHERE user_id = ${user.userId} AND request_reference = ${reference} FOR UPDATE`;
+      const priorRequest = await tx`SELECT metadata FROM transactions WHERE id = ${requestTransactionId} AND user_id = ${user.userId} FOR UPDATE`;
       if (priorRequest.length) {
-        if (String(priorRequest[0].fingerprint) !== fingerprint) return { error: "idempotency_conflict" as const };
+        const priorMetadata = priorRequest[0].metadata as { operationFingerprint?: unknown; operationRequest?: unknown } | null;
+        if (priorMetadata?.operationRequest !== true || priorMetadata.operationFingerprint !== fingerprint) return { error: "idempotency_conflict" as const };
         const existingSchedule = await tx`SELECT id FROM scheduled_operations WHERE user_id = ${user.userId} AND reference = ${reference} LIMIT 1`;
         return { ok: true as const, scheduleId: existingSchedule.length ? String(existingSchedule[0].id) : undefined, alreadyApplied: true as const };
       }
@@ -1965,17 +1967,18 @@ app.post("/api/operations", async (req, res) => {
           if (spentCents + debitCents > dailyLimit) return { error: "daily_limit" as const };
         }
       }
-      const claimedRequest = await tx`INSERT INTO operation_requests (user_id, request_reference, fingerprint) VALUES (${user.userId}, ${reference}, ${fingerprint}) ON CONFLICT (user_id, request_reference) DO NOTHING RETURNING request_reference`;
+      const now = new Date().toISOString().slice(0, 10);
+      const claimedRequest = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${requestTransactionId}, ${user.userId}, ${sourceId}, 'Operation request marker', 0, ${now}, 'Internal idempotency marker', 'System', 'Pending', 'System', ${reference}, ${JSON.stringify({ operationRequest: true, operationFingerprint: fingerprint })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
       if (!claimedRequest.length) {
-        const previousRequest = await tx`SELECT fingerprint FROM operation_requests WHERE user_id = ${user.userId} AND request_reference = ${reference} FOR UPDATE`;
-        if (!previousRequest.length || String(previousRequest[0].fingerprint) !== fingerprint) return { error: "idempotency_conflict" as const };
+        const previousRequest = await tx`SELECT metadata FROM transactions WHERE id = ${requestTransactionId} AND user_id = ${user.userId} FOR UPDATE`;
+        const previousMetadata = previousRequest[0]?.metadata as { operationFingerprint?: unknown; operationRequest?: unknown } | null;
+        if (previousMetadata?.operationRequest !== true || previousMetadata.operationFingerprint !== fingerprint) return { error: "idempotency_conflict" as const };
         const existingSchedule = await tx`SELECT id FROM scheduled_operations WHERE user_id = ${user.userId} AND reference = ${reference} LIMIT 1`;
         return { ok: true as const, scheduleId: existingSchedule.length ? String(existingSchedule[0].id) : undefined, alreadyApplied: true as const };
       }
-      const now = new Date().toISOString().slice(0, 10);
       const suffix = frequency === "Monthly" ? " (MONTHLY)" : frequency === "Weekly" ? " (WEEKLY)" : "";
       const memoNote = memo ? ` · ${memo}` : "";
-      const transactionId = `txn-${randomUUID()}`;
+      const transactionId = requestTransactionId;
       const movements: Array<{ accountId: string; amountCents: number; name: string; description: string; category: string; method: string }> = [];
       const deltas = new Map<string, number>();
       const adjust = (id: string, amount: number) => deltas.set(id, (deltas.get(id) || 0) + amount);
@@ -2000,7 +2003,12 @@ app.post("/api/operations", async (req, res) => {
       for (const [accountId, delta] of deltas) await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${accountId}, ${delta}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${delta}, updated_at = now()`;
       for (let index = 0; index < movements.length; index++) {
         const item = movements[index];
-        await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${index ? `${transactionId}-${index}` : transactionId}, ${user.userId}, ${item.accountId}, ${item.name}, ${item.amountCents}, ${now}, ${item.description}, ${item.category}, 'Posted', ${item.method}, ${reference}, ${JSON.stringify({ frequency, source: "customer_operation" })}::jsonb)`;
+        const transactionMetadata = JSON.stringify({ frequency, source: "customer_operation", operationRequest: true, operationFingerprint: fingerprint });
+        if (index === 0) {
+          await tx`UPDATE transactions SET account_id = ${item.accountId}, name = ${item.name}, amount_cents = ${item.amountCents}, transaction_date = ${now}, description = ${item.description}, category = ${item.category}, status = 'Posted', method = ${item.method}, reference = ${reference}, metadata = ${transactionMetadata}::jsonb WHERE id = ${transactionId} AND user_id = ${user.userId}`;
+        } else {
+          await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${`${transactionId}-${index}`}, ${user.userId}, ${item.accountId}, ${item.name}, ${item.amountCents}, ${now}, ${item.description}, ${item.category}, 'Posted', ${item.method}, ${reference}, ${transactionMetadata}::jsonb)`;
+        }
       }
       let scheduleId: string | undefined;
       if ((frequency === "Weekly" || frequency === "Monthly") && (kind === "transfer" || kind === "pay")) {

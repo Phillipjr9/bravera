@@ -11,6 +11,11 @@ export type OperationIdentity = {
 };
 
 /** Stable fingerprint so one request reference cannot replay different financial details. */
+export function operationTransactionId(userId: string, reference: string) {
+  const digest = createHash("sha256").update(`${userId}\u0000${reference}`).digest("hex");
+  return `operation-${digest}`;
+}
+
 export function operationFingerprint(identity: OperationIdentity) {
   return createHash("sha256").update(JSON.stringify({
     kind: identity.kind,
