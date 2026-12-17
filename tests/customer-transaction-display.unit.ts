@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildStatementLines,
+  statementText,
+  type Account,
+  type Transaction,
+} from "../src/data/mobileBanking.js";
+import {
+  normalizeCustomerTransactionText,
+  toCustomerFacingTransaction,
+} from "../src/utils/customerTransactionDisplay.js";
+
+const account: Account = {
+  id: "checking-test",
+  name: "Everyday Checking",
+  type: "checking",
+  kind: "deposit",
+  number: "1842",
+  balance: 100,
+  balanceLabel: "Available",
+  description: "Everyday checking account",
+};
+
+function transaction(overrides: Partial<Transaction> = {}): Transaction {
+  return {
+    id: "transaction-test",
+    accountId: account.id,
+    name: "Market purchase",
+    amount: -12.34,
+    date: "2026-12-10",
+    description: "Card purchase",
+    category: "Shopping",
+    status: "Posted",
+    method: "Debit Card",
+    reference: "BRV-123456",
+    ...overrides,
+  };
+}
+
+function expectNoInternalLabels(values: Array<string | undefined>) {
+  const visibleText = values.filter((value): value is string => Boolean(value)).join(" ");
+  assert.doesNotMatch(visibleText, /\bstaff\s+funding\b/i);
+  assert.doesNotMatch(visibleText, /\bstaff\s+entry\b/i);
+  assert.doesNotMatch(visibleText, /\bstaff\s+adjustment\b/i);
+  assert.doesNotMatch(visibleText, /\bsimulated(?:\s+activity)?\b/i);
+}
+
+test("funding labels and internal details are neutralized without mutating the saved row", () => {
+  const saved = transaction({
+    name: "STAFF FUNDING",
+    description: "Positive balance credit posted by authorized staff",
+    category: "Staff Funding",
+    method: "Staff Funding",
+    reference: "STAFF FUNDING",
+  });
+  const savedSnapshot = structuredClone(saved);
+  const displayed = toCustomerFacingTransaction(saved);
+
+  assert.equal(displayed.name, "Account credit");
+  assert.equal(displayed.description, "Account credit");
+  assert.equal(displayed.category, "Other");
+  assert.equal(displayed.method, undefined);
+  assert.equal(displayed.reference, undefined);
+  assert.deepEqual(saved, savedSnapshot);
+  expectNoInternalLabels([displayed.name, displayed.description, displayed.category, displayed.method, displayed.reference]);
+});
+
+test("manual history uses neutral customer labels and hides staff-only methods", () => {
+  const displayed = toCustomerFacingTransaction(transaction({
+    name: "Staff adjustment — courtesy credit",
+    description: "Staff entry for a balance correction",
+    category: "Staff adjustment",
+    method: "Staff Entry",
+  }));
+
+  assert.equal(displayed.name, "Account adjustment — courtesy credit");
+  assert.equal(displayed.description, "Account adjustment for a balance correction");
+  assert.equal(displayed.category, "Other");
+  assert.equal(displayed.method, undefined);
+  expectNoInternalLabels([displayed.name, displayed.description, displayed.category, displayed.method, displayed.reference]);
+});
+
+test("simulated markers disappear from history and customer statement exports", () => {
+  const displayed = toCustomerFacingTransaction(transaction({
+    name: "Direct deposit · Northstar Payroll · simulated",
+    description: "Simulated activity · Payroll credit",
+    category: "Income",
+    method: "Simulated Activity",
+    amount: 1500,
+  }));
+
+  assert.equal(displayed.name, "Direct deposit · Northstar Payroll");
+  assert.equal(displayed.description, "Payroll credit");
+  assert.equal(displayed.category, "Income");
+  assert.equal(displayed.method, undefined);
+
+  const statement = buildStatementLines(account.id, "2026-12", [displayed], 100);
+  const exportedStatement = statementText({
+    account,
+    period: "2026-12",
+    holder: "Customer",
+    openingBalance: 100,
+    closingBalance: statement.closingBalance,
+    lines: statement.lines,
+  });
+  assert.match(exportedStatement, /Northstar Pay/);
+  expectNoInternalLabels([
+    displayed.name,
+    displayed.description,
+    displayed.category,
+    displayed.method,
+    displayed.reference,
+    ...statement.lines.map((line) => line.description),
+    exportedStatement,
+  ]);
+});
+
+test("legacy generated details no longer repeat the activity named in the title", () => {
+  const examples: Array<[string, string, string]> = [
+    ["Transfer to Rainy Day Savings", "Transfer between Everyday Checking and Rainy Day Savings", "Between Everyday Checking and Rainy Day Savings"],
+    ["Interest credit", "Interest earned by Rainy Day Savings", "Earned by Rainy Day Savings"],
+    ["Principal payment", "Principal payment on Home Loan", "Applied to Home Loan"],
+    ["Property tax disbursement", "Property tax disbursement for Home Escrow", "Paid from Home Escrow"],
+    ["Direct deposit · Northstar Payroll", "Payroll credit to Everyday Checking", "Income credited to Everyday Checking"],
+    ["Payment to Rewards Card", "Card payment from Everyday Checking to Rewards Card", "From Everyday Checking to Rewards Card"],
+  ];
+
+  for (const [name, details, expectedDetails] of examples) {
+    const displayed = toCustomerFacingTransaction(transaction({
+      name: `${name} · simulated`,
+      description: `Simulated activity · ${details}`,
+      method: "Simulated Activity",
+    }));
+    assert.equal(displayed.description, expectedDetails);
+  }
+});
+
+test("old dispute names and ordinary transactions are handled safely", () => {
+  assert.equal(normalizeCustomerTransactionText("Direct deposit · simulated"), "Direct deposit");
+  assert.equal(normalizeCustomerTransactionText("STAFF FUNDING"), "Account credit");
+
+  const ordinary = transaction();
+  assert.deepEqual(toCustomerFacingTransaction(ordinary), ordinary);
+});

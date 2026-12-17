@@ -38,8 +38,8 @@ export function normalizeApiUrl(req: VercelRequestPath) {
 
 /**
  * Normalize a namespaced Vercel catch-all even when Vercel supplies only the
- * route tail in req.url. Explicit API route files use this so deeply nested
- * staff URLs always reach the same Express paths as the root catch-all.
+ * route tail in req.url. Namespace-specific functions use this to keep their
+ * API prefix while forwarding to the shared Express router.
  */
 export function normalizeNamespaceApiUrl(req: VercelRequestPath, namespace: string) {
   const parsed = requestUrl(req);

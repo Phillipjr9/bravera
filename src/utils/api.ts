@@ -1,3 +1,5 @@
+import { normalizeCustomerTransactionText, toCustomerFacingTransaction } from "./customerTransactionDisplay.js";
+
 export type ApiUser = {
   first: string;
   last: string;
@@ -42,6 +44,13 @@ export type ApiLedger = {
     zelleRecipient?: string;
   }>;
 };
+
+function customerFacingLedger(ledger: ApiLedger): ApiLedger {
+  return {
+    ...ledger,
+    transactions: ledger.transactions.map(toCustomerFacingTransaction),
+  };
+}
 
 export type ApiOperation = {
   kind: "transfer" | "deposit" | "pay";
@@ -157,7 +166,16 @@ export async function apiStaffDisputes() { return request<{ disputes: StaffDispu
 export async function apiUpdateStaffDispute(id: string, status: StaffDispute["status"], resolution: string) { return request<{ ok: true }>(`/api/staff/disputes/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status, resolution }) }); }
 export async function apiIssueDisputeRefund(id: string) { return request<{ ok: true; refundId: string; amountCents: number }>(`/api/staff/disputes/${encodeURIComponent(id)}/refund`, { method: "POST" }); }
 export type CustomerDispute = Pick<StaffDispute, "id" | "transactionId" | "transactionName" | "amountCents" | "transactionDate" | "reason" | "details" | "status" | "resolution" | "createdAt">;
-export async function apiCustomerDisputes() { return request<{ disputes: CustomerDispute[] }>("/api/customer/disputes"); }
+export async function apiCustomerDisputes() {
+  const result = await request<{ disputes: CustomerDispute[] }>("/api/customer/disputes");
+  return {
+    ...result,
+    disputes: result.disputes.map((dispute) => ({
+      ...dispute,
+      transactionName: normalizeCustomerTransactionText(dispute.transactionName) || "Account activity",
+    })),
+  };
+}
 export async function apiCreateCustomerDispute(transactionId: string, reason: string, details: string) { return request<{ ok: true; id: string }>("/api/customer/disputes", { method: "POST", body: JSON.stringify({ transactionId, reason, details }) }); }
 
 export type StaffConversation = { userId: string; first: string; last: string; email: string; lastMessage: string | null; lastSender: "staff" | "customer" | null; lastMessageAt: string | null };
@@ -226,6 +244,12 @@ export async function apiStaffAccountStatement(userId: string, accountId: string
 export async function apiCreateCustomerAccount(userId: string, name: string, productType: string) { return request<StaffAccount>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`, { method: "POST", body: JSON.stringify({ name, productType }) }); }
 export async function apiFundCustomer(userId: string, amount: number, accountId?: string) { return request<{ ok: true; accountId: string; transactionId: string }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, ...(accountId ? { accountId } : {}) }) }); }
 export async function apiAddCustomerTransaction(userId: string, input: { amount: number; direction: "credit" | "debit"; name: string; description?: string; date?: string; accountId?: string }) { return request<{ ok: true; id: string }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`, { method: "POST", body: JSON.stringify(input) }); }
+export type HistoryCadence = "daily" | "weekly" | "monthly" | "yearly";
+export type CustomerHistoryGenerationInput = { startDate: string; endDate: string; cadence: HistoryCadence; perPeriod: number; accountId: string; randomize: boolean };
+export type CustomerHistoryGenerationResult = { ok: true; eventsGenerated: number; transactionsAdded: number; periods: number; accountsAffected: string[] };
+export async function apiGenerateCustomerHistory(userId: string, input: CustomerHistoryGenerationInput) {
+  return request<CustomerHistoryGenerationResult>(`/api/staff/users/${encodeURIComponent(userId)}/generate-transactions`, { method: "POST", body: JSON.stringify(input) });
+}
 export type StaffTransaction = { id: string; name: string; amountCents: string | number; date: string; description: string | null; category: string | null; status: string; method: string | null; accountName: string };
 export async function apiStaffTransactions(userId: string) { return request<{ transactions: StaffTransaction[] }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`); }
 export type StaffChatMessage = { id: string; staffId: string | null; staffName: string; sender: "staff" | "customer"; body: string; createdAt: string };
@@ -259,7 +283,7 @@ export async function apiLogout() {
 export async function apiGetLedger() {
   try {
     const data = await request<{ ledger: ApiLedger }>("/api/ledger");
-    return data.ledger;
+    return customerFacingLedger(data.ledger);
   } catch {
     return null;
   }
@@ -271,7 +295,8 @@ export async function apiGetScheduled() {
 }
 export async function apiCancelScheduled(id: string) { return request<{ ok: true }>(`/api/scheduled/${encodeURIComponent(id)}`, { method: "DELETE" }); }
 export async function apiPostOperation(operation: ApiOperation) {
-  return request<{ ledger: ApiLedger; scheduleId?: string }>("/api/operations", { method: "POST", body: JSON.stringify(operation) });
+  const result = await request<{ ledger: ApiLedger; scheduleId?: string }>("/api/operations", { method: "POST", body: JSON.stringify(operation) });
+  return { ...result, ledger: customerFacingLedger(result.ledger) };
 }
 
 export async function apiResetLedger() {
@@ -279,7 +304,7 @@ export async function apiResetLedger() {
     const data = await request<{ ledger: ApiLedger }>("/api/ledger/reset", {
       method: "POST",
     });
-    return data.ledger;
+    return customerFacingLedger(data.ledger);
   } catch {
     return null;
   }

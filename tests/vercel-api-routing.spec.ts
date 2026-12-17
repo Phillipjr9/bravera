@@ -1,5 +1,7 @@
+import { createServer } from "node:http";
 import { test, expect } from "@playwright/test";
-import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath";
+import customerApi from "../api/customer/[...path].js";
+import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
 
 test("root Vercel catch-all retains complete API paths", () => {
   expect(normalizeApiUrl({ url: "/", query: { path: ["staff", "users", "customer.one"] } }))
@@ -30,4 +32,35 @@ test("staff namespace catch-all accepts a full API path without duplicating its 
     url: "/",
     query: { path: ["staff", "users", "customer.one", "accounts"] },
   }, "staff")).toBe("/api/staff/users/customer.one/accounts");
+});
+
+test("customer namespace catch-all preserves the customer support message route", () => {
+  expect(normalizeNamespaceApiUrl({
+    url: "/messages",
+    query: { path: ["messages"] },
+  }, "customer")).toBe("/api/customer/messages");
+
+  expect(normalizeNamespaceApiUrl({
+    url: "/api/customer/messages?limit=25",
+    query: { path: ["messages"], limit: "25" },
+  }, "customer")).toBe("/api/customer/messages?limit=25");
+});
+
+test("the customer Vercel catch-all reaches the support API instead of returning 404", async () => {
+  const server = createServer((req, res) => {
+    req.url = "/messages";
+    customerApi(req as never, res as never);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
 });

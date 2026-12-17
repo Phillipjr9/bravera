@@ -8,9 +8,25 @@ export function dispatchApi(req: any, res: any) {
   return app(req, res);
 }
 
-export function dispatchStaffApi(req: any, res: any) {
-  req.url = normalizeNamespaceApiUrl(req, "staff");
+export function dispatchNamespaceApi(req: any, res: any, namespace: string) {
+  req.url = normalizeNamespaceApiUrl(req, namespace);
   return app(req, res);
+}
+
+export function dispatchAuthApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "auth");
+}
+
+export function dispatchCustomerApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "customer");
+}
+
+export function dispatchLedgerApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "ledger");
+}
+
+export function dispatchStaffApi(req: any, res: any) {
+  return dispatchNamespaceApi(req, res, "staff");
 }
 
 export default dispatchApi;

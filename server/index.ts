@@ -6,6 +6,14 @@ import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from
 import { ACCOUNT_BY_ID, SEED_ACCOUNTS } from "./accounts.js";
 import { decryptAccountNumber, encryptAccountNumber, generateAccountNumber } from "./accountNumbers.js";
 import { canAccessCustomerScope, isOperationalStaffRole } from "./staffAccess.js";
+import {
+  buildHistoryPeriods,
+  generateSimulatedHistory,
+  HISTORY_TRANSACTION_INSERT_BATCH_SIZE,
+  isValidHistoryDate,
+  type HistoryCadence,
+  type HistoryAccount,
+} from "./transactionHistoryGenerator.js";
 import { applyOperation, availableBalance, validateOperation, type BankingOperation } from "./ledger.js";
 import {
   SESSION_COOKIE,
@@ -1165,6 +1173,133 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
   if (result.error === "non_deposit_debit") return res.status(400).json({ error: "Debits are available for deposit accounts only; use a positive credit for this account type." });
   if (result.error === "insufficient_funds") return res.status(400).json({ error: "This debit would make the account balance negative." });
   return res.status(201).json({ ok: true, id: result.id });
+});
+
+app.post("/api/staff/users/:userId/generate-transactions", async (req, res) => {
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
+  const userId = String(req.params.userId || "").trim().toLowerCase();
+  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+
+  const startDate = req.body?.startDate;
+  const endDate = req.body?.endDate;
+  const cadence = req.body?.cadence as HistoryCadence;
+  const perPeriod = Number(req.body?.perPeriod);
+  const randomize = req.body?.randomize === undefined ? true : req.body.randomize;
+  const requestedAccountId = req.body?.accountId === undefined ? "all" : req.body.accountId;
+  const today = new Date().toISOString().slice(0, 10);
+  if (!isValidHistoryDate(startDate) || !isValidHistoryDate(endDate) || startDate > endDate || endDate > today) {
+    return res.status(400).json({ error: "Choose a valid date range that ends today or earlier." });
+  }
+  if (!( ["daily", "weekly", "monthly", "yearly"] as string[]).includes(cadence) || !Number.isInteger(perPeriod) || perPeriod < 1 || perPeriod > 5) {
+    return res.status(400).json({ error: "Choose a supported cadence and between 1 and 5 events per period." });
+  }
+  if (typeof randomize !== "boolean") return res.status(400).json({ error: "Choose whether to randomize the simulated activity." });
+  if (typeof requestedAccountId !== "string" || !requestedAccountId.trim() || requestedAccountId.length > 160) {
+    return res.status(400).json({ error: "Choose all accounts or one valid customer account." });
+  }
+  const accountId = requestedAccountId.trim();
+
+  let periods;
+  try {
+    periods = buildHistoryPeriods(startDate, endDate, cadence, perPeriod);
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Choose a shorter date range." });
+  }
+
+  let result;
+  try {
+    result = await staffSql!.begin(async (tx) => {
+      const accountRows = accountId === "all"
+        ? await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, to_char((a.created_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS opened_on FROM accounts a WHERE a.user_id = ${userId} ORDER BY a.id FOR UPDATE OF a`
+        : await tx`SELECT a.id, a.name, a.account_kind, a.dashboard_type, to_char((a.created_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS opened_on FROM accounts a WHERE a.user_id = ${userId} AND a.id = ${accountId} ORDER BY a.id FOR UPDATE OF a`;
+      if (!accountRows.length) return { error: accountId === "all" ? "no_account" as const : "account_not_found" as const };
+
+      const accountIds = accountRows.map((row) => String(row.id));
+      await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) SELECT id, 0 FROM accounts WHERE id = ANY(${accountIds}::text[]) ON CONFLICT (account_id) DO NOTHING`;
+      await tx`SELECT account_id FROM ledger_adjustments WHERE account_id = ANY(${accountIds}::text[]) ORDER BY account_id FOR UPDATE`;
+      const balanceRows = await tx`SELECT a.id, a.balance_cents + la.adjustment_cents AS balance_cents FROM accounts a JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.id = ANY(${accountIds}::text[]) ORDER BY a.id`;
+      const balancesByAccount = new Map(balanceRows.map((row) => [String(row.id), Number(row.balance_cents)]));
+      const accounts: HistoryAccount[] = accountRows.map((row) => ({
+        id: String(row.id),
+        name: String(row.name),
+        accountKind: String(row.account_kind),
+        dashboardType: String(row.dashboard_type),
+        openedOn: String(row.opened_on),
+        balanceCents: balancesByAccount.get(String(row.id)) ?? Number.NaN,
+      }));
+      const generated = generateSimulatedHistory(accounts, {
+        startDate,
+        endDate,
+        cadence,
+        perPeriod,
+        randomize,
+        today,
+      }, periods);
+      if (!generated.entries.length) return { error: "no_activity" as const };
+
+      const accountById = new Map(accounts.map((account) => [account.id, account]));
+      const columns = [
+        "id", "user_id", "account_id", "name", "amount_cents", "transaction_date",
+        "description", "category", "status", "method", "reference", "metadata",
+      ] as const;
+      for (let offset = 0; offset < generated.entries.length; offset += HISTORY_TRANSACTION_INSERT_BATCH_SIZE) {
+        const values = generated.entries.slice(offset, offset + HISTORY_TRANSACTION_INSERT_BATCH_SIZE).map((entry) => {
+          const account = accountById.get(entry.accountId)!;
+          return {
+            id: `txn-${randomUUID()}`,
+            user_id: userId,
+            account_id: entry.accountId,
+            name: entry.name,
+            amount_cents: entry.amountCents,
+            transaction_date: entry.date,
+            description: entry.description,
+            category: entry.category,
+            status: "Posted",
+            method: "Simulated Activity",
+            reference: `sim-${entry.eventId}`,
+            metadata: tx.json({
+              staffId: String(staff.id),
+              simulated: true,
+              generator: "staff-history-v1",
+              eventId: entry.eventId,
+              eventType: entry.eventType,
+              accountKind: account.accountKind,
+              dashboardType: account.dashboardType,
+              ...(entry.counterpartyAccountId ? { counterpartyAccountId: entry.counterpartyAccountId } : {}),
+            }),
+          };
+        });
+        await tx`INSERT INTO transactions ${tx(values, columns)}`;
+      }
+
+      const balanceChanges = accounts.map((account) => ({
+        accountId: account.id,
+        deltaCents: (generated.finalBalances.get(account.id) ?? account.balanceCents) - account.balanceCents,
+      })).filter((change) => change.deltaCents !== 0);
+      for (const change of balanceChanges) {
+        await tx`INSERT INTO ledger_adjustments (account_id, adjustment_cents) VALUES (${change.accountId}, ${change.deltaCents}) ON CONFLICT (account_id) DO UPDATE SET adjustment_cents = ledger_adjustments.adjustment_cents + ${change.deltaCents}, updated_at = now()`;
+      }
+
+      await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, 'Customer simulated history generated', ${userId}, ${JSON.stringify({ startDate, endDate, cadence, perPeriod, randomize, accountId, periods: generated.periods, eventsRequested: generated.periods * perPeriod, eventsGenerated: generated.eventsGenerated, transactionsAdded: generated.entries.length, balanceChanges })})`;
+      return {
+        eventsGenerated: generated.eventsGenerated,
+        transactionsAdded: generated.entries.length,
+        periods: generated.periods,
+        accountsAffected: [...new Set(generated.entries.map((entry) => entry.accountId))],
+      };
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return res.status(400).json({ error: error.message });
+    throw error;
+  }
+
+  if ("error" in result) {
+    if (result.error === "no_account") return res.status(404).json({ error: "Customer has no account." });
+    if (result.error === "account_not_found") return res.status(404).json({ error: "Selected account was not found for this customer." });
+    return res.status(400).json({ error: "No simulated history could be generated. Choose dates on or after an account's opening date and check that the selected accounts can support activity." });
+  }
+  return res.status(201).json({ ok: true, ...result });
 });
 
 app.get("/api/staff/messages/inbox", async (req, res) => {

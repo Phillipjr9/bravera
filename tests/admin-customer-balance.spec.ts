@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 type AdjustmentRequest =
   | { kind: "funding"; body: Record<string, unknown> }
   | { kind: "transaction"; body: Record<string, unknown> }
+  | { kind: "generation"; body: Record<string, unknown> }
   | { kind: "target"; body: Record<string, unknown> }
   | { kind: "account-delete"; accountId: string };
 
@@ -102,6 +103,15 @@ async function openCustomerBalanceTools(
       activity.unshift({ id: transactionId, name: body.name, amountCents, date: body.date, description: body.description, category: "Staff adjustment", status: "Posted", method: "Staff Entry", accountName: names.get(accountId) || "" });
       return json({ ok: true, id: transactionId }, 201);
     }
+    if (pathname === "/api/staff/users/customer.one/generate-transactions" && method === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      requests.push({ kind: "generation", body });
+      const accountId = body.accountId === "all" ? "account-checking" : String(body.accountId);
+      if (!balances.has(accountId)) return json({ error: "Selected account was not found." }, 404);
+      balances.set(accountId, (balances.get(accountId) || 0) + 5000);
+      activity.unshift({ id: `simulated-${requests.length}`, name: "Direct deposit · Northstar Payroll · simulated", amountCents: 5000, date: body.endDate, description: "Simulated activity · Payroll credit", category: "Income", status: "Posted", method: "Simulated Activity", accountName: names.get(accountId) || "" });
+      return json({ ok: true, eventsGenerated: 8, transactionsAdded: 10, periods: 4, accountsAffected: [accountId] }, 201);
+    }
     if (pathname.startsWith("/api/staff/users/customer.one/accounts/") && method === "PATCH") {
       const accountId = pathname.split("/").at(-1) || "";
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -194,6 +204,61 @@ test.describe("staff customer funding", () => {
   });
 });
 
+test.describe("staff simulated history generator", () => {
+  test("Admin can generate randomized history for every customer account", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin", fundingAccounts);
+    const generator = page.locator(".ac-history-generator");
+    await expect(generator.getByLabel("Accounts to include")).toHaveValue("all");
+    await expect(generator.getByLabel("Randomize timing, merchants, amounts, and activity mix")).toBeChecked();
+
+    page.once("dialog", (dialog) => dialog.accept());
+    await generator.getByRole("button", { name: "Generate simulated history" }).click();
+
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toEqual({
+      kind: "generation",
+      body: {
+        startDate: expect.any(String),
+        endDate: expect.any(String),
+        cadence: "weekly",
+        perPeriod: 2,
+        accountId: "all",
+        randomize: true,
+      },
+    });
+    await expect(generator.getByRole("status")).toContainText("Generated 8 simulated events");
+    await expect(page.getByRole("row").filter({ hasText: "Direct deposit · Northstar Payroll · simulated" })).toBeVisible();
+  });
+
+  test("Admin can generate a steady pattern for one selected account", async ({ page }) => {
+    const requests = await openCustomerBalanceTools(page, "limited_admin", fundingAccounts);
+    const generator = page.locator(".ac-history-generator");
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const start = new Date(today);
+    start.setUTCDate(start.getUTCDate() - 14);
+    const startDate = start.toISOString().slice(0, 10);
+    const endDate = today.toISOString().slice(0, 10);
+
+    await generator.getByLabel("Accounts to include").selectOption("account-checking");
+    await generator.getByLabel("Start date").fill(startDate);
+    await generator.getByLabel("End date").fill(endDate);
+    await generator.getByLabel("Repeat activity").selectOption("monthly");
+    await generator.getByLabel("Events per period").selectOption("3");
+    await generator.getByLabel("Randomize timing, merchants, amounts, and activity mix").uncheck();
+    page.once("dialog", (dialog) => dialog.accept());
+    await generator.getByRole("button", { name: "Generate simulated history" }).click();
+
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]).toEqual({
+      kind: "generation",
+      body: { startDate, endDate, cadence: "monthly", perPeriod: 3, accountId: "account-checking", randomize: false },
+    });
+    await expect(generator.getByRole("status")).toContainText("10 ledger entries");
+    await expect(page.locator(".ac-account-row").filter({ hasText: "Everyday Checking" }).locator("small")).toContainText("$1300.00");
+  });
+});
+
 test.describe("staff quick balance adjustments", () => {
   test("Full Administrator can set an exact negative balance with a reason", async ({ page }) => {
     const requests = await openCustomerBalanceTools(page, "super_admin");
@@ -260,7 +325,7 @@ test.describe("staff quick balance adjustments", () => {
     await page.getByLabel("Amount ($)").fill("75.25");
     await page.getByLabel("Description").fill("Historical payroll credit");
     await page.getByLabel("Details").fill("Staff-entered history example");
-    await page.getByLabel("Date").fill(historyDate.toISOString().slice(0, 10));
+    await page.getByLabel("Date", { exact: true }).fill(historyDate.toISOString().slice(0, 10));
     await page.getByRole("button", { name: "Add history transaction" }).click();
 
     await expect.poll(() => requests.length).toBe(1);
