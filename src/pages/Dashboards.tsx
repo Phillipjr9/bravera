@@ -2615,9 +2615,6 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
                   <div className="bank-profile-row">
                     <span>Preferred name</span><span className="bank-profile-row-value">{firstName || "Not provided"} <ChevronRight size={18} /></span>
                   </div>
-                  <h3 className="bank-profile-section-label">Account details</h3>
-                  <div className="bank-profile-row"><span>Primary account</span><span className="bank-profile-row-value">{primaryProfileAccount ? `${primaryProfileAccount.name} · ${primaryProfileAccount.fullNumber || formatMaskedAccountNumber(primaryProfileAccount.number)}` : "Not available"}</span></div>
-                  <p className="bank-profile-note">{primaryProfileAccount?.fullNumber ? "Full account number for your primary account. Contact Bravera to change account details." : "Only the masked account number is available for this account. Account numbers are managed by Bravera."}</p>
                   <h3 className="bank-profile-section-label">
                     <span>Contact</span>
                     {!previewMode && <button type="button" className="bank-profile-section-action" aria-expanded={editingContact} onClick={() => {
