@@ -7,6 +7,7 @@ import {
   type Transaction,
 } from "../src/data/mobileBanking.js";
 import {
+  isSimulatedHistoryTransaction,
   normalizeCustomerTransactionText,
   toCustomerFacingTransaction,
 } from "../src/utils/customerTransactionDisplay.js";
@@ -106,6 +107,12 @@ test("simulated marker text is normalized in customer transaction display copies
   ]);
 });
 
+test("simulated history detection covers marker text and generated references", () => {
+  assert.equal(isSimulatedHistoryTransaction(transaction()), false);
+  assert.equal(isSimulatedHistoryTransaction(transaction({ method: "Simulated Activity" })), true);
+  assert.equal(isSimulatedHistoryTransaction(transaction({ reference: "sim-event-1" })), true);
+});
+
 test("customer history and statements omit simulated rows from the customer ledger", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify({
@@ -116,11 +123,11 @@ test("customer history and statements omit simulated rows from the customer ledg
         transaction({
           id: "simulated-test",
           accountId: account.id,
-          name: "Direct deposit · Northstar Payroll · simulated",
+          name: "Direct deposit · Northstar Payroll",
           amount: 1500,
-          description: "Simulated activity · Payroll credit",
+          description: "Payroll credit",
           category: "Income",
-          method: "Simulated Activity",
+          method: "ACH",
           reference: "sim-event-1",
         }),
       ],

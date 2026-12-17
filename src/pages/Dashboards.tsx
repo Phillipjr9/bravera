@@ -136,7 +136,7 @@ import {
 } from "../data/mobileBanking";
 import { apiChangePassword, apiChangePin, apiGetAccounts, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
-import { toCustomerFacingTransaction } from "../utils/customerTransactionDisplay.js";
+import { isSimulatedHistoryTransaction, toCustomerFacingTransaction } from "../utils/customerTransactionDisplay.js";
 import { useLocalStore } from "../utils/useLocalStore";
 import "../styles/mobile-banking.css";
 
@@ -726,7 +726,10 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   useEffect(() => () => window.clearTimeout(loadTimer.current), []);
 
   const transactions = useMemo(
-    () => ledger.transactions.map(toCustomerFacingTransaction),
+    () =>
+      ledger.transactions
+        .filter((transaction) => !isSimulatedHistoryTransaction(transaction))
+        .map(toCustomerFacingTransaction),
     [ledger.transactions],
   );
   const selectedTransaction = transactions.find(

@@ -56,10 +56,21 @@ const rawTransactions = [
 
 const internalLabels = /\bstaff\s+funding\b|\bstaff\s+entry\b|\bstaff\s+adjustment\b|\bsimulated(?:\s+activity)?\b/i;
 
-async function mockCustomerLedger(page: Page) {
+async function mockCustomerLedger(
+  page: Page,
+  options: { withStaleCache?: boolean; holdLedger?: boolean } = {},
+) {
   await page.addInitScript((savedSession: typeof session) => {
     window.localStorage.setItem("bravera-session", JSON.stringify(savedSession));
   }, session);
+  if (options.withStaleCache) {
+    await page.addInitScript((transactions: typeof rawTransactions) => {
+      window.localStorage.setItem("bravera-mobile-ledger", JSON.stringify({
+        adjustments: { daily: 0 },
+        transactions,
+      }));
+    }, rawTransactions);
+  }
   await page.route("**/api/auth/session", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({ signedIn: true, pinVerified: true, user: { ...session.user, hasPin: true } }),
@@ -81,15 +92,45 @@ async function mockCustomerLedger(page: Page) {
       }],
     }),
   }));
-  await page.route("**/api/ledger", (route) => route.fulfill({
-    contentType: "application/json",
-    body: JSON.stringify({ ledger: { adjustments: { daily: 0 }, transactions: rawTransactions } }),
-  }));
+  let releaseLedgerResponse: () => void = () => {};
+  let resolveLedgerRequest: () => void = () => {};
+  const ledgerRequestStarted = new Promise<void>((resolve) => { resolveLedgerRequest = resolve; });
+  await page.route("**/api/ledger", async (route) => {
+    resolveLedgerRequest();
+    if (options.holdLedger) {
+      await new Promise<void>((resolve) => { releaseLedgerResponse = resolve; });
+    }
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ledger: { adjustments: { daily: 0 }, transactions: rawTransactions } }),
+    });
+  });
   await page.route("**/api/scheduled", (route) => route.fulfill({
     contentType: "application/json",
     body: JSON.stringify({ items: null }),
   }));
+  return {
+    ledgerRequestStarted,
+    releaseLedgerResponse: () => releaseLedgerResponse(),
+  };
 }
+
+test("simulated rows in the saved customer cache stay hidden before the ledger refresh", async ({ page }) => {
+  const { ledgerRequestStarted, releaseLedgerResponse } = await mockCustomerLedger(page, {
+    withStaleCache: true,
+    holdLedger: true,
+  });
+  await page.setViewportSize({ width: 393, height: 853 });
+
+  try {
+    await page.goto("/#/dashboards/checking?view=transactions&account=daily");
+    await ledgerRequestStarted;
+    await expect(page.getByRole("heading", { name: "Transactions", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Northstar Payroll/ })).toHaveCount(0);
+  } finally {
+    releaseLedgerResponse();
+  }
+});
 
 test("customer history, details, and downloadable statements hide internal transaction labels", async ({ page }) => {
   await mockCustomerLedger(page);
