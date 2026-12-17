@@ -77,7 +77,7 @@ export type ApiLedger = {
     reference?: string;
     cancellableZelle?: boolean;
     zelleRecipient?: string;
-    metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown } | null;
+    metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown; originalLogoId?: unknown } | null;
   }>;
 };
 
@@ -280,7 +280,7 @@ export async function apiStaffAccountStatement(userId: string, accountId: string
   return request<StaffAccountStatement>(`/api/staff/users/${encodeURIComponent(userId)}/accounts/${encodeURIComponent(accountId)}/statement?${params.toString()}`);
 }
 export async function apiCreateCustomerAccount(userId: string, name: string, productType: string) { return request<StaffAccount>(`/api/staff/users/${encodeURIComponent(userId)}/accounts`, { method: "POST", body: JSON.stringify({ name, productType }) }); }
-export async function apiFundCustomer(userId: string, amount: number, accountId: string, idempotencyKey: string) { return request<{ ok: true; accountId: string; transactionId: string; alreadyApplied?: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, accountId, idempotencyKey }) }); }
+export async function apiFundCustomer(userId: string, amount: number, accountId: string, idempotencyKey: string, description: string, date: string) { return request<{ ok: true; accountId: string; transactionId: string; alreadyApplied?: boolean }>(`/api/staff/users/${encodeURIComponent(userId)}/fund`, { method: "POST", body: JSON.stringify({ amount, accountId, idempotencyKey, description, date }) }); }
 export async function apiAddCustomerTransaction(userId: string, input: { amount: number; direction: "credit" | "debit"; name: string; description?: string; date?: string; accountId?: string }) { return request<{ ok: true; id: string }>(`/api/staff/users/${encodeURIComponent(userId)}/transactions`, { method: "POST", body: JSON.stringify(input) }); }
 export type HistoryCadence = "daily" | "weekly" | "monthly" | "yearly";
 export type CustomerHistoryGenerationInput = { startDate: string; endDate: string; cadence: HistoryCadence; perPeriod: number; accountId: string; randomize: boolean };

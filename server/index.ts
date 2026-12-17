@@ -1258,6 +1258,10 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const amount = Number(req.body?.amount);
   const cents = Math.round(amount * 100);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || cents < 1) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
+  const fundingDescription = typeof req.body?.description === "string" ? req.body.description.trim() : "Account funding";
+  const fundingDate = typeof req.body?.date === "string" ? req.body.date.trim() : new Date().toISOString().slice(0, 10);
+  if (!/^[A-Za-z0-9 ,.&()\-]{1,80}$/.test(fundingDescription)) return res.status(400).json({ error: "Choose a valid funding description." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fundingDate) || new Date(`${fundingDate}T00:00:00Z`).toISOString().slice(0, 10) !== fundingDate || fundingDate > new Date().toISOString().slice(0, 10)) return res.status(400).json({ error: "Choose a valid funding date no later than today." });
   const idempotencyKey = typeof req.body?.idempotencyKey === "string" ? req.body.idempotencyKey.trim() : "";
   if (!isValidStaffFundingIdempotencyKey(idempotencyKey)) return res.status(400).json({ error: "Refresh the form and submit a valid funding request." });
   const requestedAccountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
@@ -1272,7 +1276,7 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
     const accountId = String(account.id);
     const accountKind = String(account.account_kind);
     const dashboardType = String(account.dashboard_type);
-    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, 'Staff funding', ${cents}, CURRENT_DATE, 'Positive balance credit posted by authorized staff', 'Staff funding', 'Posted', 'Staff funding', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents, staffFunding: true })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
+    const inserted = await tx`INSERT INTO transactions (id, user_id, account_id, name, amount_cents, transaction_date, description, category, status, method, reference, metadata) VALUES (${transactionId}, ${userId}, ${accountId}, ${fundingDescription}, ${cents}, ${fundingDate}::date, ${fundingDescription}, 'Staff funding', 'Posted', 'Staff funding', ${transactionId}, ${JSON.stringify({ staffId: String(staff.id), accountKind, dashboardType, amountCents: cents, staffFunding: true, originalLogoId: 'bravera-funding' })}::jsonb) ON CONFLICT (id) DO NOTHING RETURNING id`;
     if (!inserted.length) {
       const existing = await tx`SELECT user_id, account_id, amount_cents, metadata->>'staffId' AS staff_id FROM transactions WHERE id = ${transactionId}`;
       if (!existing.length || !matchesStaffFundingIdentity({

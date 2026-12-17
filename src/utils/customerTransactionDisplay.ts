@@ -52,7 +52,7 @@ function simplifyGeneratedTransactionDetails(name: string, description: string):
 }
 
 type SimulatedHistoryCandidate = Partial<Pick<Transaction, "name" | "description" | "category" | "method" | "reference">> & {
-  metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown } | null;
+  metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown; originalLogoId?: unknown } | null;
 };
 
 /**

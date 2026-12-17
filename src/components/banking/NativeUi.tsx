@@ -225,6 +225,7 @@ export function AccountSummary({
 function MerchantIcon({ transaction }: { transaction: Transaction }) {
   const name = transaction.name.toLowerCase();
   if (transaction.status === "Pending") return null;
+  if (transaction.metadata?.originalLogoId === "bravera-funding") return <img className="bank-merchant-icon bank-merchant-logo" src="/images/mobile/trimmed-menu-logo.png" alt="Bravera Bank" />;
   const logo = (file: string, alt: string) => (
     <img
       className="bank-merchant-icon bank-merchant-logo"

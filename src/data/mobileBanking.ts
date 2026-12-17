@@ -51,6 +51,7 @@ export type Transaction = {
   reference?: string;
   cancellableZelle?: boolean;
   zelleRecipient?: string;
+  metadata?: { simulated?: unknown; generator?: unknown; eventType?: unknown; originalLogoId?: unknown; [key: string]: unknown } | null;
 };
 
 export type ZelleContact = {
