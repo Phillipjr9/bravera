@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import { test, expect } from "@playwright/test";
 import customerApi from "../api/customer/[...path].js";
 import historyGenerationApi from "../api/staff/users/[userId]/generate-transactions.js";
-import customerTransactionApi from "../api/staff/users/[userId]/transactions/[transactionId].js";
 import staffApi from "../api/staff/[...path].js";
 import { normalizeApiUrl, normalizeNamespaceApiUrl } from "../server/normalizePath.js";
 
@@ -73,10 +72,10 @@ test("the customer Vercel catch-all reaches the support API instead of returning
   }
 });
 
-test("the explicit Vercel customer-transaction route reaches the staff API instead of returning 404", async () => {
+test("the staff catch-all reaches the customer-scoped transaction-correction route instead of returning 404", async () => {
   const server = createServer((req, res) => {
     req.url = "/users/customer.one/transactions/txn-123";
-    customerTransactionApi(req as never, res as never);
+    staffApi(req as never, res as never);
   });
 
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -84,7 +83,11 @@ test("the explicit Vercel customer-transaction route reaches the staff API inste
   if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
 
   try {
-    const response = await fetch(`http://127.0.0.1:${address.port}/`, { method: "PATCH" });
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Corrected imported row", amountCents: 74000, date: "2026-11-29", description: "Corrected details" }),
+    });
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
   } finally {
