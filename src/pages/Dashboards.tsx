@@ -818,16 +818,26 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
   useEffect(() => {
     if (previewMode) return;
     let cancelled = false;
-    void apiGetLedger().then((remote) => {
-      if (!cancelled && remote) {
-        setLedger(withDesignTransactions({
-          adjustments: remote.adjustments ?? {},
-          transactions: remote.transactions ?? [],
-        }));
-      }
-    });
+    const refreshLedger = () => {
+      if (document.visibilityState !== "visible") return;
+      void apiGetLedger().then((remote) => {
+        if (!cancelled && remote) {
+          setLedger(withDesignTransactions({
+            adjustments: remote.adjustments ?? {},
+            transactions: remote.transactions ?? [],
+          }));
+        }
+      });
+    };
+    refreshLedger();
+    window.addEventListener("focus", refreshLedger);
+    document.addEventListener("visibilitychange", refreshLedger);
+    const refreshTimer = window.setInterval(refreshLedger, 30_000);
     return () => {
       cancelled = true;
+      window.removeEventListener("focus", refreshLedger);
+      document.removeEventListener("visibilitychange", refreshLedger);
+      window.clearInterval(refreshTimer);
     };
   }, [previewMode, setLedger]);
   const [notes, setNotes] = useLocalStore<Record<string, string>>(
