@@ -138,6 +138,7 @@ import {
 import { apiChangePassword, apiChangePin, apiCreateOwnAccount, apiGetAccounts, apiGetCustomerCards, apiSetCustomerCardOn, apiReorderCustomerCard, apiGetCustomerMessages, apiGetLedger, apiGetScheduled, apiCancelScheduled, apiLockPin, apiLogout, apiPostOperation, apiSendCustomerMessage, apiUpdateCustomerContact, apiVerifyPin, type ApiAccount, type CustomerAccountProduct, type ApiCustomerMessage } from "../utils/api";
 import { EMPTY_SESSION, PREVIEW_SESSION, type AuthSession } from "../utils/session";
 import { accountBalanceWithAdjustment } from "../utils/accountBalance";
+import { selectDashboardOverviewTransactions } from "../utils/transactionOverview";
 import {
   toCustomerFacingTransaction,
   withoutSimulatedHistoryTransactions,
@@ -1821,9 +1822,10 @@ export function DashboardPage({ type, previewMode = false }: { type: DashboardTy
       (groups[item.date] ||= []).push(item);
       return groups;
     }, {});
-  const overview = transactions
-    .filter((item) => visibleAccountIds.includes(item.accountId))
-    .slice(0, 6);
+  const overview = selectDashboardOverviewTransactions(
+    transactions,
+    displayAccounts.map((item) => item.id),
+  );
 
   const activeInspectedId =
     selectedTransaction?.id || (isDesktop && !params.has("transaction") ? history[0]?.id : undefined);
