@@ -329,7 +329,7 @@ test.describe("staff simulated history generator", () => {
         startDate: expect.any(String),
         endDate: expect.any(String),
         cadence: "weekly",
-        perPeriod: 2,
+        perPeriod: 3,
         accountId: "all",
         randomize: true,
       },

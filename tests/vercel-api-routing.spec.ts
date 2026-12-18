@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect } from "@playwright/test";
+import rootApi from "../api/[...path].js";
 import customerApi from "../api/customer/[...path].js";
 import customerTransactionsApi from "../api/staff/users/[userId]/transactions.js";
 import staffApi from "../api/staff/[...path].js";
@@ -28,6 +29,52 @@ test("root Vercel catch-all retains complete API paths", () => {
     .toBe("/api/staff/users/customer.one");
   expect(normalizeApiUrl({ url: "/api/staff/users/customer.one" }))
     .toBe("/api/staff/users/customer.one");
+  expect(normalizeApiUrl({
+    url: "/api/[...path]?path=staff/users/customer.one/generate-transactions",
+    query: { path: "staff/users/customer.one/generate-transactions" },
+  })).toBe("/api/staff/users/customer.one/generate-transactions");
+  expect(normalizeApiUrl({
+    url: "/api/[...path]?...path=staff/users/customer.one/generate-transactions",
+    query: { "...path": ["staff", "users", "customer.one", "generate-transactions"] },
+  })).toBe("/api/staff/users/customer.one/generate-transactions");
+});
+
+test("Vercel explicitly routes multi-segment API paths to the root dispatcher", () => {
+  const config = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8")) as {
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+  expect(config.rewrites[0]).toEqual({
+    source: "/api/:path*",
+    destination: "/api/[...path]",
+  });
+  expect(config.rewrites.at(-1)?.destination).toBe("/index.html");
+});
+
+test("the root Vercel rewrite target dispatches nested generated-history paths", async () => {
+  const server = createServer((req, res) => {
+    // This is the destination shape emitted by Vercel's routing compiler for
+    // the explicit /api/:path* rewrite, including its captured path parameter.
+    req.url = "/api/[...path]?path=staff/users/customer.one/generate-transactions";
+    (req as typeof req & { query: Record<string, string> }).query = {
+      path: "staff/users/customer.one/generate-transactions",
+    };
+    rootApi(req as never, res as never);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Test API server did not bind to a port.");
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Sign in to the staff console first." });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
 });
 
 test("staff namespace catch-all restores the prefix when Vercel gives only the route tail", () => {

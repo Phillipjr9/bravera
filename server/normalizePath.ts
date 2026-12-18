@@ -24,11 +24,21 @@ function requestUrl(req: VercelRequestPath) {
 export function normalizeApiUrl(req: VercelRequestPath) {
   const parsed = requestUrl(req);
   let pathname = parsed.pathname;
-  const tail = pathTail(req.query?.path);
+  const tail = pathTail(
+    req.query?.path
+    ?? req.query?.["...path"]
+    ?? parsed.searchParams.get("path")
+    ?? parsed.searchParams.get("...path")
+    ?? undefined,
+  );
+  const isRootCatchall = pathname === "/"
+    || pathname === "/api"
+    || /^\/api\/\[\.\.\.[^\]]+\]\/?$/.test(pathname);
 
-  if ((pathname === "/" || pathname === "/api") && tail) {
+  if (isRootCatchall && tail) {
     pathname = `/api/${removeApiPrefix(tail)}`;
     parsed.searchParams.delete("path");
+    parsed.searchParams.delete("...path");
   } else if (!pathname.startsWith("/api/")) {
     pathname = `/api${pathname.startsWith("/") ? "" : "/"}${pathname}`;
   }
