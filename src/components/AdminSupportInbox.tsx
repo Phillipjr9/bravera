@@ -46,12 +46,12 @@ export function AdminSupportInbox() {
   }
 
   return <section className="ac-panel ac-support-inbox">
-    <header className="ac-panel-head"><div><h2>Customer support inbox</h2><p>Chat with customers assigned to your account team. Admins only see customers they created.</p></div><button className="ac-explorer-page" onClick={() => void refreshInbox()}>Refresh</button></header>
+    <header className="ac-panel-head"><div><h2>Customer support inbox</h2><p>Chat with any customer. Full Administrators and Admins can see all customer conversations.</p></div><button className="ac-explorer-page" onClick={() => void refreshInbox()}>Refresh</button></header>
     {error && <p className="ac-error" role="alert">{error}</p>}
     <div className="ac-inbox-layout">
       <aside className="ac-inbox-list" aria-label="Customer conversations">
         {conversations.map((item) => <button key={item.userId} className={selectedId === item.userId ? "active" : ""} onClick={() => setSelectedId(item.userId)}><strong>{item.first} {item.last}</strong><small>{item.userId}</small><span>{item.lastMessage ? `${item.lastSender === "customer" ? "Customer: " : "You: "}${item.lastMessage}` : "No messages yet · Start a chat"}</span></button>)}
-        {!conversations.length && <p className="ac-empty">No customers are assigned to your support scope yet.</p>}
+        {!conversations.length && <p className="ac-empty">No customer conversations are available yet.</p>}
       </aside>
       <div className="ac-inbox-thread">
         {selected ? <><div className="ac-inbox-customer"><strong>{selected.first} {selected.last}</strong><small>{selected.email} · {selected.userId}</small></div>

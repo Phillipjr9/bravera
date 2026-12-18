@@ -48,10 +48,14 @@ test("only open or investigating disputes without a prior refund are refundable"
   assert.equal(isDisputeRefundEligible("open", "refund-1"), false);
 });
 
-test("deposit overdraft protection applies only to non-super-admin negative adjustments", () => {
-  assert.equal(wouldOverdrawDeposit("limited_admin", "deposit", 1000, -1200), true);
-  assert.equal(wouldOverdrawDeposit("limited_admin", "deposit", 1000, -500), false);
-  assert.equal(wouldOverdrawDeposit("super_admin", "deposit", 1000, -1200), false);
-  assert.equal(wouldOverdrawDeposit("limited_admin", "credit", 1000, -1200), false);
-  assert.equal(wouldOverdrawDeposit("limited_admin", "deposit", 1000, 0), false);
+test("Full Administrators and Admins share balance permissions while other roles retain overdraft protection", () => {
+  for (const role of ["super_admin", "limited_admin"]) {
+    assert.equal(wouldOverdrawDeposit(role, "deposit", 1000, -1200), false);
+    assert.equal(wouldOverdrawDeposit(role, "deposit", 1000, -500), false);
+    assert.equal(wouldOverdrawDeposit(role, "credit", 1000, -1200), false);
+    assert.equal(wouldOverdrawDeposit(role, "deposit", 1000, 0), false);
+  }
+  assert.equal(wouldOverdrawDeposit("compliance", "deposit", 1000, -1200), true);
+  assert.equal(wouldOverdrawDeposit("teller", "deposit", 1000, -1200), true);
+  assert.equal(wouldOverdrawDeposit("compliance", "credit", 1000, -1200), false);
 });

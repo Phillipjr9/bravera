@@ -186,23 +186,6 @@ async function currentStaff(req: Request) {
   return staff;
 }
 
-async function requireSuperAdmin(req: Request, res: Response) {
-  const staff = await currentStaff(req);
-  if (!staff) {
-    res.status(401).json({ error: "Sign in to the staff console first." });
-    return null;
-  }
-  if (staff.role !== "super_admin") {
-    res.status(403).json({ error: "Only a Full Administrator can manage staff accounts." });
-    return null;
-  }
-  if (!staffSql) {
-    res.status(503).json({ error: "The database is unavailable." });
-    return null;
-  }
-  return staff;
-}
-
 async function requireOperationalStaff(req: Request, res: Response) {
   const staff = await currentStaff(req);
   if (!staff) {
@@ -242,7 +225,7 @@ app.get("/api/config/support", async (_req, res) => {
 });
 
 app.put("/api/staff/settings/support", async (req, res) => {
-  const staff = await requireSuperAdmin(req, res);
+  const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const phone = typeof req.body?.phone === "string" ? req.body.phone.trim() : "";
@@ -471,7 +454,7 @@ app.post("/api/auth/lock", async (req, res) => {
 app.get("/api/staff/disputes", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
-  const disputes = staff.role === "super_admin"
+  const disputes = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT d.id, d.user_id AS "userId", u.first_name AS first, u.last_name AS last, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt", d.updated_at AS "updatedAt" FROM transaction_disputes d JOIN users u ON u.user_id = d.user_id JOIN transactions t ON t.id = d.transaction_id ORDER BY d.updated_at DESC LIMIT 500`
     : await staffSql!`SELECT d.id, d.user_id AS "userId", u.first_name AS first, u.last_name AS last, d.transaction_id AS "transactionId", t.name AS "transactionName", t.amount_cents AS "amountCents", t.transaction_date AS "transactionDate", d.reason, d.details, d.status, d.resolution, d.refund_transaction_id AS "refundTransactionId", d.refunded_at AS "refundedAt", d.created_at AS "createdAt", d.updated_at AS "updatedAt" FROM transaction_disputes d JOIN users u ON u.user_id = d.user_id JOIN transactions t ON t.id = d.transaction_id WHERE u.created_by_staff_id = ${String(staff.id)} ORDER BY d.updated_at DESC LIMIT 500`;
   return res.json({ disputes });
@@ -485,7 +468,7 @@ app.patch("/api/staff/disputes/:id", async (req, res) => {
   const resolution = typeof req.body?.resolution === "string" ? req.body.resolution.trim() : "";
   if (!["open", "investigating", "resolved", "rejected"].includes(status) || resolution.length > 2000) return res.status(400).json({ error: "Choose a valid status and resolution note." });
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT user_id FROM transaction_disputes WHERE id = ${id} FOR UPDATE`
       : await tx`SELECT d.user_id FROM transaction_disputes d JOIN users u ON u.user_id = d.user_id WHERE d.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF d`;
     if (!rows.length) return false;
@@ -503,7 +486,7 @@ app.post("/api/staff/disputes/:id/refund", async (req, res) => {
   if (!staff) return;
   const id = String(req.params.id || "");
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, d.status AS dispute_status, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id WHERE d.id = ${id} FOR UPDATE OF d, t`
       : await tx`SELECT d.user_id, d.transaction_id, d.refund_transaction_id, d.status AS dispute_status, t.account_id, t.amount_cents, t.name FROM transaction_disputes d JOIN transactions t ON t.id = d.transaction_id JOIN users u ON u.user_id = d.user_id WHERE d.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF d, t, u`;
     if (!rows.length) return { error: "missing" as const };
@@ -569,17 +552,17 @@ app.get("/api/staff/session", async (req, res) => {
 app.get("/api/staff/overview", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
-  const summary = staff.role === "super_admin"
+  const summary = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT count(DISTINCT u.user_id)::int AS customers, count(DISTINCT a.id)::int AS accounts, COALESCE(sum(CASE WHEN a.account_kind = 'deposit' THEN a.balance_cents + COALESCE(la.adjustment_cents, 0) ELSE 0 END), 0) AS deposit_cents FROM users u LEFT JOIN accounts a ON a.user_id = u.user_id LEFT JOIN ledger_adjustments la ON la.account_id = a.id`
     : await staffSql!`SELECT count(DISTINCT u.user_id)::int AS customers, count(DISTINCT a.id)::int AS accounts, COALESCE(sum(CASE WHEN a.account_kind = 'deposit' THEN a.balance_cents + COALESCE(la.adjustment_cents, 0) ELSE 0 END), 0) AS deposit_cents FROM users u LEFT JOIN accounts a ON a.user_id = u.user_id LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE u.created_by_staff_id = ${String(staff.id)}`;
-  const monthly = staff.role === "super_admin"
+  const monthly = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT date_trunc('month', t.transaction_date)::date AS month, count(*)::int AS transactions, COALESCE(sum(abs(t.amount_cents)), 0) AS volume_cents FROM transactions t WHERE t.transaction_date >= date_trunc('month', current_date) - interval '5 months' GROUP BY 1 ORDER BY 1`
     : await staffSql!`SELECT date_trunc('month', t.transaction_date)::date AS month, count(*)::int AS transactions, COALESCE(sum(abs(t.amount_cents)), 0) AS volume_cents FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE u.created_by_staff_id = ${String(staff.id)} AND t.transaction_date >= date_trunc('month', current_date) - interval '5 months' GROUP BY 1 ORDER BY 1`;
   const cases = await staffSql!`SELECT status, count(*)::int AS count FROM monitoring_cases GROUP BY status`;
   return res.json({ summary: summary[0], monthly: monthly.map((row) => ({ month: String(row.month).slice(0, 10), transactions: Number(row.transactions), volumeCents: Number(row.volume_cents) })), cases: cases.map((row) => ({ status: String(row.status), count: Number(row.count) })) });
 });
 
-// Cross-customer transaction explorer. Admins are strictly scoped to customers they created.
+// Cross-customer transaction explorer. Full Administrators and Admins have global scope.
 app.get("/api/staff/transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
@@ -597,7 +580,7 @@ app.get("/api/staff/transactions", async (req, res) => {
   // both sides of the predicate.
   const fromDate = from || null;
   const toDate = to || null;
-  const rows = staff.role === "super_admin"
+  const rows = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${fromDate}::date IS NULL OR t.transaction_date >= ${fromDate}::date) AND (${toDate}::date IS NULL OR t.transaction_date <= ${toDate}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`
     : await staffSql!`SELECT t.id, t.user_id AS "userId", u.first_name AS first, u.last_name AS last, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN users u ON u.user_id = t.user_id WHERE u.created_by_staff_id = ${String(staff.id)} AND (${q} = '' OR concat_ws(' ', u.first_name, u.last_name, u.email, u.user_id, a.name, t.name, t.description, t.category) ILIKE ${'%' + q + '%'}) AND (${status} = '' OR t.status = ${status}) AND (${fromDate}::date IS NULL OR t.transaction_date >= ${fromDate}::date) AND (${toDate}::date IS NULL OR t.transaction_date <= ${toDate}::date) ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT ${limit} OFFSET ${offset}`;
   return res.json({ transactions: rows, limit, offset });
@@ -616,7 +599,7 @@ app.patch("/api/staff/transactions/:id", async (req, res) => {
   if (!id || !name || name.length > 120 || description.length > 500 || !Number.isSafeInteger(amountCents) || Math.abs(amountCents) > 100000000 || !parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || date > today)
     return res.status(400).json({ error: "Provide a valid name, signed amount, description, and non-future date." });
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t WHERE t.id = ${id} FOR UPDATE`
       : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
@@ -656,7 +639,7 @@ app.delete("/api/staff/transactions/:id", async (req, res) => {
   if (!id) return res.status(400).json({ error: "Choose a transaction to remove." });
   if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm transaction removal." });
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t WHERE t.id = ${id} FOR UPDATE`
       : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
@@ -777,13 +760,13 @@ app.post("/api/staff/cases/:id/notes", async (req, res) => {
 });
 
 app.get("/api/staff/members", async (req, res) => {
-  if (!await requireSuperAdmin(req, res)) return;
+  if (!await requireOperationalStaff(req, res)) return;
   const staff = await staffSql!`SELECT id, name, email, role, active, created_at AS "createdAt" FROM staff_members ORDER BY created_at, name`;
   return res.json({ staff });
 });
 
 app.post("/api/staff/members", async (req, res) => {
-  const actor = await requireSuperAdmin(req, res);
+  const actor = await requireOperationalStaff(req, res);
   if (!actor) return;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
@@ -805,7 +788,7 @@ app.post("/api/staff/members", async (req, res) => {
 });
 
 app.patch("/api/staff/members/:id", async (req, res) => {
-  const actor = await requireSuperAdmin(req, res);
+  const actor = await requireOperationalStaff(req, res);
   if (!actor) return;
   const id = String(req.params.id);
   const targetRows = await staffSql!`SELECT id, name, email, role, active FROM staff_members WHERE id = ${id} LIMIT 1`;
@@ -842,7 +825,7 @@ app.patch("/api/staff/members/:id", async (req, res) => {
 });
 
 app.delete("/api/staff/members/:id", async (req, res) => {
-  const actor = await requireSuperAdmin(req, res);
+  const actor = await requireOperationalStaff(req, res);
   if (!actor) return;
   const id = String(req.params.id || "");
   if (id === String(actor.id)) return res.status(400).json({ error: "You cannot remove the staff account currently in use." });
@@ -905,7 +888,7 @@ app.post("/api/staff/users", async (req, res) => {
 app.get("/api/staff/users", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
-  const users = staff.role === "super_admin"
+  const users = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT user_id AS "userId", first_name AS first, last_name AS last, email, member_since AS "memberSince", (pin_hash IS NOT NULL AND pin_salt IS NOT NULL) AS "hasPin", is_restricted AS "isRestricted", created_by_staff_id AS "createdByStaffId" FROM users ORDER BY created_at DESC LIMIT 1000`
     : await staffSql!`SELECT user_id AS "userId", first_name AS first, last_name AS last, email, member_since AS "memberSince", (pin_hash IS NOT NULL AND pin_salt IS NOT NULL) AS "hasPin", is_restricted AS "isRestricted", created_by_staff_id AS "createdByStaffId" FROM users WHERE created_by_staff_id = ${String(staff.id)} ORDER BY created_at DESC LIMIT 1000`;
   return res.json({ users });
@@ -920,7 +903,7 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
   if (!ids.length || ids.length > 100 || !["restrict", "reinstate", "delete"].includes(action)) return res.status(400).json({ error: "Choose 1–100 customers and a valid access action." });
   const restricted = action === "restrict";
   const result = await staffSql!.begin(async (tx) => {
-    const customers = staff.role === "super_admin"
+    const customers = isOperationalStaffRole(staff.role)
       ? await tx`SELECT user_id, first_name, last_name FROM users WHERE user_id = ANY(${ids}::text[]) FOR UPDATE`
       : await tx`SELECT user_id, first_name, last_name FROM users WHERE user_id = ANY(${ids}::text[]) AND created_by_staff_id = ${String(staff.id)} FOR UPDATE`;
     if (customers.length !== ids.length) return "scope" as const;
@@ -935,32 +918,29 @@ app.post("/api/staff/users/bulk-access", async (req, res) => {
     await tx`INSERT INTO audit_entries (id, actor, role, action, target, detail) VALUES (${randomUUID()}, ${String(staff.email)}, ${String(staff.role)}, ${restricted ? "Customers bulk restricted" : "Customers bulk reinstated"}, ${String(ids.length)}, ${JSON.stringify({ userIds: ids })})`;
     return "updated" as const;
   });
-  if (result === "scope") return res.status(403).json({ error: "One or more customers are unavailable to your account." });
+  if (result === "scope") return res.status(403).json({ error: "Customer administration requires Full Administrator or Admin access." });
   // Clean the legacy mirror only after the database transaction commits.
   if (result === "deleted") for (const userId of ids) deleteUser(userId);
   return res.json({ ok: true, count: ids.length, isRestricted: restricted, deleted: result === "deleted" });
 });
 
-async function ensureStaffOwnsCustomer(staff: any, userId: string, res: Response) {
-  if (String(staff.role) === "super_admin") return true;
-  const rows = await staffSql!`SELECT created_by_staff_id FROM users WHERE lower(user_id) = ${userId.toLowerCase()} LIMIT 1`;
-  if (!rows.length) { res.status(404).json({ error: "Customer not found." }); return false; }
-  if (!canAccessCustomerScope(staff.role, staff.id, rows[0].created_by_staff_id)) {
-    res.status(403).json({ error: "Admins can manage customers and accounts only within their assigned customer scope." });
+async function ensureStaffCanAccessCustomer(staff: any, userId: string, res: Response) {
+  if (!canAccessCustomerScope(staff.role)) {
+    res.status(403).json({ error: "Customer administration requires Full Administrator or Admin access." });
     return false;
   }
+  const rows = await staffSql!`SELECT 1 FROM users WHERE lower(user_id) = ${userId.toLowerCase()} LIMIT 1`;
+  if (!rows.length) { res.status(404).json({ error: "Customer not found." }); return false; }
   return true;
 }
 
 app.patch("/api/staff/users/:userId/owner", async (req, res) => {
-  const staff = await currentStaff(req);
-  if (!staff) return res.status(401).json({ error: "Sign in to the staff console first." });
-  if (staff.role !== "super_admin") return res.status(403).json({ error: "Only a Full Administrator can reassign customer ownership." });
-  if (!staffSql) return res.status(503).json({ error: "The database is unavailable." });
+  const staff = await requireOperationalStaff(req, res);
+  if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const ownerStaffId = req.body?.ownerStaffId === null || req.body?.ownerStaffId === "" ? null : String(req.body?.ownerStaffId || "").trim();
   if (ownerStaffId && ownerStaffId.length > 160) return res.status(400).json({ error: "Choose an active Admin." });
-  const result = await staffSql.begin(async (tx) => {
+  const result = await staffSql!.begin(async (tx) => {
     const users = await tx`SELECT user_id, created_by_staff_id FROM users WHERE lower(user_id) = ${userId} FOR UPDATE`;
     if (!users.length) return "missing" as const;
     if (ownerStaffId) {
@@ -981,7 +961,7 @@ app.post("/api/staff/users/:userId/password", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "The new password must be 8 to 128 characters." });
   const salt = randomBytes(16).toString("hex");
@@ -1001,7 +981,7 @@ app.patch("/api/staff/users/:userId/profile", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const first = typeof req.body?.first === "string" ? req.body.first.trim() : "";
   const last = typeof req.body?.last === "string" ? req.body.last.trim() : "";
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
@@ -1025,7 +1005,7 @@ app.post("/api/staff/users/:userId/accounts", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const productType = String(req.body?.productType || "checking");
   const product = ACCOUNT_PRODUCTS[productType];
@@ -1049,7 +1029,7 @@ app.get("/api/staff/users/:userId/accounts", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const accounts = await staffSql!`SELECT a.id, a.name, a.account_kind AS kind, a.dashboard_type AS "dashboardType", a.masked_number AS "maskedNumber", a.balance_cents + COALESCE(la.adjustment_cents, 0) AS "balanceCents", a.is_locked AS "isLocked" FROM accounts a LEFT JOIN ledger_adjustments la ON la.account_id = a.id WHERE a.user_id = ${userId} ORDER BY a.created_at, a.name`;
   return res.json({ accounts });
 });
@@ -1058,7 +1038,7 @@ app.post("/api/staff/users/:userId/accounts/bulk-lock", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const rawIds: unknown = req.body?.accountIds;
   const accountIds: string[] = Array.isArray(rawIds) ? Array.from(new Set((rawIds as unknown[]).filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean))) : [];
   const locked = req.body?.locked;
@@ -1078,7 +1058,7 @@ app.patch("/api/staff/users/:userId/accounts/:accountId/lock", async (req, res) 
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const locked = req.body?.locked;
   if (typeof locked !== "boolean") return res.status(400).json({ error: "Choose locked or unlocked status." });
   const rows = await staffSql!`UPDATE accounts SET is_locked = ${locked}, updated_at = now() WHERE id = ${String(req.params.accountId)} AND user_id = ${userId} RETURNING id`;
@@ -1092,7 +1072,7 @@ app.get("/api/staff/users/:userId/accounts/:accountId/statement", async (req, re
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
   const accountId = String(req.params.accountId || "").trim();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const accountRows = await staffSql!`SELECT id, name, account_kind, masked_number, balance_cents, created_at::date AS opened_date FROM accounts WHERE id = ${accountId} AND user_id = ${userId} LIMIT 1`;
   if (!accountRows.length) return res.status(404).json({ error: "Account not found for this customer." });
   const account = accountRows[0];
@@ -1113,7 +1093,7 @@ app.delete("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const accountId = String(req.params.accountId || "").trim();
   const result = await staffSql!.begin(async (tx) => {
     const accounts = await tx`SELECT id, name, account_kind FROM accounts WHERE id = ${accountId} AND user_id = ${userId} FOR UPDATE`;
@@ -1138,7 +1118,7 @@ app.patch("/api/staff/users/:userId/accounts/:accountId", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const accountId = String(req.params.accountId || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const hasTargetBalance = Object.prototype.hasOwnProperty.call(req.body ?? {}, "balanceCents");
@@ -1171,7 +1151,7 @@ app.get("/api/staff/users/:userId/transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const rows = await staffSql!`SELECT t.id, t.name, t.amount_cents AS "amountCents", t.transaction_date AS date, t.description, t.category, t.status, t.method, a.name AS "accountName" FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.user_id = ${userId} ORDER BY t.transaction_date DESC, t.created_at DESC LIMIT 500`;
   return res.json({ transactions: rows });
 });
@@ -1180,7 +1160,7 @@ async function correctCustomerHistoryTransaction(req: Request, res: Response) {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const id = String(req.params.transactionId || req.body?.transactionId || "").trim();
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
   const description = typeof req.body?.description === "string" ? req.body.description.trim() : "";
@@ -1192,7 +1172,7 @@ async function correctCustomerHistoryTransaction(req: Request, res: Response) {
     return res.status(400).json({ error: "Provide a valid description, signed amount, and non-future date." });
   }
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t WHERE t.id = ${id} AND t.user_id = ${userId} FOR UPDATE`
       : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.description, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND t.user_id = ${userId} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
@@ -1232,12 +1212,12 @@ async function removeCustomerHistoryTransaction(req: Request, res: Response) {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const id = String(req.params.transactionId || req.body?.transactionId || "").trim();
   if (!id) return res.status(400).json({ error: "Choose a transaction to remove." });
   if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm transaction removal." });
   const result = await staffSql!.begin(async (tx) => {
-    const rows = staff.role === "super_admin"
+    const rows = isOperationalStaffRole(staff.role)
       ? await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t WHERE t.id = ${id} AND t.user_id = ${userId} FOR UPDATE`
       : await tx`SELECT t.id, t.user_id, t.account_id, t.name, t.amount_cents, t.transaction_date, t.status FROM transactions t JOIN users u ON u.user_id = t.user_id WHERE t.id = ${id} AND t.user_id = ${userId} AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF t, u`;
     if (!rows.length) return null;
@@ -1271,7 +1251,7 @@ app.post("/api/staff/users/:userId/fund", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const amount = Number(req.body?.amount);
   const cents = Math.round(amount * 100);
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000 || cents < 1) return res.status(400).json({ error: "Enter a funding amount between $0.01 and $1,000,000." });
@@ -1324,7 +1304,7 @@ app.post("/api/staff/users/:userId/transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const amount = Number(req.body?.amount);
   const direction = req.body?.direction;
   const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
@@ -1371,7 +1351,7 @@ app.post("/api/staff/users/:userId/generate-transactions", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
 
   const startDate = req.body?.startDate;
   const endDate = req.body?.endDate;
@@ -1497,7 +1477,7 @@ app.post("/api/staff/users/:userId/generate-transactions", async (req, res) => {
 app.get("/api/staff/messages/inbox", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
-  const conversations = staff.role === "super_admin"
+  const conversations = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT u.user_id AS "userId", u.first_name AS first, u.last_name AS last, u.email, m.body AS "lastMessage", m.sender AS "lastSender", m.created_at AS "lastMessageAt" FROM users u LEFT JOIN LATERAL (SELECT body, sender, created_at FROM customer_staff_messages WHERE user_id = u.user_id ORDER BY created_at DESC LIMIT 1) m ON true ORDER BY m.created_at DESC NULLS LAST, u.last_name, u.first_name LIMIT 1000`
     : await staffSql!`SELECT u.user_id AS "userId", u.first_name AS first, u.last_name AS last, u.email, m.body AS "lastMessage", m.sender AS "lastSender", m.created_at AS "lastMessageAt" FROM users u LEFT JOIN LATERAL (SELECT body, sender, created_at FROM customer_staff_messages WHERE user_id = u.user_id ORDER BY created_at DESC LIMIT 1) m ON true WHERE u.created_by_staff_id = ${String(staff.id)} ORDER BY m.created_at DESC NULLS LAST, u.last_name, u.first_name LIMIT 1000`;
   return res.json({ conversations });
@@ -1507,7 +1487,7 @@ app.get("/api/staff/users/:userId/messages", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const messages = await staffSql!`SELECT id, staff_id AS "staffId", staff_name AS "staffName", sender, body, created_at AS "createdAt" FROM customer_staff_messages WHERE user_id = ${userId} ORDER BY created_at ASC LIMIT 500`;
   return res.json({ messages });
 });
@@ -1516,7 +1496,7 @@ app.post("/api/staff/users/:userId/messages", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
   if (!body || body.length > 4000) return res.status(400).json({ error: "Enter a message up to 4000 characters." });
   const id = randomUUID();
@@ -1559,7 +1539,7 @@ app.post("/api/staff/users/:userId/pin", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const pin = String(req.body?.pin || "").trim();
   if (!isValidPin(pin)) return res.status(400).json({ error: "PIN must be exactly 4 digits." });
   const salt = randomBytes(16).toString("hex");
@@ -1575,7 +1555,7 @@ app.patch("/api/staff/users/:userId/access", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
   const userId = String(req.params.userId || "").trim().toLowerCase();
-  if (!await ensureStaffOwnsCustomer(staff, userId, res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, userId, res)) return;
   const restricted = req.body?.restricted;
   if (typeof restricted !== "boolean") return res.status(400).json({ error: "Choose restricted or active access." });
   const rows = await staffSql!`UPDATE users SET is_restricted = ${restricted}, updated_at = now() WHERE lower(user_id) = ${userId} OR lower(email) = ${userId} RETURNING user_id`;
@@ -1587,7 +1567,7 @@ app.patch("/api/staff/users/:userId/access", async (req, res) => {
 app.get("/api/staff/cards", async (req, res) => {
   const staff = await requireOperationalStaff(req, res);
   if (!staff) return;
-  const cards = staff.role === "super_admin"
+  const cards = isOperationalStaffRole(staff.role)
     ? await staffSql!`SELECT id, user_id AS "userId", account_id AS "accountId", label, product, last4, network, holder, expires, is_active AS active FROM cards ORDER BY created_at DESC`
     : await staffSql!`SELECT c.id, c.user_id AS "userId", c.account_id AS "accountId", c.label, c.product, c.last4, c.network, c.holder, c.expires, c.is_active AS active FROM cards c JOIN users u ON u.user_id = c.user_id WHERE u.created_by_staff_id = ${String(staff.id)} ORDER BY c.created_at DESC`;
   return res.json({ cards });
@@ -1601,7 +1581,7 @@ app.post("/api/staff/cards/bulk", async (req, res) => {
   const active = req.body?.active;
   if (!ids.length || ids.length > 100 || typeof active !== "boolean") return res.status(400).json({ error: "Choose 1–100 cards and an active or frozen state." });
   const result = await staffSql!.begin(async (tx) => {
-    const cards = staff.role === "super_admin"
+    const cards = isOperationalStaffRole(staff.role)
       ? await tx`SELECT id FROM cards WHERE id = ANY(${ids}::text[]) FOR UPDATE`
       : await tx`SELECT c.id FROM cards c JOIN users u ON u.user_id = c.user_id WHERE c.id = ANY(${ids}::text[]) AND u.created_by_staff_id = ${String(staff.id)} FOR UPDATE OF c`;
     if (cards.length !== ids.length) return false;
@@ -1619,7 +1599,7 @@ app.patch("/api/staff/cards/:id", async (req, res) => {
   const id = String(req.params.id);
   const card = await staffSql!`SELECT user_id FROM cards WHERE id = ${id} LIMIT 1`;
   if (!card.length) return res.status(404).json({ error: "Card not found." });
-  if (!await ensureStaffOwnsCustomer(staff, String(card[0].user_id), res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, String(card[0].user_id), res)) return;
   const active = req.body?.active;
   if (typeof active !== "boolean") return res.status(400).json({ error: "Choose active or frozen status." });
   const rows = await staffSql!`UPDATE cards SET is_active = ${active} WHERE id = ${String(req.params.id)} RETURNING id`;
@@ -1634,7 +1614,7 @@ app.post("/api/staff/cards/:id/reissue", async (req, res) => {
   const id = String(req.params.id);
   const card = await staffSql!`SELECT user_id FROM cards WHERE id = ${id} LIMIT 1`;
   if (!card.length) return res.status(404).json({ error: "Card not found." });
-  if (!await ensureStaffOwnsCustomer(staff, String(card[0].user_id), res)) return;
+  if (!await ensureStaffCanAccessCustomer(staff, String(card[0].user_id), res)) return;
   const issued = await staffSql!.begin(async (tx) => {
     const cards = await tx`SELECT user_id, account_id, label, product, network, holder FROM cards WHERE id = ${id} FOR UPDATE`;
     if (!cards.length) return null;

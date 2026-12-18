@@ -40,11 +40,11 @@ async function openDashboard(page: Page, role: "super_admin" | "limited_admin") 
       return json({ ok: true, role, name: role === "super_admin" ? "Alex Administrator" : "Taylor Admin", email: "staff@example.com" });
     }
     if (pathname === "/api/staff/users") {
-      return json({ users: role === "super_admin" ? customers : [customers[0]] });
+      return json({ users: customers });
     }
     if (pathname === "/api/staff/overview") {
       return json({
-        summary: { customers: role === "super_admin" ? 2 : 1, accounts: 3, deposit_cents: 425000 },
+        summary: { customers: 2, accounts: 3, deposit_cents: 425000 },
         monthly: [{ month, transactions: 12, volumeCents: 87500 }],
         cases: [{ status: "open", count: 2 }],
       });
@@ -67,21 +67,22 @@ test("Full Administrator overview presents organization-wide scope and controls"
   await expect(scope.getByText("Organization-wide customer records")).toBeVisible();
   await expect(scope.getByText("Available in Settings")).toBeVisible();
   await expect(page.getByText("Organization-wide oversight")).toBeVisible();
-  await expect(page.locator(".ac-section-count")).toHaveText("9 AREAS");
+  await expect(page.locator(".ac-section-count")).toHaveText("10 AREAS");
 
   await page.getByRole("navigation", { name: "Admin navigation" }).getByRole("button", { name: "Customers" }).click();
   await expect(page.getByRole("heading", { name: "Customer directory" })).toBeVisible();
 });
 
-test("Admin overview clearly limits customer and staff-control scope", async ({ page }) => {
+test("Admin overview presents the same organization-wide scope and controls", async ({ page }) => {
   await openDashboard(page, "limited_admin");
 
   const scope = page.locator(".ac-overview-scope");
-  await expect(scope.getByRole("heading", { name: "Assigned-customer access" })).toBeVisible();
-  await expect(scope.getByText("Assigned customer records")).toBeVisible();
-  await expect(scope.getByText("Reserved for Full Administrators")).toBeVisible();
-  await expect(page.locator(".ac-overview-banner").getByText("Your assigned customer portfolio", { exact: true })).toBeVisible();
-  await expect(page.locator(".ac-overview-info p")).toContainText("Staff and role administration, customer ownership changes, and global support-contact updates remain Full Administrator-only.");
+  await expect(scope.getByRole("heading", { name: "Full portfolio access" })).toBeVisible();
+  await expect(scope.getByText("Organization-wide customer records")).toBeVisible();
+  await expect(scope.getByText("Available in Settings")).toBeVisible();
+  await expect(page.locator(".ac-overview-banner").getByText("Organization-wide oversight", { exact: true })).toBeVisible();
+  await expect(page.locator(".ac-overview-info p")).toContainText("You have organization-wide customer scope. Staff and role administration, customer ownership changes, and global support-contact updates are available in Settings.");
+  await expect(page.locator(".ac-section-count")).toHaveText("10 AREAS");
 });
 
 test("Admin overview stays within a narrow mobile viewport", async ({ page }) => {

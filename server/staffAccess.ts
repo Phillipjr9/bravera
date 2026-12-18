@@ -4,12 +4,7 @@ export function isOperationalStaffRole(role: unknown): role is OperationalStaffR
   return role === "super_admin" || role === "limited_admin";
 }
 
-/** Full Administrators have global customer scope; Admins only have their assigned customers. */
-export function canAccessCustomerScope(role: unknown, staffId: unknown, ownerStaffId: unknown): boolean {
-  if (role === "super_admin") return true;
-  if (role !== "limited_admin") return false;
-
-  const staffKey = String(staffId ?? "").trim();
-  const ownerKey = String(ownerStaffId ?? "").trim();
-  return staffKey.length > 0 && staffKey === ownerKey;
+/** Full Administrators and Admins have the same global customer scope. */
+export function canAccessCustomerScope(role: unknown, _staffId?: unknown, _ownerStaffId?: unknown): boolean {
+  return isOperationalStaffRole(role);
 }

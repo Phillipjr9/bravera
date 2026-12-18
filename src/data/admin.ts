@@ -14,21 +14,23 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
   teller: "Branch Teller",
 };
 
-/** Staff capabilities reflect the server-enforced role and customer-scope checks. */
+const FULL_ADMIN_CAPABILITIES = [
+  "View and manage all customers and accounts",
+  "Edit profiles and reset customer passwords",
+  "Open, fund, and manage customer accounts and history",
+  "Correct or remove transactions and issue dispute refunds",
+  "Restrict, reinstate, or delete customers",
+  "Reassign customer ownership and manage staff roles",
+  "Investigate and dismiss review cases",
+  "Freeze or reissue cards",
+  "Change product limits and fee schedule",
+  "Change global customer-support contacts",
+  "View and export the audit log",
+];
+
+/** Full Administrators and Admins have identical capabilities; other roles remain restricted. */
 export const ROLE_CAPABILITIES: Record<AdminRole, string[]> = {
-  super_admin: [
-    "View and manage all customers and accounts",
-    "Edit profiles and reset customer passwords",
-    "Open, fund, and manage customer accounts and history",
-    "Correct or remove transactions and issue dispute refunds",
-    "Restrict, reinstate, or delete customers",
-    "Reassign customer ownership and manage staff roles",
-    "Investigate and dismiss review cases",
-    "Freeze or reissue cards",
-    "Change product limits and fee schedule",
-    "Change global customer-support contacts",
-    "View and export the audit log",
-  ],
+  super_admin: [...FULL_ADMIN_CAPABILITIES],
   compliance: [
     "Investigate and escalate AML flags",
     "Create and dismiss review cases",
@@ -38,17 +40,7 @@ export const ROLE_CAPABILITIES: Record<AdminRole, string[]> = {
     "View flagged transactions",
     "Add internal case notes",
   ],
-  limited_admin: [
-    "View and manage assigned customers and accounts",
-    "Edit customer profiles and reset passwords in assigned scope",
-    "Open, fund, and manage accounts and history in assigned scope",
-    "Correct or remove transactions and refund disputes in assigned scope",
-    "Restrict, reinstate, or delete assigned customers",
-    "Investigate and dismiss review cases",
-    "Freeze or reissue cards in assigned scope",
-    "Change product limits and fee schedule",
-    "View and export the audit log",
-  ],
+  limited_admin: [...FULL_ADMIN_CAPABILITIES],
 };
 
 export function roleCan(role: AdminRole, capability: string) {

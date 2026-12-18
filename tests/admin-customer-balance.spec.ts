@@ -424,7 +424,7 @@ test.describe("staff quick balance adjustments", () => {
     await expect(page.locator(".ac-account-row small")).toContainText("$1224.50");
   });
 
-  test("Admin can inject a dated history transaction for an assigned customer", async ({ page }) => {
+  test("Admin can inject a dated history transaction for any customer", async ({ page }) => {
     const requests = await openCustomerBalanceTools(page, "limited_admin");
     const historyDate = new Date();
     historyDate.setUTCDate(historyDate.getUTCDate() - 1);
@@ -540,7 +540,7 @@ test.describe("staff quick balance adjustments", () => {
     expect(requests[1]).toEqual({ kind: "transaction-remove", transactionId: "transaction-1", confirmed: true });
   });
 
-  test("Admin can edit and delete an account for an assigned customer", async ({ page }) => {
+  test("Admin can edit and delete any customer account", async ({ page }) => {
     const requests = await openCustomerBalanceTools(page, "limited_admin");
     await expect(page.getByRole("button", { name: "Edit account", exact: true })).toBeEnabled();
     await expect(page.locator(".ac-account-row").getByRole("button", { name: "Delete", exact: true })).toBeEnabled();
@@ -566,7 +566,7 @@ test.describe("staff quick balance adjustments", () => {
     const dialog = page.getByRole("dialog", { name: "Quick balance adjustment" });
     await dialog.getByLabel("Adjustment type").selectOption("target");
     await dialog.getByLabel("Target balance ($)").fill("-25.50");
-    await dialog.getByLabel("Reason for exact-balance adjustment").fill("Assigned account correction");
+    await dialog.getByLabel("Reason for exact-balance adjustment").fill("Account correction");
     await expect(dialog.getByText("$1,250.00 → -$25.50")).toBeVisible();
     await expect(dialog.getByText(/This target will create an overdraft/)).toBeVisible();
 
@@ -575,7 +575,7 @@ test.describe("staff quick balance adjustments", () => {
     await expect.poll(() => requests.length).toBe(1);
     expect(requests[0]).toEqual({
       kind: "target",
-      body: { name: "Everyday Checking", balanceCents: -2550, reason: "Assigned account correction" },
+      body: { name: "Everyday Checking", balanceCents: -2550, reason: "Account correction" },
     });
     await expect(page.locator(".ac-account-row small")).toContainText("$-25.50");
   });

@@ -1,3 +1,5 @@
+import { isOperationalStaffRole } from "./staffAccess.js";
+
 export function correctionBalanceDelta(status: string, previousAmountCents: number, nextAmountCents: number) {
   return status === "Posted" ? nextAmountCents - previousAmountCents : 0;
 }
@@ -17,7 +19,7 @@ export function wouldOverdrawDeposit(
   currentBalanceCents: number,
   balanceDeltaCents: number,
 ) {
-  return role !== "super_admin"
+  return !isOperationalStaffRole(role)
     && accountKind === "deposit"
     && balanceDeltaCents < 0
     && currentBalanceCents + balanceDeltaCents < 0;
